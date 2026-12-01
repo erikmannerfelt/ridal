@@ -29,4 +29,9 @@ ignore = [
     # directly. Unmaintained, not a known vulnerability, and no fixed release.
     # Retire when `rhai` drops it or offers a build without it.
     "RUSTSEC-2026-0249",
+    # chrono is unmaintained. Ridal uses it directly for every date and time
+    # (readers, sidecars, the processing log, the server), so there is no
+    # quick swap. Unmaintained, not a known vulnerability, and no fixed
+    # release. Retire by moving to `jiff` or `time`.
+    "RUSTSEC-2026-0543",
 ]

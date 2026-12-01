@@ -3,6 +3,33 @@
 What to do when moving an existing project, server or script to a new
 version. {doc}`changelog` lists everything that changed.
 
+## From 0.12 to 0.13
+
+Projects, sites and processed files from 0.12 open as they are, and
+nothing needs reprocessing: revision ids and processing versions do not
+change.
+
+- **Per-key overrides are deprecated** (#562, #565). `--override-antenna-mhz`,
+  `--override-antenna-separation` and `--override-date` still work but are
+  hidden from `-h`; use `--override antenna_mhz=...` and so on, and
+  `ridal override --set KEY=VALUE` in place of its per-key options. In
+  Python, the `override_*` keyword arguments and the per-key arguments of
+  `ridal.override()`, `Client.set_source()` and `Client.process()` emit a
+  `DeprecationWarning`; pass `overrides={...}`.
+- **Values given as options are checked as a sidecar's are**, so
+  `--override-antenna-mhz 0` or a negative separation is now refused
+  (#562).
+- **HTTP API.** The per-key fields of `PUT /sources/{radargram_id}` and
+  `POST /ingest/plan` still work and are deprecated in favour of
+  `overrides`; a key given both ways is refused with
+  `override_given_twice` (#565, #574). Sources stored by 0.12 are read
+  without migration, and a source written by 0.13 still carries the
+  per-key fields, so older clients keep working.
+- **A `-position.csv`** is no longer taken as a Ridal coordinate CSV
+  (#566); given as input, it stands for its SkyHub `-gpr.sgy`.
+- **macOS wheels need macOS 15** or later (#557). On macOS 14, build from
+  source.
+
 ## From 0.11 to 0.12
 
 Projects, sites and processed files from 0.11 open as they are. Revision
