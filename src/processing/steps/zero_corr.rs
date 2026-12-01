@@ -122,6 +122,56 @@ impl FromStr for Scope {
     }
 }
 
+/// How each trace is moved to its time zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shift {
+    /// By whole rows: time zero is rounded to a sample per trace, and
+    /// lands the same fraction of a sample before the first row in all of
+    /// them.
+    Rows,
+    /// By the exact, fractional time zero, interpolated with a windowed
+    /// sinc, so that time zero is on a row in every trace. Only for
+    /// `amplitude`, the one method that places time zero between samples.
+    /// Rounding leaves steps of up to half a sample where a drifting time
+    /// zero crosses from one row to the next, and a running background
+    /// removal turns each step into a band of the direct wave.
+    Subsample,
+}
+
+impl fmt::Display for Shift {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Shift::Rows => "rows",
+            Shift::Subsample => "subsample",
+        })
+    }
+}
+
+impl FromStr for Shift {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "rows" => Ok(Shift::Rows),
+            "subsample" => Ok(Shift::Subsample),
+            _ => Err("expected `rows` or `subsample`".into()),
+        }
+    }
+}
+
+/// Traces in the running mean that follows the running median of
+/// [`Scope::Smooth`] with [`Shift::Subsample`]. The median moves in steps
+/// wherever the middle value changes, and these steps are what the
+/// subsample shift is there to avoid.
+const SUBSAMPLE_MEAN_WINDOW: usize = 11;
+
+/// Taps on each side of the interpolated position in the subsample shift.
+const SINC_HALF_TAPS: usize = 8;
+
+/// Kaiser window shape of the sinc kernel: flat to 0.01 dB up to 0.7 of
+/// the Nyquist frequency at a half-sample shift, the worst case, with
+/// [`SINC_HALF_TAPS`] taps on each side.
+const SINC_KAISER_BETA: f64 = 6.;
+
 /// Fewest noise samples the noise-based pickers accept.
 const MIN_NOISE_SAMPLES: usize = 4;
 
@@ -230,6 +280,7 @@ pub struct Settings {
     pub margin: Margin,
     /// Traces in the running median of [`Scope::Smooth`].
     pub window: usize,
+    pub shift: Shift,
 }
 
 /// The result of a pick. Every trace keeps the same number of samples
@@ -262,6 +313,10 @@ pub struct Picks {
     pub before: f32,
     /// Where `amplitude` put time zero on the mean trace's direct wave.
     pub landed: Option<Landing>,
+    /// With [`Shift::Subsample`], time zero per trace in samples from the
+    /// top, between samples: what [`Picks::time_zero`] rounds. `before` is
+    /// then 0, since every trace is moved so that time zero is on a row.
+    pub exact: Option<Vec<f32>>,
 }
 
 /// Where `amplitude`'s threshold put time zero on the mean trace, and how
@@ -309,10 +364,18 @@ pub fn pick(data: &Array2<f32>, settings: &Settings, dt_ns: f32) -> Result<Optio
         time_zero: reference,
         margin,
         window: smooth_window,
+        shift: shift_by,
     } = *settings;
     if method == Method::Legacy {
         return Err("the legacy method is not a picker".into());
     }
+    if shift_by == Shift::Subsample && method != Method::Amplitude {
+        return Err(format!(
+            "`shift=subsample` needs a time zero between samples, which only `amplitude` \
+             picks, not `{method}`"
+        ));
+    }
+    let subsample = shift_by == Shift::Subsample;
     let Some((window, live)) = find_window(data)? else {
         return Ok(None);
     };
@@ -358,7 +421,7 @@ pub fn pick(data: &Array2<f32>, settings: &Settings, dt_ns: f32) -> Result<Optio
     // trace scope. Measuring it on the aligned stack instead found weak
     // early arrivals that stacking brings out and no single trace shows, so
     // `max_peak` put time zero at an onset no onset method would pick.
-    let (aligned, replaced, distance) = match scope {
+    let (aligned, replaced, distance, exact) = match scope {
         Scope::Global => {
             let stack = data
                 .mean_axis(Axis(1))
@@ -367,7 +430,11 @@ pub fn pick(data: &Array2<f32>, settings: &Settings, dt_ns: f32) -> Result<Optio
                 .ok_or_else(|| format!("`{method}` found no direct wave in the mean trace"))?;
             let distance = pick_trace(stack.view(), other_method, &window, sigma, fraction)
                 .map(|o| o as isize - at as isize);
-            (vec![at; data.shape()[1]], 0, distance)
+            let exact = subsample
+                .then(|| amplitude_onset(stack.view(), &window, fraction))
+                .flatten()
+                .map(|onset| vec![exact_onset(stack.view(), &onset); data.shape()[1]]);
+            (vec![at; data.shape()[1]], 0, distance, exact)
         }
         Scope::Trace | Scope::Smooth => {
             let traces: Vec<ArrayView1<f32>> = data.columns().into_iter().collect();
@@ -401,11 +468,32 @@ pub fn pick(data: &Array2<f32>, settings: &Settings, dt_ns: f32) -> Result<Optio
             let (aligned, replaced) =
                 replace_outliers(&raw, &anchors, OUTLIER_HALF_WINDOW, tolerance)
                     .ok_or_else(|| format!("`{method}` found no direct wave in any trace"))?;
+            // The same picks between samples. A pick that was replaced
+            // takes its replacement, which is on a sample.
+            let exact = subsample.then(|| {
+                let fine: Vec<f32> = (0..traces.len())
+                    .into_par_iter()
+                    .map(|j| match raw[j] {
+                        Some(at) if at == aligned[j] => {
+                            amplitude_onset(traces[j], &window, fraction)
+                                .map_or(at as f32, |onset| exact_onset(traces[j], &onset))
+                        }
+                        _ => aligned[j] as f32,
+                    })
+                    .collect();
+                match scope {
+                    Scope::Smooth => running_mean(
+                        &running_median_f32(&fine, smooth_window),
+                        SUBSAMPLE_MEAN_WINDOW,
+                    ),
+                    _ => fine,
+                }
+            });
             let aligned = match scope {
                 Scope::Smooth => running_median(&aligned, smooth_window),
                 _ => aligned,
             };
-            (aligned, replaced, distance)
+            (aligned, replaced, distance, exact)
         }
     };
 
@@ -434,13 +522,28 @@ pub fn pick(data: &Array2<f32>, settings: &Settings, dt_ns: f32) -> Result<Optio
         Margin::Auto => auto,
         Margin::Ns(ns) => (ns / dt_ns).round() as usize,
     };
-    let earliest = time_zero.iter().copied().min().unwrap_or(0);
+    let exact = exact
+        .map(|exact| {
+            let exact: Vec<f32> = exact.into_iter().map(|t| t + shift as f32).collect();
+            match exact.iter().any(|&t| t < 0.) {
+                true => Err(format!(
+                    "time zero at the {reference} would be before the first sample in some traces"
+                )),
+                false => Ok(exact),
+            }
+        })
+        .transpose()?;
+    let earliest = match &exact {
+        Some(exact) => exact.iter().copied().fold(f32::INFINITY, f32::min).floor() as usize,
+        None => time_zero.iter().copied().min().unwrap_or(0),
+    };
     let (before, landed) = match (method, reference) {
         (Method::Amplitude, Reference::Onset) => {
             amplitude_landing(data, scope, &window, &live, fraction)?
         }
         _ => (0., None),
     };
+    let before = if exact.is_some() { 0. } else { before };
     Ok(Some(Picks {
         margin: margin_wanted.min(earliest),
         margin_wanted,
@@ -450,6 +553,7 @@ pub fn pick(data: &Array2<f32>, settings: &Settings, dt_ns: f32) -> Result<Optio
         substituted,
         before,
         landed,
+        exact,
     }))
 }
 
@@ -725,6 +829,10 @@ struct AmplitudeOnset {
     before: f32,
     /// The direct wave's largest absolute value.
     peak: usize,
+    /// The trace's level before the direct wave, and the threshold above
+    /// it, for [`exact_onset`].
+    level: f32,
+    threshold: f32,
 }
 
 /// The first sample where the trace leaves its level before the direct
@@ -779,7 +887,56 @@ fn amplitude_onset(
         }
         _ => 0.,
     };
-    Some(AmplitudeOnset { at, before, peak })
+    Some(AmplitudeOnset {
+        at,
+        before,
+        peak,
+        level,
+        threshold,
+    })
+}
+
+/// Where the threshold of `onset` is crossed, in samples from the top,
+/// on the trace interpolated as [`apply_fractional_shifts`] does.
+///
+/// The straight line of [`AmplitudeOnset::before`] is off by up to a tenth
+/// of a sample on a curved rise, by an amount that depends on where the
+/// samples fall, so it would bring back a little of the pattern the
+/// subsample shift removes.
+fn exact_onset(trace: ArrayView1<f32>, onset: &AmplitudeOnset) -> f32 {
+    let linear = onset.at as f32 - onset.before;
+    if onset.at == 0 || onset.before == 0. {
+        return linear;
+    }
+    let n = trace.len() as isize;
+    let value_at = |position: f64| -> f64 {
+        let whole = position.floor();
+        let kernel = sinc_kernel(position - whole);
+        let first = whole as isize + 1 - SINC_HALF_TAPS as isize;
+        kernel
+            .iter()
+            .enumerate()
+            .map(|(t, w)| {
+                let i = (first + t as isize).clamp(0, n - 1) as usize;
+                w * (trace[i] - onset.level) as f64
+            })
+            .sum::<f64>()
+            .abs()
+    };
+    let threshold = onset.threshold as f64;
+    let (mut below, mut above) = ((onset.at - 1) as f64, onset.at as f64);
+    // Interpolated, the trace may cross more than once between the two
+    // samples; bisection finds one of the crossings, and either is between
+    // the samples the straight line used.
+    for _ in 0..30 {
+        let middle = 0.5 * (below + above);
+        if value_at(middle) > threshold {
+            above = middle;
+        } else {
+            below = middle;
+        }
+    }
+    above as f32
 }
 
 /// The first sample in `from..=to` that starts a sustained excursion beyond
@@ -1045,6 +1202,114 @@ fn running_median(values: &[usize], window: usize) -> Vec<usize> {
         .collect()
 }
 
+/// [`running_median`] without the rounding.
+fn running_median_f32(values: &[f32], window: usize) -> Vec<f32> {
+    let half = window / 2;
+    (0..values.len())
+        .map(|i| median(values[i.saturating_sub(half)..(i + half + 1).min(values.len())].to_vec()))
+        .collect()
+}
+
+/// The mean of the `window` values centred on each one (fewer at the
+/// ends).
+fn running_mean(values: &[f32], window: usize) -> Vec<f32> {
+    let half = window / 2;
+    (0..values.len())
+        .map(|i| {
+            let near = &values[i.saturating_sub(half)..(i + half + 1).min(values.len())];
+            near.iter().sum::<f32>() / near.len() as f32
+        })
+        .collect()
+}
+
+/// Move each trace up by `starts[i]` samples, a fraction of a sample
+/// included: row `k` of trace `i` is the trace at `starts[i] + k`.
+///
+/// Between samples, the trace is interpolated with a Kaiser-windowed sinc
+/// of [`SINC_HALF_TAPS`] taps on each side, which keeps the amplitude of
+/// everything up to well past the band of any antenna. Not linearly: a
+/// linear interpolation is a low-pass filter whose strength depends on the
+/// fraction, so the amplitude would change from trace to trace with it and
+/// make bands of its own. A whole-sample shift is copied as it is.
+///
+/// The output is as long as the shortest trace leaves, less the taps the
+/// last row needs below it, so that no trace is padded at the bottom.
+/// Above the first sample, a trace is continued with its first value;
+/// only a margin that reaches within the taps of the top of the record
+/// uses it.
+pub fn apply_fractional_shifts(data: &Array2<f32>, starts: &[f32]) -> Array2<f32> {
+    let n = data.shape()[0];
+    let latest = starts.iter().copied().fold(0., f32::max);
+    let height = (n as f32 - latest).floor() as isize - SINC_HALF_TAPS as isize;
+    let height = height.max(1) as usize;
+    let columns: Vec<Vec<f32>> = data
+        .columns()
+        .into_iter()
+        .collect::<Vec<_>>()
+        .into_par_iter()
+        .zip(starts)
+        .map(|(trace, &start)| {
+            let whole = start.floor();
+            let fraction = (start - whole) as f64;
+            let whole = whole as isize;
+            let at = |i: isize| trace[i.clamp(0, n as isize - 1) as usize];
+            if fraction == 0. {
+                return (0..height as isize).map(|k| at(whole + k)).collect();
+            }
+            let kernel = sinc_kernel(fraction);
+            let first = 1 - SINC_HALF_TAPS as isize;
+            (0..height as isize)
+                .map(|k| {
+                    kernel
+                        .iter()
+                        .enumerate()
+                        .map(|(t, w)| w * at(whole + k + first + t as isize) as f64)
+                        .sum::<f64>() as f32
+                })
+                .collect()
+        })
+        .collect();
+    let mut out = Array2::<f32>::zeros((height, data.shape()[1]));
+    for (mut column, values) in out.columns_mut().into_iter().zip(columns) {
+        column.assign(&ndarray::Array1::from(values));
+    }
+    out
+}
+
+/// The weights of the samples `1 - SINC_HALF_TAPS ..= SINC_HALF_TAPS`
+/// around a position `fraction` (0 to 1) past a sample, normalised to sum
+/// to one so that a constant stays constant.
+fn sinc_kernel(fraction: f64) -> Vec<f64> {
+    let half = SINC_HALF_TAPS as f64;
+    let weights: Vec<f64> = (1 - SINC_HALF_TAPS as isize..=SINC_HALF_TAPS as isize)
+        .map(|i| {
+            let x = i as f64 - fraction;
+            let sinc = if x == 0. {
+                1.
+            } else {
+                (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+            };
+            let r = (1. - (x / half).powi(2)).max(0.);
+            sinc * bessel_i0(SINC_KAISER_BETA * r.sqrt()) / bessel_i0(SINC_KAISER_BETA)
+        })
+        .collect();
+    let sum: f64 = weights.iter().sum();
+    weights.into_iter().map(|w| w / sum).collect()
+}
+
+/// The modified Bessel function of the first kind, order zero, by its
+/// power series; to double precision within 30 terms for the arguments of
+/// a Kaiser window.
+fn bessel_i0(x: f64) -> f64 {
+    let mut term = 1.;
+    let mut sum = 1.;
+    for k in 1..30 {
+        term *= (x / (2. * k as f64)).powi(2);
+        sum += term;
+    }
+    sum
+}
+
 /// The `q` quantile (0 to 1) by the nearest rank.
 fn percentile(mut values: Vec<f32>, q: f32) -> f32 {
     if values.is_empty() {
@@ -1123,27 +1388,41 @@ pub(crate) fn run_zero_corr(
     // picks index the data as it is now. Time zero is a position and is
     // assigned; the crop accumulates, since a pipeline may crop more
     // than once.
-    let time_zero_ns: Vec<f32> = gpr
-        .twtt_crop_ns()
-        .iter()
-        .zip(&picks.time_zero)
-        .map(|(crop, t0)| crop + (*t0 as f32 - picks.before) * step_ns)
-        .collect();
-    gpr.crop_samples(apply_shifts(&gpr.data, &crops), &crops)?;
-    gpr.set_time_zero_ns(time_zero_ns)?;
-
-    let (min, max) = (
-        crops.iter().copied().min().unwrap_or(0),
-        crops.iter().copied().max().unwrap_or(0),
-    );
-    let removed = if min == max {
-        format!("removed the first {min} rows")
-    } else {
-        format!(
-            "removed the first {min}-{max} rows per trace and trimmed the bottom by up to {} \
-             rows so that no trace is zero-padded",
-            max - min
-        )
+    let removed = match &picks.exact {
+        Some(exact) => {
+            let time_zero_ns: Vec<f32> = gpr
+                .twtt_crop_ns()
+                .iter()
+                .zip(exact)
+                .map(|(crop, t0)| crop + t0 * step_ns)
+                .collect();
+            let starts: Vec<f32> = exact.iter().map(|t0| t0 - picks.margin as f32).collect();
+            let height = gpr.height();
+            gpr.crop_samples_between(apply_fractional_shifts(&gpr.data, &starts), &starts)?;
+            gpr.set_time_zero_ns(time_zero_ns)?;
+            let (min, max) = starts
+                .iter()
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), &s| {
+                    (lo.min(s), hi.max(s))
+                });
+            format!(
+                "moved each trace up by {min:.2}-{max:.2} samples, between samples with a \
+                 windowed sinc so that time zero is on a row in every trace, and trimmed the \
+                 bottom by up to {} rows so that no trace is zero-padded",
+                (height as f32 - gpr.height() as f32 - min).floor()
+            )
+        }
+        None => {
+            let time_zero_ns: Vec<f32> = gpr
+                .twtt_crop_ns()
+                .iter()
+                .zip(&picks.time_zero)
+                .map(|(crop, t0)| crop + (*t0 as f32 - picks.before) * step_ns)
+                .collect();
+            gpr.crop_samples(apply_shifts(&gpr.data, &crops), &crops)?;
+            gpr.set_time_zero_ns(time_zero_ns)?;
+            removed_rows(&crops)
+        }
     };
     let placed = if picks.shift == 0 {
         String::new()
@@ -1167,6 +1446,10 @@ pub(crate) fn run_zero_corr(
         );
     }
     let smoothed = match scope {
+        Scope::Smooth if picks.exact.is_some() => format!(
+            "; picks smoothed by a running median over {window} traces and then a running mean \
+             over {SUBSAMPLE_MEAN_WINDOW}"
+        ),
         Scope::Smooth => {
             format!("; picks smoothed by a running median over {window} traces")
         }
@@ -1181,12 +1464,15 @@ pub(crate) fn run_zero_corr(
             picks.time_zero.len()
         ),
     };
+    let on_row = match picks.exact {
+        Some(_) => format!("on row {} in every trace", picks.margin),
+        None => format!("{:.2} samples before the first row it kept", picks.before),
+    };
     let landed = match picks.landed {
         Some(landed) => format!(
-            "; time zero is {:.2} samples before the first row it kept, and {:.2} ns before \
+            "; time zero is {on_row}, and {:.2} ns before \
              the mean trace's largest value; at {:.2} and {:.2} times the fraction, it moves by \
              {:.2} ns",
-            picks.before,
             landed.to_peak * step_ns,
             1. / SENSITIVITY,
             SENSITIVITY,
@@ -1208,6 +1494,23 @@ pub(crate) fn run_zero_corr(
         (None, Some(why)) => StepReport::warning(name, format!("{why}. {event}")),
         (None, None) => StepReport::new(name, event),
     })
+}
+
+/// What a crop by whole rows removed, for the log.
+fn removed_rows(crops: &[usize]) -> String {
+    let (min, max) = (
+        crops.iter().copied().min().unwrap_or(0),
+        crops.iter().copied().max().unwrap_or(0),
+    );
+    if min == max {
+        format!("removed the first {min} rows")
+    } else {
+        format!(
+            "removed the first {min}-{max} rows per trace and trimmed the bottom by up to {} \
+             rows so that no trace is zero-padded",
+            max - min
+        )
+    }
 }
 
 /// The pre-0.7 `zero_corr`: crop every trace at the first sample where
@@ -1279,6 +1582,18 @@ fn synthetic_trace(
     noise: f32,
     seed: u64,
 ) -> ndarray::Array1<f32> {
+    synthetic_trace_at(n, onset as f32, amplitude, noise, seed)
+}
+
+/// [`synthetic_trace`] with its onset between samples.
+#[cfg(test)]
+fn synthetic_trace_at(
+    n: usize,
+    onset: f32,
+    amplitude: f32,
+    noise: f32,
+    seed: u64,
+) -> ndarray::Array1<f32> {
     let mut state = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
     let mut rand = move || {
         state = state
@@ -1287,7 +1602,7 @@ fn synthetic_trace(
         ((state >> 33) as f32 / (1u64 << 31) as f32) - 0.5
     };
     ndarray::Array1::from_iter((0..n).map(|i| {
-        let t = i as f32 - onset as f32;
+        let t = i as f32 - onset;
         let pulse = if t < 0. {
             0.
         } else {
@@ -1319,6 +1634,7 @@ mod tests {
             time_zero,
             margin,
             window: 51,
+            shift: Shift::Rows,
         }
     }
     use ndarray::Array2;
@@ -2103,5 +2419,103 @@ mod tests {
         let mut uniform = make_gpr_with_first_break(64, 512);
         crate::processing::steps::zero_corr::run_zero_corr_legacy(&mut uniform, 1.).unwrap();
         assert!(uniform.twtt_crop_uniform_ns().is_some());
+    }
+
+    /// A smooth pulse centred on `centre`, well inside the band the sinc
+    /// keeps.
+    fn gaussian_pulse(n: usize, centre: f64) -> Array2<f32> {
+        Array2::from_shape_fn((n, 1), |(i, _)| {
+            let t = i as f64 - centre;
+            ((t / 9. * std::f64::consts::TAU).cos() * (-(t / 8.).powi(2)).exp()) as f32
+        })
+    }
+
+    #[test]
+    fn a_fractional_shift_moves_a_band_limited_trace_by_the_fraction() {
+        let data = gaussian_pulse(200, 100.);
+        for start in [0.25f32, 0.5, 0.8, 30.37] {
+            let out = apply_fractional_shifts(&data, &[start]);
+            let expected = gaussian_pulse(out.nrows(), 100. - start as f64);
+            let error = (&out - &expected)
+                .mapv(f32::abs)
+                .fold(0f32, |a, &b| a.max(b));
+            assert!(error < 2e-3, "start {start}: largest error {error}");
+        }
+        // A whole sample is a copy, and a constant stays constant.
+        let out = apply_fractional_shifts(&data, &[7.]);
+        assert_eq!(
+            out.column(0),
+            data.slice(ndarray::s![7..7 + out.nrows(), 0])
+        );
+        let flat = Array2::from_elem((50, 1), 3f32);
+        let out = apply_fractional_shifts(&flat, &[0.4]);
+        assert!(out.iter().all(|v| (v - 3.).abs() < 1e-5), "{out:?}");
+    }
+
+    #[test]
+    fn subsample_shifts_put_time_zero_on_one_row_in_every_trace() {
+        // Time zero drifts by two samples over the profile. Moved by whole
+        // rows, the traces still differ by up to half a sample; moved by
+        // the fraction, they are the same trace. The pulse is smooth, so
+        // that it is band-limited and the sinc can move it exactly.
+        let centres: Vec<f64> = (0..300).map(|i| 60. + 2. * i as f64 / 300.).collect();
+        let data = Array2::from_shape_fn((200, centres.len()), |(i, j)| {
+            let t = (i as f64 - centres[j]) / 4.;
+            (-1000. * t * (-t * t).exp()) as f32
+        });
+        let run = |shift: Shift| {
+            let mut gpr = make_exportable_gpr(centres.len(), 200);
+            gpr.data = data.clone();
+            let mut settings = settings(
+                Method::Amplitude,
+                Scope::Trace,
+                5.,
+                Reference::Onset,
+                Margin::Auto,
+            );
+            settings.shift = shift;
+            let report = run_zero_corr(&mut gpr, &settings, 1.).unwrap();
+            let first = gpr.data.column(0).to_owned();
+            let largest = gpr
+                .data
+                .columns()
+                .into_iter()
+                .map(|trace| {
+                    (&trace - &first)
+                        .mapv(f32::abs)
+                        .fold(0f32, |a, &b| a.max(b))
+                })
+                .fold(0f32, f32::max);
+            (
+                largest / first.mapv(f32::abs).fold(0f32, |a, &b| a.max(b)),
+                report,
+                gpr,
+            )
+        };
+        let (rows, _, _) = run(Shift::Rows);
+        let (subsample, report, gpr) = run(Shift::Subsample);
+        assert!(rows > 0.2, "rows differ by {rows} of the peak");
+        assert!(
+            subsample < 0.01,
+            "subsample differs by {subsample} of the peak"
+        );
+        assert!(
+            format!("{report:?}").contains("time zero is on row 0 in every trace"),
+            "{report:?}"
+        );
+
+        // Time zero is where each trace was moved from, and follows the
+        // drift.
+        let step = gpr.vertical_resolution_ns();
+        let t0 = gpr.twtt_time_zero_ns();
+        for (j, crop) in gpr.twtt_crop_ns().iter().enumerate() {
+            assert!(
+                (t0[j] - crop).abs() < 1e-3,
+                "trace {j}: {} vs {crop}",
+                t0[j]
+            );
+            let drift = (t0[j] - t0[0]) / step - (centres[j] - centres[0]) as f32;
+            assert!(drift.abs() < 0.05, "trace {j}: off by {drift} samples");
+        }
     }
 }

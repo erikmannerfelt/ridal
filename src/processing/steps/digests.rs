@@ -69,6 +69,7 @@ pub(super) const RUNS: &[&str] = &[
     "zero_corr(legacy, factor=0.9)",
     "zero_corr(amplitude)",
     "zero_corr(amplitude, trace, fraction=0.02)",
+    "zero_corr(amplitude, smooth, shift=subsample)",
     "bandpass",
     "bandpass_mhz(50 200)",
     "equidistant_traces",

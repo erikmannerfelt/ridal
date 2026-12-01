@@ -236,12 +236,22 @@ pub enum Step {
     /// own direct wave is also unusual, are replaced, and the bottom is
     /// trimmed so that no trace is zero-padded.
     ///
+    /// `shift=subsample`, with `amplitude` only, moves each trace by its
+    /// time zero between samples rather than by whole rows, interpolated
+    /// with a windowed sinc, so that time zero is exactly on a row in every
+    /// trace; `smooth` then follows the running median with a running mean
+    /// over 11 traces. Rounding to rows leaves steps of up to half a sample
+    /// in the direct wave where a drifting time zero crosses from one row to
+    /// the next, and a running `background_removal` turns each step into a
+    /// band.
+    ///
     /// `margin` keeps some record above time zero, the same amount in every
     /// trace, and the travel times of those samples are negative. `auto`
     /// keeps back to where the direct wave starts: nothing with
     /// `time_zero=onset`, and the start of the wavelet with `time_zero=peak`.
     /// Examples: `zero_corr(coppens, trace)`, `zero_corr(max_peak, trace)`,
     /// `zero_corr(coppens, smooth, window=101)`,
+    /// `zero_corr(amplitude, smooth, shift=subsample)`,
     /// `zero_corr(max_peak, trace, peak)`,
     /// `zero_corr(coppens, margin=5)`, `zero_corr(first_break, sigma=4)`,
     /// `zero_corr(amplitude, fraction=0.02)`, `zero_corr(legacy, factor=0.9)`.
@@ -279,6 +289,13 @@ pub enum Step {
         #[arg(long, default_value_t = crate::processing::steps::DEFAULT_ZERO_CORR_SMOOTH_WINDOW,
               value_parser = clap::value_parser!(u32).range(2..))]
         window: u32,
+        /// `amplitude` only: `subsample` moves each trace by its time zero
+        /// between samples; left out, or `rows`, by whole rows.
+        // Optional rather than defaulted, so that it stays out of the
+        // recipes, and so the revision ids, of everything processed before
+        // it existed.
+        #[arg(long)]
+        shift: Option<zero_corr::Shift>,
     },
     /// Apply a zero-phase bandpass filter to each trace individually.
     ///
@@ -1190,10 +1207,12 @@ impl Step {
         match self {
             Step::ZeroCorr { method, scope, .. } => {
                 let by_method: &[&'static str] = match method {
-                    zero_corr::Method::Legacy => &["sigma", "fraction", "time_zero", "margin"],
-                    zero_corr::Method::FirstBreak => &["factor", "fraction"],
+                    zero_corr::Method::Legacy => {
+                        &["sigma", "fraction", "time_zero", "margin", "shift"]
+                    }
+                    zero_corr::Method::FirstBreak => &["factor", "fraction", "shift"],
                     zero_corr::Method::Amplitude => &["factor", "sigma"],
-                    _ => &["factor", "sigma", "fraction"],
+                    _ => &["factor", "sigma", "fraction", "shift"],
                 };
                 let mut unused: Vec<(&'static str, String)> = by_method
                     .iter()
@@ -1260,6 +1279,7 @@ impl Step {
                 time_zero,
                 margin,
                 window,
+                shift,
             } => zero_corr::run_zero_corr(
                 gpr,
                 &zero_corr::Settings {
@@ -1270,6 +1290,7 @@ impl Step {
                     time_zero: *time_zero,
                     margin: *margin,
                     window: *window as usize,
+                    shift: shift.unwrap_or(zero_corr::Shift::Rows),
                 },
                 *factor,
             )?,
@@ -2017,6 +2038,11 @@ mod tests {
                 "zero_corr(method=amplitude, scope=global, time_zero=onset, margin=auto, \
                  fraction=0.02)",
             ),
+            (
+                "zero_corr(amplitude, smooth, shift=subsample)",
+                "zero_corr(method=amplitude, scope=smooth, time_zero=onset, margin=auto, \
+                 fraction=0.01, window=51, shift=subsample)",
+            ),
         ] {
             let parsed = one(source).unwrap();
             assert_eq!(parsed.canonical, canonical, "{source}");
@@ -2068,6 +2094,16 @@ mod tests {
                 "zero_corr(amplitude, sigma=5)",
                 "`sigma` has no effect with `method=amplitude`",
                 "sigma=5",
+            ),
+            (
+                "zero_corr(coppens, trace, shift=subsample)",
+                "`shift` has no effect with `method=coppens`",
+                "shift=subsample",
+            ),
+            (
+                "zero_corr(amplitude, shift=half)",
+                "`rows` or `subsample`",
+                "shift=half",
             ),
             ("zero_corr(amplitude, fraction=1)", "below 1", "fraction=1"),
             ("zero_corr(amplitude, fraction=0)", "above 0", "fraction=0"),
