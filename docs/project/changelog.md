@@ -3,6 +3,74 @@
 What changed in each release. {doc}`upgrading` says what to do about the
 changes that affect existing data, scripts or servers.
 
+## 0.13.0
+
+### New formats
+
+- **UAV GPR recorded by SkyHub**: the SEG-Y that SPH Engineering's
+  SkyHub writes for a Radsys zGPR (`skyhub`, `.sgy`) (#566). Positions
+  come from the recording's `-position.csv`, a cut part's `.txt`, or the
+  trace headers, matched by trace number. The antenna frequency must be
+  given, and processing without `--dem` warns that the altitudes are the
+  aircraft's. Any other SEG-Y is refused with what its header says.
+- **VIRL-6** recordings, a `<stem>.hdr` and a `<stem>.bin`, as part of
+  the `virl` format (#576). As for the VIRL-7, the sampling frequency,
+  date and antenna frequency come from a sidecar or `--override`.
+- `ridal info` gains a `settings` list (`Recording.settings` in the
+  Python client): what a recording's header says about how it was made,
+  so far filled for SkyHub (#566).
+
+### Overrides
+
+- **`--override KEY=VALUE`** on `process`, `batch-process` and `info`,
+  for any sidecar key, and `ridal override --set KEY=VALUE` (#562). In
+  Python, `process()`, `read()`, `batch_process()`, `info()` and
+  `ridal.override()` take one `overrides=` mapping (typed `Overrides`).
+  `sampling_mhz` can now be given for a run. A key given twice, in
+  whichever forms, is an error. The per-key options still work (see
+  {doc}`upgrading`).
+- **`altitude_offset_m`**, a new sidecar key added to every altitude a
+  recording's own positions give: a take-off elevation, an antenna
+  height or a geoid separation (#563). It is refused beside a coordinate
+  CSV, whose altitudes are the user's own, and `elevation_correction`
+  names it.
+- **On a server**, `PUT /sources/{radargram_id}` and `POST /ingest/plan`
+  take one `overrides` object, and a source has one (#565, #574). The
+  Python client's `set_source()` and `process()` take `overrides=`.
+- **The GUI's raw-data forms** (New radargram from raw data… and Add raw
+  data in bulk…) are built from the list of sidecar keys, so every key
+  is offered (#574). A value that reading needs goes up front with the
+  server's reason; the rest are folded under "More settings", and each
+  box says what the recordings' sidecars set.
+
+### Processing
+
+- **`zero_corr(amplitude, <scope>, shift=subsample)`** moves each trace
+  by its exact, fractional time zero with a windowed-sinc shift, rather
+  than by whole samples (#583). Where time zero drifts along a profile,
+  the whole-sample steps of `smooth` leave bands of the direct wave after
+  `background_removal`; this removes them. Without `shift`, output is
+  unchanged.
+
+### Server and GUI
+
+- **Radargram data is read without the NetCDF lock** (#577, #578): a
+  cold catalog's overviews come about 1.4× faster, and more when several
+  people read at once.
+- **`GET /api/v1/health`** reports the `commit` a server was built from,
+  for Nix builds (#554).
+- **Drawing a line** that starts or ends on the end of another line of
+  the same layer snaps onto it and joins the two (#555).
+- `#` starts a comment in the GUI's steps boxes, as in a steps file
+  (#569, #570).
+
+### Platforms
+
+- **macOS wheels need macOS 15** or later, since GitHub no longer runs
+  macOS 14 (#557).
+- A GDAL that cannot run now says why in its error, instead of reporting
+  no version (#579, #581).
+
 ## 0.12.0
 
 ### New formats
