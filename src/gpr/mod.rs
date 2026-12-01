@@ -617,6 +617,18 @@ impl GPR {
         data: Array2<f32>,
         removed_rows: &[usize],
     ) -> Result<(), String> {
+        let removed_rows: Vec<f32> = removed_rows.iter().map(|rows| *rows as f32).collect();
+        self.crop_samples_between(data, &removed_rows)
+    }
+
+    /// [`GPR::crop_samples`] for traces that were moved up by fractions of
+    /// a sample and interpolated, so that `data[k]` of trace `i` is where
+    /// row `removed_rows[i] + k` was.
+    pub(crate) fn crop_samples_between(
+        &mut self,
+        data: Array2<f32>,
+        removed_rows: &[f32],
+    ) -> Result<(), String> {
         if removed_rows.len() != self.width() {
             return Err(format!(
                 "Internal error: {} crops for {} traces",
@@ -631,7 +643,7 @@ impl GPR {
             .crop_ns
             .iter()
             .zip(removed_rows)
-            .map(|(crop, rows)| crop + *rows as f32 * ns_per_row)
+            .map(|(crop, rows)| crop + rows * ns_per_row)
             .collect();
         self.replace_samples(data)?;
         self.crop_ns = crop_ns;

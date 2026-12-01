@@ -97,7 +97,10 @@ The families are listed roughly in the order they are usually run.
   default can start the wave at a precursor far too small to see;
   `zero_corr(amplitude)` puts time zero where the record first leaves its
   level by 1 % of the direct wave (`fraction=0.01`), and says in the
-  processing log when a slightly different fraction would move it.
+  processing log when a slightly different fraction would move it. With
+  `shift=subsample`, it moves each trace by its time zero between samples
+  rather than by whole rows, so that a drifting time zero leaves no steps
+  in the direct wave for a running `background_removal` to turn into bands.
 
 ### Geometry
 
