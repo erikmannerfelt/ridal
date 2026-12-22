@@ -92,46 +92,14 @@
     }
   };
 
-  /* ---- Pages --------------------------------------------------------- *
-   *
-   * Which page is shown is in the address (`#members`), so it can be linked
-   * to and the Back button works. */
+  /* ---- Pages --------------------------------------------------------- */
 
-  const pageLinks = [...document.querySelectorAll("[data-page-link]")];
-  const pageChoice = byId("page-choice");
   const find = byId("find-setting");
-  let shownPage = pages[0].dataset.page;
-
-  function showPage(name) {
-    if (!pages.some((page) => page.dataset.page === name)) name = pages[0].dataset.page;
-    const changed = name !== shownPage;
-    shownPage = name;
-    for (const page of pages) page.hidden = page.dataset.page !== name;
-    for (const link of pageLinks) {
-      if (link.dataset.pageLink === name) link.setAttribute("aria-current", "true");
-      else link.removeAttribute("aria-current");
-    }
-    pageChoice.value = name;
+  const nav = RIDAL.pages((name) => {
+    stopFinding();
     byId("nothing-found").hidden = true;
-    if (changed) document.querySelector(".ui-well").scrollTop = 0;
     if (name === "history") loadHistory();
     showUnsaved();
-  }
-
-  for (const title of document.querySelectorAll("nav[aria-label='Settings'] .ui-panel")) {
-    const group = document.createElement("optgroup");
-    group.label = title.querySelector("h2").textContent;
-    for (const link of title.querySelectorAll("[data-page-link]")) {
-      group.append(new Option(link.textContent.trim(), link.dataset.pageLink));
-    }
-    pageChoice.append(group);
-  }
-  pageChoice.addEventListener("change", () => {
-    location.hash = pageChoice.value;
-  });
-  window.addEventListener("hashchange", () => {
-    stopFinding();
-    showPage(location.hash.slice(1));
   });
 
   /* Finding shows every page at once with only the settings that match, and
@@ -147,8 +115,7 @@
   find.addEventListener("input", () => {
     const wanted = find.value.trim().toLowerCase();
     if (!wanted) {
-      stopFinding();
-      showPage(shownPage);
+      nav.show(nav.shown);
       return;
     }
     document.body.classList.add("is-finding");
@@ -221,14 +188,14 @@
       if (count) changed.set(entry.page, true);
       total += count;
     }
-    for (const link of pageLinks) {
+    for (const link of document.querySelectorAll("[data-page-link]")) {
       link.toggleAttribute("data-unsaved", changed.has(link.dataset.pageLink));
     }
     if (!saveBar || saving) return total;
     saveBar.toggleAttribute("data-unsaved", total > 0);
     byId("save-state").textContent = total
       ? `${total} unsaved ${total === 1 ? "change" : "changes"}`
-      : shownPage === "members"
+      : nav.shown === "members"
         ? "Changes here apply at once"
         : "All changes saved";
     return total;
@@ -256,10 +223,9 @@
     saving = false;
     byId("save-settings").disabled = false;
     if (problem) {
-      if (problem.entry.page !== shownPage) {
-        stopFinding();
+      if (problem.entry.page !== nav.shown) {
         location.hash = problem.entry.page;
-        showPage(problem.entry.page);
+        nav.show(problem.entry.page);
       }
       showUnsaved();
       showError(problem.message);
@@ -1208,76 +1174,6 @@
   /* Bulk creation, scoped to this project: the same panel the site's own
    * accounts page has, but each account it makes belongs here and nowhere
    * else. */
-  function downloadCsv(filename, rows) {
-    const csv = rows
-      .map((row) =>
-        row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(","),
-      )
-      .join("\n");
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  }
-
-  function renderBulkResult(result, mode) {
-    const box = byId("bulk-result");
-    box.replaceChildren();
-    const heading = document.createElement("h3");
-    heading.textContent =
-      mode === "passwords" ? "Generated passwords" : "Invite links";
-    box.appendChild(heading);
-    const note = document.createElement("p");
-    note.className = "ui-hint";
-    note.textContent =
-      mode === "passwords"
-        ? `${result.advisory} These passwords are shown once and are not stored.`
-        : "Each link works once. Send each person only their own link.";
-    box.appendChild(note);
-
-    const scroller = RIDAL.scrollingTable("bulk-table");
-    const table = scroller.firstElementChild;
-    const header = document.createElement("tr");
-    for (const label of mode === "passwords"
-      ? ["Name", "Password"]
-      : ["Name", "Invite link"]) {
-      const cell = document.createElement("th");
-      cell.textContent = label;
-      header.appendChild(cell);
-    }
-    table.appendChild(header);
-    const rows = [["name", mode === "passwords" ? "password" : "invite link"]];
-    for (const user of result.users || []) {
-      const row = document.createElement("tr");
-      const name = document.createElement("td");
-      name.textContent = user.name;
-      const value = document.createElement("td");
-      const text =
-        mode === "passwords"
-          ? user.password
-          : window.location.origin + user.invite_path;
-      value.textContent = text;
-      row.append(name, value);
-      table.appendChild(row);
-      rows.push([user.name, text]);
-    }
-    box.appendChild(scroller);
-    const actions = document.createElement("div");
-    actions.className = "ui-actions bulk-actions";
-    const print = document.createElement("button");
-    print.type = "button";
-    print.textContent = "Print";
-    print.addEventListener("click", () => window.print());
-    const csv = document.createElement("button");
-    csv.type = "button";
-    csv.textContent = "Download CSV";
-    csv.addEventListener("click", () => downloadCsv(`ridal-${mode}.csv`, rows));
-    actions.append(print, csv);
-    box.appendChild(actions);
-    box.hidden = false;
-  }
-
   if (bulkForm) {
     const bulkWarning = byId("bulk-warning");
     const showBulkWarning = (message) => {
@@ -1317,7 +1213,7 @@
           RIDAL.apiPath("members", "bulk", "invites"),
           bulkBody(),
         );
-        renderBulkResult(result, "invites");
+        RIDAL.bulkResult(byId("bulk-result"), result, "invites");
         await loadMembers();
       } catch (error) {
         showBulkWarning(error.message);
@@ -1345,7 +1241,7 @@
           RIDAL.apiPath("members", "bulk", "passwords"),
           { ...bulkBody(), acknowledge_risk: true },
         );
-        renderBulkResult(result, "passwords");
+        RIDAL.bulkResult(byId("bulk-result"), result, "passwords");
         await loadMembers();
       } catch (error) {
         showBulkWarning(error.message);
@@ -1374,6 +1270,6 @@
     }
   }
 
-  showPage(location.hash.slice(1));
+  nav.fromAddress();
   load();
 })();

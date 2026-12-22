@@ -351,7 +351,7 @@ async fn a_server_admin_gets_the_project_controls_on_the_landing() {
         page.text
     );
     assert!(
-        page.text.contains(r#"class="project-members">0 members"#),
+        page.text.contains(r#"project-members">0</td>"#),
         "{}",
         page.text
     );
@@ -509,11 +509,7 @@ async fn site_settings_require_a_login() {
     let cookie = sign_in(&app, "anna").await;
     let page = send(&app, get("/settings", Some(&cookie))).await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
-    assert!(
-        page.text.contains("<h1>Site settings</h1>"),
-        "{}",
-        page.text
-    );
+    assert!(page.text.contains(">Site settings</h1>"), "{}", page.text);
     assert!(page.text.contains(">Site settings</a>"), "{}", page.text);
     assert!(page.text.contains(">Projects</a>"), "{}", page.text);
 }
@@ -1707,7 +1703,7 @@ async fn a_project_card_reports_its_catalog_size() {
 
     let landing = send(&app, get("/", Some(&cookie))).await;
     assert!(
-        landing.text.contains("42 radargrams"),
+        landing.text.contains(r#"project-radargrams">42</td>"#),
         "the card shows the catalog size: {}",
         landing.text
     );
@@ -1745,7 +1741,7 @@ async fn a_project_card_shows_its_description() {
         landing.text
     );
     assert!(
-        landing.text.contains(r#"class="project-about""#),
+        landing.text.contains(r#"project-about""#),
         "{}",
         landing.text
     );

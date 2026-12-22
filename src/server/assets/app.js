@@ -203,6 +203,134 @@ const RIDAL = Object.freeze({
     }
   })(),
 
+  /** The one time the links or passwords of several new accounts are shown
+   * (`mode` is "invites" or "passwords"), to print or to keep as a file. */
+  bulkResult(box, result, mode) {
+    const passwords = mode === "passwords";
+    const make = (tag, text, className = "") => {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      if (className) node.className = className;
+      return node;
+    };
+    const columns = passwords ? ["Name", "Password"] : ["Name", "Invite link"];
+    const users = (result.users || []).map((user) => [
+      user.name,
+      passwords ? user.password : window.location.origin + user.invite_path,
+    ]);
+    const scroller = RIDAL.scrollingTable("bulk-table");
+    for (const [tag, cells] of [["th", columns], ...users.map((user) => ["td", user])]) {
+      const row = document.createElement("tr");
+      row.append(...cells.map((text) => make(tag, text)));
+      scroller.firstElementChild.append(row);
+    }
+    const button = (text, action) => {
+      const node = make("button", text);
+      node.type = "button";
+      node.addEventListener("click", action);
+      return node;
+    };
+    const actions = make("div", "", "ui-actions bulk-actions");
+    actions.append(
+      button("Print", () => window.print()),
+      button("Download CSV", () => {
+        const csv = [columns, ...users]
+          .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(","))
+          .join("\n");
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+        link.download = `ridal-${mode}.csv`;
+        link.click();
+        URL.revokeObjectURL(link.href);
+      }),
+    );
+    box.replaceChildren(
+      make("h3", passwords ? "Generated passwords" : "Invite links"),
+      make(
+        "p",
+        passwords
+          ? `${result.advisory} These passwords are shown once and are not stored.`
+          : "Each link works once. Send each person only their own link.",
+        "ui-hint",
+      ),
+      scroller,
+      actions,
+    );
+    box.hidden = false;
+  },
+
+  /** A page made of sections (`section[data-page]`) of which one is shown.
+   *
+   * Which one is in the address (`#members`), so it can be linked to and
+   * the Back button works; the id of anything inside a section finds that
+   * section. The left side links to them with `data-page-link`, in panels
+   * that also make the groups of `#page-choice`, which stands in for the
+   * left side on a phone. Both may change: call `refresh` when they have.
+   * `onShow(name)` runs each time one is shown.
+   */
+  pages(onShow = () => {}) {
+    const choice = document.getElementById("page-choice");
+    let shown = null;
+    const find = (name) => {
+      const sections = [...document.querySelectorAll("section[data-page]")];
+      return (
+        sections.find((section) => section.dataset.page === name) ||
+        (name && document.getElementById(name)?.closest("section[data-page]")) ||
+        sections[0]
+      );
+    };
+    const show = (wanted) => {
+      const section = find(wanted);
+      if (!section) return;
+      const name = section.dataset.page;
+      for (const other of document.querySelectorAll("section[data-page]")) {
+        other.hidden = other !== section;
+      }
+      for (const link of document.querySelectorAll("[data-page-link]")) {
+        if (link.dataset.pageLink === name) link.setAttribute("aria-current", "true");
+        else link.removeAttribute("aria-current");
+      }
+      choice.value = name;
+      const changed = shown !== null && shown !== name;
+      shown = name;
+      if (changed) section.closest(".ui-well").scrollTop = 0;
+      onShow(name);
+    };
+    const refresh = () => {
+      const groups = [];
+      for (const panel of document.querySelectorAll("nav[data-page-links] .ui-panel")) {
+        const group = document.createElement("optgroup");
+        group.label = panel.querySelector("h2").textContent;
+        for (const link of panel.querySelectorAll("[data-page-link]")) {
+          group.append(new Option(link.firstChild.textContent.trim(), link.dataset.pageLink));
+        }
+        if (group.childElementCount) groups.push(group);
+      }
+      choice.replaceChildren(...groups);
+      if (shown) choice.value = shown;
+    };
+    const fromAddress = () => show(decodeURIComponent(location.hash.slice(1)));
+    choice.addEventListener("change", () => {
+      location.hash = choice.value;
+    });
+    window.addEventListener("hashchange", fromAddress);
+    // The address does not change when it is the one shown already, which
+    // still has to end a search that shows several.
+    document.addEventListener("click", (event) => {
+      const link = event.target.closest?.("[data-page-link]");
+      if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey) show(link.dataset.pageLink);
+    });
+    refresh();
+    return {
+      show,
+      refresh,
+      fromAddress,
+      get shown() {
+        return shown;
+      },
+    };
+  },
+
   /** What this browser remembers under `key`, or null: storage can be off. */
   remembered(key) {
     try {

@@ -1,54 +1,57 @@
 {% extends "base.html.jinja" %}
 {% block title %}Sign in - Ridal{% endblock %}
-{% block content %}
-  <h1>Sign in</h1>
+{% block page %}
+  <div class="ui-main">
+    <main class="ui-well">
+      <div class="sign-in">
+        <h1 class="ui-title">{% if already_signed_in %}Sign out{% else %}Sign in{% endif %}</h1>
 
-  {% if not authentication_configured %}
-    {#- Said plainly rather than shown as a form that always fails: `ridal
-        gui` and a site without accounts have nothing to sign in to. -#}
-    <div class="warning">
-      <p>
-        This server has no accounts, so there is nothing to sign in to.
-      </p>
-      <p>
-        To serve projects with sign-ins, make a site and create its first
-        administrator from the command line, on the machine serving it:
-      </p>
-      <pre><code>ridal site account add &lt;name&gt; --server-admin</code></pre>
-    </div>
-  {% elif already_signed_in %}
-    <p class="lede">
-      You are signed in as <strong>{{ current_user }}</strong>
-      ({{ current_role }}).
-    </p>
-    <form id="logout-form" class="settings-form">
-      <button type="submit">Sign out</button>
-      <span id="login-status" class="pick-status"></span>
-    </form>
-  {% else %}
-    <div id="login-error" class="warning" role="status" aria-live="polite" hidden></div>
-
-    <form id="login-form" class="settings-form" novalidate>
-      <label class="settings-field">
-        <span class="settings-label">Name</span>
-        <input type="text" id="login-name" name="name" autocomplete="username"
-               autocapitalize="none" spellcheck="false" required>
-      </label>
-      <label class="settings-field">
-        <span class="settings-label">Password</span>
-        <input type="password" id="login-password" name="password"
-               autocomplete="current-password" required>
-      </label>
-      <button type="submit">Sign in</button>
-      <span id="login-status" class="pick-status"></span>
-    </form>
-
-    <p class="hint">
-      If you have been invited but never set a password, open the invite link
-      you were sent instead &mdash; that is what sets it the first time. An
-      administrator can issue a new link if yours has expired.
-    </p>
-  {% endif %}
+        {% if not authentication_configured %}
+        {#- Said plainly rather than shown as a form that always fails:
+            `ridal gui` and a site without accounts have nothing to sign in
+            to. -#}
+        <div class="ui-message ui-message--warning">
+          <p>
+            This server has no accounts, so there is nothing to sign in to.
+            To serve projects with sign-ins, make a site and its first
+            administrator from the command line, on the machine serving it:
+          </p>
+          <pre><code>ridal site account add &lt;name&gt; --server-admin</code></pre>
+        </div>
+        {% elif already_signed_in %}
+        <form id="logout-form">
+          <p>You are signed in as <strong>{{ current_user }}</strong> ({{ current_role }}).</p>
+          <div class="ui-actions">
+            <button type="submit" class="ui-button ui-button--main">Sign out</button>
+            <span id="login-status" class="ui-muted" role="status"></span>
+          </div>
+        </form>
+        {% else %}
+        <p id="login-error" class="ui-message ui-message--danger" role="alert" hidden></p>
+        <form id="login-form" novalidate>
+          <div class="ui-field">
+            <label class="ui-label" for="login-name">Name</label>
+            <input type="text" id="login-name" class="ui-input" name="name" autocomplete="username"
+                   autocapitalize="none" spellcheck="false" required autofocus>
+          </div>
+          <div class="ui-field">
+            <label class="ui-label" for="login-password">Password</label>
+            <input type="password" id="login-password" class="ui-input" name="password"
+                   autocomplete="current-password" required>
+          </div>
+          <div class="ui-actions">
+            <button type="submit" class="ui-button ui-button--main">Sign in</button>
+            <span id="login-status" class="ui-muted" role="status"></span>
+          </div>
+        </form>
+        <p class="ui-hint">
+          Invited, but no password yet? Open the link you were sent. An
+          administrator can make a new one if it has expired.
+        </p>
+        {% endif %}
+      </div>
+    </main>
+  </div>
 {% endblock %}
 {% block extrascript %}
   <script src="/static/login.js"></script>

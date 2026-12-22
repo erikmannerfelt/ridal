@@ -248,8 +248,10 @@ radargrams, which can be restored once the radargram is back.
 
 **Processing**
 : Processing profiles, raw data that are not processed yet, DEMs and recent
-  batches (see {doc}`processing`). **Download** beside raw data that is not
-  processed yet gives its files as a zip, and beside a DEM gives its file.
+  batches, each chosen at the left, where a profile also says how many of its
+  radargrams are out of date (see {doc}`processing`). **Download** beside raw
+  data that is not processed yet gives its files as a zip, and beside a DEM
+  gives its file.
 
 **Project settings**
 : **My settings** are yours alone, such as the render profile and horizontal
@@ -266,7 +268,7 @@ radargrams, which can be restored once the radargram is back.
 
 An `operator` can add the raw recordings of a whole survey at once with
 **Add data → Raw data in bulk…** in the catalog (or **Add raw data in
-bulk…** on the Processing page). It is for many recordings; **Add data →
+bulk** on the Processing page). It is for many recordings; **Add data →
 Radargram from raw data…** in the catalog is for one radargram, looked
 at before it is added. There, a file of several lines or channels is read
 as one of them: once the files are uploaded, the dialog lists what each
@@ -302,8 +304,8 @@ the raw data at once, and what is served then needs processing again.
 2. **Check the radargrams.** Recordings made less than the threshold apart
    (ten minutes unless changed), with the same antenna and settings, are
    merged into one radargram. The timeline shows one row per radargram:
-   click a gap inside a row to split it there, or the chip at the start of
-   a row to join it to the one before. Click a recording to see what it
+   click a gap inside a row to split it there, or the box at the start of
+   a row to join it to the one before. Click a recording, there or on the map, to see at the right what it
    is, to join its radargram with the one before or after it, or to not
    use it. A join you make holds whatever the threshold, even with **Never
    merge**, and its gap is drawn solid rather than dashed; click it to undo
@@ -333,7 +335,8 @@ the raw data at once, and what is served then needs processing again.
    yet is listed on the Processing page, where it can be processed or
    deleted.
 
-**Create** stores each radargram's raw data in turn. If it stops halfway,
+The bar at the bottom says what is still missing, and its button stores each
+radargram's raw data in turn. If it stops halfway,
 what was stored stays, listed on the Processing page as not processed yet,
 and planning again reports those ids as taken.
 

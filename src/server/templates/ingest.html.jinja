@@ -1,84 +1,92 @@
 {% extends "base.html.jinja" %}
 {% block title %}Add raw data - Ridal{% endblock %}
-{% block content %}
-  <h1>Add raw data</h1>
-  <p class="lede">
-    Add the raw recordings of a whole survey at once. They are grouped into
-    radargrams by time: recordings made close together, with the same
-    antenna and settings, are merged into one. Change where they are split,
-    name the radargrams, and choose whether to process them now, later, or
-    leave that to someone else. To add one radargram and look at it before
-    it goes in the catalog, use <strong>New radargram from raw data&hellip;</strong> in the
-    catalog instead.
-  </p>
-
-  {% if not project %}
-    <div class="warning">
-      <p>
-        This catalog is not a Ridal project, so there is nowhere to keep raw
-        data. Run <code>ridal project init</code> in the directory being
-        served and restart.
+{% block crumb %} / Add raw data{% endblock %}
+{% block help %}
+        <a href="{{ docs_base|safe }}guide/processing.html" target="_blank" rel="noopener">Processing</a>
+        <a href="{{ docs_base|safe }}guide/file-formats.html" target="_blank" rel="noopener">File formats</a>
+{% endblock %}
+{% block page %}
+{% if not project or not writable %}
+  <div class="ui-main">
+    <main class="ui-well ui-well--form">
+      <h1 class="ui-title">Add raw data</h1>
+      <p class="ui-message ui-message--warning">
+        {% if not project %}
+          This catalog is not a Ridal project, so there is nowhere to keep raw
+          data. Run <code>ridal project init</code> in the directory being
+          served and restart.
+        {% elif read_only_server %}
+          This server is read-only, so no raw data can be added.
+        {% else %}
+          Adding raw data needs the <code>operator</code> role, and you are
+          {% if current_user %}<code>{{ current_user }}</code> ({{ current_role }}).{% else %}not signed in.{% endif %}
+        {% endif %}
       </p>
-    </div>
-  {% elif not writable %}
-    <div class="warning">
-      {% if read_only_server %}
-        <p>This server is read-only, so no raw data can be added.</p>
-      {% else %}
-        <p>
-          Adding raw data needs the <code>operator</code> role &mdash; you are
-          {% if current_user %}
-            <code>{{ current_user }}</code> ({{ current_role }}).
-          {% else %}
-            not signed in.
-          {% endif %}
-        </p>
-      {% endif %}
-    </div>
-  {% else %}
-  <div id="ingest-error" class="warning" hidden></div>
+    </main>
+  </div>
+{% else %}
+  {#- The right side holds the map and the chosen recording. Both need a
+      plan, so ingest.js opens it when the first recording is in. -#}
+  <div class="ui-main" id="ingest-page">
+    <nav class="ui-tabs ui-narrow" role="tablist" aria-label="Panels" data-tabs id="ingest-tabs" hidden>
+      <button type="button" role="tab" value="plan">Radargrams</button>
+      <button type="button" role="tab" value="map">Map and recording</button>
+    </nav>
+    <main class="ui-well ui-well--form ingest-page" data-tab="plan">
+      {{ self.banner() }}
+      <h1 class="ui-title">Add raw data</h1>
+      <p class="ui-text ui-muted">
+        For the recordings of a whole survey. They are grouped into
+        radargrams by time, and you decide where they are split, what they
+        are called and when they are processed. To add one radargram and look
+        at it first, use New radargram from raw data in the catalog.
+      </p>
+      <p id="ingest-error" class="ui-message ui-message--danger settings-message" role="alert" hidden></p>
 
   <section class="ingest-step" id="ingest-files">
-    <h2>1. Recordings</h2>
+    <h2 class="ui-heading">1. Recordings</h2>
     {#- A drop zone that is also a button: dropping is the quick way with
         hundreds of files, choosing the one a keyboard can reach. -#}
     <div id="ingest-drop" class="ingest-drop" tabindex="0" role="button"
          aria-describedby="ingest-drop-hint">
       <p><strong>Drop raw files here</strong>, or
-        <button type="button" id="ingest-choose">choose them&hellip;</button></p>
-      <p id="ingest-drop-hint" class="hint">
-        Every file of each recording: <code>.rad</code>, <code>.rd3</code>
-        and <code>.cor</code> for RAMAC, <code>.hd</code>, <code>.dt1</code>
-        and <code>.gp2</code> for pulseEKKO, <code>.dzt</code> and
-        <code>.dzg</code> for GSSI, the <code>.h5</code> for IceRadar, the
-        <code>.dsr</code> (VIRL-7) or the <code>.hdr</code> and
-        <code>.bin</code> (VIRL-6) for VIRL, and the <code>-gpr.sgy</code> and
-        <code>-position.csv</code> for SkyHub (or the parts of a recording
-        cut into <code>_001.sgy</code>, ... with its <code>.txt</code>).
-        Each line of an IceRadar file and
-        each channel of a GSSI file is a recording of its own. A
-        <code>&lt;name&gt;.coords.csv</code>
-        from <code>ridal coords</code> is used in place of a recording's own
-        positions file. Files are grouped into recordings by their names
-        without the extension, and uploaded one at a time.
+        <button type="button" class="ui-link" id="ingest-choose">choose them&hellip;</button></p>
+      <p id="ingest-drop-hint" class="ui-hint">
+        Every file of each recording, its positions included. They are
+        grouped by their names without the extension and uploaded one at a
+        time.
       </p>
       <input type="file" id="ingest-input" multiple hidden
              accept=".rad,.rd3,.rd7,.cor,.hd,.dt1,.gp2,.dzt,.dzg,.dzx,.h5,.hdf5,.dsr,.hdr,.bin,.sgy,.txt,.csv,.toml">
     </div>
-    <p id="ingest-upload" class="hint" aria-live="polite"></p>
-    <p><button type="button" id="ingest-cancel" hidden>Stop uploading</button></p>
+    <details class="ui-more">
+      <summary>Which files belong to a recording</summary>
+      <dl class="ui-facts settings-note">
+        <dt>RAMAC</dt><dd><code>.rad</code>, <code>.rd3</code> and <code>.cor</code></dd>
+        <dt>pulseEKKO</dt><dd><code>.hd</code>, <code>.dt1</code> and <code>.gp2</code></dd>
+        <dt>GSSI</dt><dd><code>.dzt</code> and <code>.dzg</code>; each channel is a recording of its own</dd>
+        <dt>IceRadar</dt><dd><code>.h5</code>; each line is a recording of its own</dd>
+        <dt>VIRL</dt><dd><code>.dsr</code> (VIRL-7), or <code>.hdr</code> and <code>.bin</code> (VIRL-6)</dd>
+        <dt>SkyHub</dt><dd><code>-gpr.sgy</code> and <code>-position.csv</code>, or the parts <code>_001.sgy</code>, &hellip; with their <code>.txt</code></dd>
+        <dt>Any of them</dt><dd><code>&lt;name&gt;.coords.csv</code> from <code>ridal coords</code>, used in place of the recording&rsquo;s own positions</dd>
+      </dl>
+    </details>
+    <div class="ui-actions">
+      <span id="ingest-upload" class="ui-muted" aria-live="polite"></span>
+      <button type="button" id="ingest-cancel" hidden>Stop uploading</button>
+    </div>
   </section>
 
   <section class="ingest-step" id="ingest-plan" hidden>
-    <h2>2. Radargrams</h2>
-    <p>
+    <h2 class="ui-heading">2. Radargrams</h2>
+    <div class="ui-actions ingest-merge">
       <label>Merge recordings less than
         <input type="number" id="ingest-threshold" min="0" step="1" value="10"
-               class="ingest-number"> minutes apart</label>
-      <label class="ingest-inline"><input type="checkbox" id="ingest-never">
+               class="ui-input ui-input--short" autocomplete="off"> minutes apart</label>
+      <label class="ui-check"><input type="checkbox" id="ingest-never" autocomplete="off">
         Never merge</label>
-    </p>
-    <p id="ingest-summary" class="hint" aria-live="polite"></p>
+    </div>
+    <p id="ingest-summary" class="ui-muted" aria-live="polite"></p>
     {#- What the recordings are (#409, #537, #564), from `#override-keys`,
         so a key added there appears here with no change to this template.
         Each key goes in one of two places, by its `per_antenna`: a row per
@@ -94,7 +102,7 @@
           <tbody id="ingest-antenna-rows"></tbody>
         </table>
       </div>
-      <p class="hint">
+      <p class="ui-hint">
         Only where the files do not say it, or say it wrongly. Empty uses
         what the files say.
       </p>
@@ -104,31 +112,31 @@
       <svg id="ingest-timeline" class="ingest-timeline" role="group"
            aria-label="The recordings by time, one row per radargram"></svg>
     </div>
-    <p class="hint">
-      Click a recording to see it and change where it goes. A gap inside a
-      row is merged; click it to split the radargram there. The chip at the
-      start of a row says why it is not part of the one before; click it to
-      join the two. A join you made is drawn solid.
+    <p class="ui-hint">
+      Each row is a radargram and each bar a recording. Click a gap inside a
+      row to split it there, and the box at the start of a row, which says
+      why it is on its own, to join it to the one before. A join you made is
+      drawn solid.
     </p>
-    <div id="ingest-selected" class="ingest-selected" hidden></div>
     <div id="ingest-left-out"></div>
-    <div id="ingest-map" class="ingest-map"></div>
   </section>
 
   <section class="ingest-step" id="ingest-names" hidden>
-    <h2>3. Names</h2>
-    <div class="ingest-patterns">
-      <label>Id pattern
-        <input type="text" id="ingest-id-pattern" autocomplete="off" spellcheck="false"
+    <h2 class="ui-heading">3. Names</h2>
+    <div class="settings-block">
+      <div class="ui-field">
+        <label class="ui-label" for="ingest-id-pattern">ID pattern</label>
+        <input type="text" id="ingest-id-pattern" class="ui-input ui-input--code" autocomplete="off" spellcheck="false"
                autocapitalize="none" placeholder="Each first file's name">
-      </label>
-      <div id="ingest-id-pattern-problem" class="ingest-pattern-problem" hidden></div>
-      <label>Display name pattern
-        <input type="text" id="ingest-name-pattern" autocomplete="off" spellcheck="false"
+        <div id="ingest-id-pattern-problem" hidden></div>
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="ingest-name-pattern">Display name pattern</label>
+        <input type="text" id="ingest-name-pattern" class="ui-input ui-input--code" autocomplete="off" spellcheck="false"
                placeholder="None">
-      </label>
-      <div id="ingest-name-pattern-problem" class="ingest-pattern-problem" hidden></div>
-      <details class="ingest-pattern-help">
+        <div id="ingest-name-pattern-problem" hidden></div>
+      </div>
+      <details class="ui-more">
         <summary>What a pattern can say</summary>
         <p>
           Text with placeholders, rendered once per radargram:
@@ -156,23 +164,21 @@
           <code>{group}-2026-{freq}mhz-{n:02, per=freq}</code>.
         </p>
       </details>
-    </div>
-    <fieldset class="ingest-group">
-      <legend>Catalog group</legend>
-      <label>Every radargram goes in
-        <select id="ingest-group">
+      <div class="ui-field">
+        <label class="ui-label" for="ingest-group">Catalog group for all of them</label>
+        <select id="ingest-group" class="ui-input" autocomplete="off">
           <option value="" selected>No group</option>
           <option value="new">New group&hellip;</option>
         </select>
-      </label>
-      <div id="ingest-group-new" hidden>
-        <label>Name <input type="text" id="ingest-group-name" placeholder="Drønbreen 2026"></label>
-        <label>ID (from the name)
-          <input type="text" id="ingest-group-id" pattern="[a-z0-9][a-z0-9_-]*"
-                 autocomplete="off" autocapitalize="none" spellcheck="false"
-                 placeholder="dronbreen-2026"></label>
       </div>
-    </fieldset>
+      <div id="ingest-group-new" class="ui-pairs" hidden>
+        <label for="ingest-group-name">Name</label>
+        <input type="text" id="ingest-group-name" class="ui-input" placeholder="Drønbreen 2026" autocomplete="off">
+        <label for="ingest-group-id">ID</label>
+        <input type="text" id="ingest-group-id" class="ui-input" pattern="[a-z0-9][a-z0-9_-]*"
+               autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="dronbreen-2026">
+      </div>
+    </div>
     <div class="table-scroll">
       <table class="layers-table ingest-outputs">
         <thead>
@@ -181,7 +187,7 @@
             <th scope="col">Recordings</th>
             <th scope="col">Start</th>
             <th scope="col">Antenna</th>
-            <th scope="col">Id</th>
+            <th scope="col">ID</th>
             <th scope="col">Display name</th>
           </tr>
         </thead>
@@ -191,60 +197,78 @@
   </section>
 
   <section class="ingest-step" id="ingest-processing" hidden>
-    <h2>4. Processing</h2>
+    <h2 class="ui-heading">4. Processing</h2>
     <fieldset class="ingest-choices">
-      <legend>When to process them</legend>
-      <label><input type="radio" name="ingest-when" value="now" checked>
-        <strong>Process now</strong>: with a processing profile, as one batch,
-        each applied without review</label>
-      <label><input type="radio" name="ingest-when" value="later">
-        <strong>Assign a profile, process later</strong>: they wait on the
-        Processing page as not processed yet</label>
-      <label><input type="radio" name="ingest-when" value="none">
-        <strong>No profile</strong>: raw data only, for someone to process
-        one by one</label>
+      <legend class="visually-hidden">When to process them</legend>
+      <label><input type="radio" name="ingest-when" value="now" checked autocomplete="off">
+        <span><strong>Now</strong>, as one batch with a processing profile, each applied without review</span></label>
+      <label><input type="radio" name="ingest-when" value="later" autocomplete="off">
+        <span><strong>Later</strong>: in a profile, waiting on the Processing page</span></label>
+      <label><input type="radio" name="ingest-when" value="none" autocomplete="off">
+        <span><strong>Not with a profile</strong>: only stored, for someone to process one by one</span></label>
     </fieldset>
-    <div id="ingest-profile-field">
-      <label>Processing profile
-        <select id="ingest-profile">
+    <div class="settings-block">
+      <div id="ingest-profile-field" class="ui-field">
+        <label class="ui-label" for="ingest-profile">Processing profile</label>
+        <select id="ingest-profile" class="ui-input" autocomplete="off">
           <option value="" disabled selected>Choose a profile</option>
           <option value="new">New profile&hellip;</option>
         </select>
-      </label>
-      <fieldset id="ingest-new-profile" class="processing-add" hidden>
-        <legend>New processing profile</legend>
-        <label>Name <input type="text" id="ingest-profile-name" placeholder="Svalbard, 100 MHz"></label>
-        <label class="process-steps">Steps, one per line
-          <textarea id="ingest-profile-steps" rows="6" spellcheck="false">{{ default_processing_steps | join('\n') }}</textarea></label>
-        <label>Medium velocity (m/ns)
-          <input type="number" id="ingest-profile-velocity" step="0.001" min="0.01" value="0.168"></label>
-      </fieldset>
-    </div>
-    <div class="ingest-where">
-      <label>DEM
-        <select id="ingest-dem"><option value="">None</option></select>
-      </label>
-      <label>CRS for the positions
-        <input type="text" id="ingest-crs" autocomplete="off" spellcheck="false"
+        <fieldset id="ingest-new-profile" class="settings-block" hidden>
+          <legend class="visually-hidden">New processing profile</legend>
+          <div class="ui-pairs">
+            <label for="ingest-profile-name">Name</label>
+            <input type="text" id="ingest-profile-name" class="ui-input" placeholder="Svalbard, 100 MHz" autocomplete="off">
+            <label for="ingest-profile-velocity">Medium velocity</label>
+            <span class="ui-unit"><input type="number" id="ingest-profile-velocity" class="ui-input ui-input--short" step="0.001" min="0.01" value="0.168"> m/ns</span>
+          </div>
+          <label class="process-steps ui-field"><span class="ui-label">Steps, one per line</span>
+            <textarea id="ingest-profile-steps" class="ui-input ui-input--code" rows="8" spellcheck="false">{{ default_processing_steps | join('\n') }}</textarea></label>
+        </fieldset>
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="ingest-dem">DEM</label>
+        <select id="ingest-dem" class="ui-input" autocomplete="off"><option value="">None</option></select>
+        <p class="ui-hint">
+          Gives the surface elevation along each track. They are added on the
+          <a href="{{ page_base|safe }}/processing#dems">Processing page</a>.
+        </p>
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="ingest-crs">CRS for the positions</label>
+        <input type="text" id="ingest-crs" class="ui-input" autocomplete="off" spellcheck="false"
                placeholder="Automatic: the best UTM zone for each track">
-      </label>
-      <p class="hint">
-        The DEM gives the surface elevation along each track;
-        <a href="{{ page_base|safe }}/processing#dems">add one</a> on the
-        Processing page. Changing either reads the recordings again.
-      </p>
+      </div>
     </div>
   </section>
 
-  <section class="ingest-step" id="ingest-create" hidden>
-    <p>
-      <button type="button" id="ingest-create-button" disabled>Create</button>
-    </p>
-    <div id="ingest-blockers" class="ingest-blockers" aria-live="polite"></div>
+  <section class="ingest-step" id="ingest-result" hidden>
+    <h2 class="ui-heading">Progress</h2>
     <ol id="ingest-progress" class="ingest-progress"></ol>
-    <div id="ingest-done" hidden></div>
+    <div id="ingest-done" class="ui-message ui-message--done settings-message" hidden></div>
   </section>
-  {% endif %}
+    </main>
+    <aside class="ui-dock" id="ingest-side" aria-label="Map and chosen recording" data-tab="map" hidden>
+      <section class="ui-panel">
+        <h2 class="visually-hidden">Map</h2>
+        <div id="ingest-map" class="ingest-map"></div>
+      </section>
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">Recording</h2>
+        <p id="ingest-none-selected" class="ui-panel__body ui-hint">Click a recording on the map or in a row to see it and change where it goes.</p>
+        <div id="ingest-selected" class="ui-panel__body" hidden></div>
+      </section>
+    </aside>
+  </div>
+{% endif %}
+{% endblock %}
+{% block bar %}
+{% if project and writable %}
+  <footer class="ui-save" id="ingest-create" hidden>
+    <span id="ingest-blockers" class="ui-save__state" aria-live="polite"></span>
+    <button type="button" id="ingest-create-button" class="ui-button ui-button--main" disabled>Create</button>
+  </footer>
+{% endif %}
 {% endblock %}
 
 {% block extrascript %}

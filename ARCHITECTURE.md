@@ -623,8 +623,9 @@ a place or a year, and one profile (an antenna, a medium) spans many.
   without raw data is `no_raw_data` and never stale, since nothing can
   reprocess it. `GET /processing/status` opens each served file once to
   read its recipe.
-- **The Processing page** (`/processing`, `assets/processing.js`) lists the
-  profiles with their current steps, members and each member's state, with
+- **The Processing page** (`/processing`, `assets/processing.js`) shows one
+  profile at a time, chosen at the left or by its address
+  (`#profile-<id>`), with its current steps, members and each member's state, with
   the reasons folded under it. An operator creates profiles (name first,
   id derived from it; `If-None-Match: *`, so a new one cannot replace an
   existing id), changes them (with the `ETag` read when the form opened),
@@ -813,7 +814,7 @@ Many recordings in, the radargrams they would make out
   renaming is an override. A `PUT /sources` without `names` keeps the
   ones the source had, so switching a recording does not forget them.
 - **The page** (`/ingest`, `assets/ingest.js`, linked from the catalog's
-  "Add raw data in bulk…" and the Processing page) groups dropped files into
+  "Raw data in bulk…" and the Processing page) groups dropped files into
   recordings by stem, uploads them one at a time, and re-plans
   (debounced, one request at a time) after each upload and each edit. It
   asks for tracks only when a recording is new and keeps them by key.
@@ -2007,6 +2008,11 @@ using them. `app.css` is the old stylesheet and shrinks as pages move: a new
 part goes in `ui.css`, not there. All of `ui.css`'s classes start with `ui-`,
 so it does nothing to a page that has not moved, and `ui_tests.rs` keeps it
 that way.
+
+A page that shows one of several sections at a time (project settings, site
+settings, Processing) uses `RIDAL.pages`: each is a `section[data-page]`, the
+address names the one shown, and the id of anything inside a section finds
+it, so `/processing#batch-…` and `/settings#tokens-section` both work.
 
 Page-specific JavaScript lives in `assets/index.js` / `assets/viewer.js`
 (shared helpers in `assets/app.js`), not inline in the templates. The site

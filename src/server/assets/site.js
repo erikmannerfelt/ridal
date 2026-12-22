@@ -46,31 +46,46 @@
     return parsed;
   }
 
-  /* ---- My site settings --------------------------------------------- */
+  /* ---- Pages of the settings ---------------------------------------- *
+   *
+   * What a page needs is fetched the first time it is shown, so opening the
+   * settings does not read the whole ledger for someone who never looks. */
 
-  const siteSettingsForm = byId("my-site-settings-form");
-  if (siteSettingsForm) {
-    siteSettingsForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
+  const loaders = { "all-tokens": () => loadAllTokens(), history: () => loadHistory() };
+  const shownOnce = new Set();
+  let watchServer = null;
+  const nav = byId("page-choice")
+    ? RIDAL.pages((name) => {
+        if (name === "server") watchServer?.();
+        if (shownOnce.has(name)) return;
+        shownOnce.add(name);
+        loaders[name]?.();
+      })
+    : null;
+
+  /* ---- My settings -------------------------------------------------- */
+
+  const siteTheme = byId("site-theme");
+  if (siteTheme) {
+    let saved = siteTheme.value;
+    const draw = (theme) => {
+      if (theme) document.documentElement.dataset.theme = theme;
+      else delete document.documentElement.dataset.theme;
+    };
+    siteTheme.addEventListener("change", async () => {
       clearError();
       const status = byId("site-settings-status");
       status.textContent = "Saving…";
-      const theme = byId("site-theme").value || null;
+      draw(siteTheme.value);
       try {
-        const saved = await send("PUT", RIDAL.siteApiPath("site", "preferences"), {
-          theme,
+        const answer = await send("PUT", RIDAL.siteApiPath("site", "preferences"), {
+          theme: siteTheme.value || null,
         });
-        // Applied to the page being looked at, not only stored: a theme
-        // that took effect on the next page load would read as a setting
-        // that did not work. The server writes the same attribute into
-        // every page it renders from here on.
-        if (saved.theme) {
-          document.documentElement.dataset.theme = saved.theme;
-        } else {
-          delete document.documentElement.dataset.theme;
-        }
+        saved = answer.theme || "";
         status.textContent = "Saved";
       } catch (error) {
+        siteTheme.value = saved;
+        draw(saved);
         showError(error.message);
         status.textContent = "";
       }
@@ -98,6 +113,19 @@
    * day in UTC would only invite the question of which zone it is in. */
   const tokenDate = (rfc3339) => String(rfc3339 || "").slice(0, 10);
 
+  /* An action at the end of a table row. */
+  function rowAction(text, action, removes = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = removes ? "ui-link ui-link--danger" : "ui-link";
+    button.textContent = text;
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  /* What someone may do in a project, as every table here says it. */
+  const membershipText = (m) => `${m.project_name || m.project}: ${m.role}, downloads ${m.download}`;
+
   function tokenRow(token, withAccount) {
     const row = document.createElement("tr");
     const cell = (text, klass) => {
@@ -114,7 +142,7 @@
     for (const grant of token.grants || []) {
       const line = document.createElement("div");
       line.className = "token-grant-line";
-      line.textContent = `${grant.project}: ${grant.role} · ${grant.download}`;
+      line.textContent = membershipText(grant);
       grants.appendChild(line);
     }
 
@@ -126,7 +154,7 @@
     const expires = cell("", "token-date");
     if (!token.expires) {
       const badge = document.createElement("span");
-      badge.className = "project-badge token-never";
+      badge.className = "ui-tag ui-tag--warning";
       badge.textContent = "never";
       badge.title = "This token works until it is revoked.";
       expires.appendChild(badge);
@@ -134,22 +162,15 @@
       expires.textContent = tokenDate(token.expires);
       if (Date.parse(token.expires) <= Date.now()) {
         const badge = document.createElement("span");
-        badge.className = "project-badge";
+        badge.className = "ui-tag";
         badge.textContent = "expired";
         expires.append(" ", badge);
       }
     }
 
     const actions = cell("");
-    const group = document.createElement("div");
-    group.className = "row-actions";
-    const revoke = document.createElement("button");
-    revoke.type = "button";
-    revoke.className = "danger";
-    revoke.textContent = "Revoke";
-    revoke.addEventListener("click", () => revokeToken(token));
-    group.appendChild(revoke);
-    actions.appendChild(group);
+    actions.className = "row-actions";
+    actions.append(rowAction("Revoke…", () => revokeToken(token), true));
     return row;
   }
 
@@ -157,7 +178,7 @@
     const row = document.createElement("tr");
     const cell = document.createElement("td");
     cell.colSpan = columns;
-    cell.className = "hint";
+    cell.className = "ui-muted";
     cell.textContent = text;
     row.appendChild(cell);
     return row;
@@ -198,15 +219,9 @@
       allTokensLoaded = true;
     } catch (error) {
       allTokensLoaded = false;
+      shownOnce.delete("all-tokens");
       showError(`Could not load everyone's API tokens: ${error.message}`);
     }
-  }
-
-  const allTokens = byId("all-tokens");
-  if (allTokens) {
-    allTokens.addEventListener("toggle", () => {
-      if (allTokens.open && !allTokensLoaded) loadAllTokens();
-    });
   }
 
   async function revokeToken(token) {
@@ -379,8 +394,6 @@
     });
   }
 
-  loadTokens();
-
   /* ---- New project -------------------------------------------------- */
 
   const newProjectForm = byId("new-project");
@@ -393,14 +406,27 @@
     nameInput.addEventListener("input", updateKeyPlaceholder);
     updateKeyPlaceholder();
 
+    const dialog = byId("new-project-dialog");
+    const problem = (message) => {
+      const box = byId("new-project-error");
+      RIDAL.setMessage(box, message);
+      box.hidden = !message;
+    };
+    byId("new-project-open").addEventListener("click", () => {
+      problem("");
+      dialog.showModal();
+      nameInput.focus();
+    });
+    byId("new-project-close").addEventListener("click", () => dialog.close());
+
     newProjectForm.addEventListener("submit", async (event) => {
       event.preventDefault();
-      clearError();
+      problem("");
       const status = byId("new-project-status");
       const name = nameInput.value.trim();
       const key = keyInput.value.trim() || RIDAL.slugify(name);
       if (!key) {
-        showError(
+        problem(
           `No key could be derived from "${name}". Type one in the key box.`,
         );
         return;
@@ -413,7 +439,7 @@
         // directory behind it that only the server knows about.
         window.location.reload();
       } catch (error) {
-        showError(error.message);
+        problem(error.message);
         status.textContent = "";
       }
     });
@@ -422,7 +448,7 @@
   /* ---- Projects ----------------------------------------------------- */
 
   function projectOf(element) {
-    return element.closest("li[data-project-key]");
+    return element.closest("[data-project-key]");
   }
 
   /* Menu items close the menu they came from, the way a radargram's do:
@@ -433,8 +459,8 @@
     }
   }
 
-  /* Rename, archive and delete sit in the card's Edit menu, mirroring a
-   * radargram card. Rename opens a dialog rather than turning the title
+  /* Rename, archive and delete sit in the row's Edit menu, as a
+   * radargram's do in the catalog. Rename opens a dialog rather than turning the title
    * into an input, so the shared menu stays a menu. */
   const renameDialog = byId("rename-project-dialog");
   const renameName = byId("rename-project-name");
@@ -454,8 +480,9 @@
     });
   }
 
-  if (byId("rename-project-save")) {
-    byId("rename-project-save").addEventListener("click", async () => {
+  if (renameDialog) {
+    byId("rename-project-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
       if (!renaming) return;
       const key = renaming.dataset.projectKey;
       try {
@@ -558,78 +585,103 @@
     byId("invite-result").hidden = false;
   }
 
-  function accountRow(account) {
+  function accountRow(account, memberships) {
     const row = document.createElement("tr");
+    const cell = (...content) => {
+      const td = document.createElement("td");
+      td.append(...content);
+      row.append(td);
+      return td;
+    };
+    cell(account.name);
 
-    const name = document.createElement("td");
-    name.textContent = account.name;
-    row.appendChild(name);
+    const belongs = cell();
+    if (!memberships.length) {
+      belongs.className = "ui-muted";
+      belongs.textContent = account.server_admin ? "every project, as an administrator" : "none";
+    }
+    for (const membership of memberships) {
+      const line = document.createElement("div");
+      line.textContent = membershipText(membership);
+      belongs.append(line);
+    }
 
-    /* The server-admin flag applies on change rather than waiting for a
-     * Save, with its own confirmation, because there is no button to go
-     * quiet afterwards. The last administrator cannot be demoted -- the
-     * server refuses and the box is put back. */
-    const adminCell = document.createElement("td");
+    /* Applies when it is changed rather than with a Save, asked first,
+     * because server administration reaches every project. The last
+     * administrator cannot be demoted: the server refuses, and the box is
+     * put back. */
     const admin = document.createElement("input");
     admin.type = "checkbox";
     admin.checked = Boolean(account.server_admin);
-    const adminStatus = document.createElement("span");
-    adminStatus.className = "row-status";
-    /* The checkbox only asks: the change goes through a confirmation
-     * dialog, because server administration reaches every project. */
-    admin.addEventListener("change", () => {
-      askAdminChange(account.name, admin.checked, admin, adminStatus);
-    });
+    admin.autocomplete = "off";
+    admin.setAttribute("aria-label", `${account.name} is a server administrator`);
+    admin.addEventListener("change", () => changeAdmin(account.name, admin));
     // Granting needs an account that has already set a password; a revoke is
     // always allowed.
     if (!account.activated && !account.server_admin) {
       admin.disabled = true;
       admin.title =
-        "They must set a password from the invite before they can be a " +
-        "server administrator.";
+        "They must set a password from the invite before they can be a server administrator.";
     }
-    adminCell.append(admin, adminStatus);
-    row.appendChild(adminCell);
+    cell(admin);
 
-    const status = document.createElement("td");
     // Three states worth telling apart: never activated, active, and active
     // with a reset outstanding.
-    if (!account.activated) {
-      status.textContent = account.invite_pending
-        ? "invited, not yet activated"
-        : "no password and no invite";
-    } else {
-      status.textContent = account.invite_pending ? "reset pending" : "active";
-    }
-    row.appendChild(status);
+    cell(
+      !account.activated
+        ? account.invite_pending
+          ? "invited, no password yet"
+          : "no password and no invite"
+        : account.invite_pending
+          ? "active, reset link sent"
+          : "active",
+    );
 
-    const actions = document.createElement("td");
-    const group = document.createElement("div");
-    group.className = "row-actions";
-    const reset = document.createElement("button");
-    reset.type = "button";
-    reset.textContent = account.activated ? "Reset password" : "New invite link";
-    reset.addEventListener("click", () => reissue(account.name));
-    group.appendChild(reset);
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "danger";
-    remove.textContent = "Remove";
-    remove.addEventListener("click", () => removeAccount(account.name));
-    group.appendChild(remove);
-    actions.appendChild(group);
-    row.appendChild(actions);
-
+    const actions = cell(
+      rowAction(account.activated ? "Reset password" : "New invite link", () => reissue(account.name)),
+      rowAction("Remove…", () => removeAccount(account.name), true),
+    );
+    actions.className = "row-actions";
     return row;
+  }
+
+  async function changeAdmin(name, box) {
+    const grant = box.checked;
+    const agreed = window.confirm(
+      grant
+        ? `Make ${name} a server administrator?\n\nThey can then make projects and accounts, ` +
+            `and act as an administrator in every project.`
+        : `Take server administration from ${name}?\n\nThey keep the role they have in each project.`,
+    );
+    if (!agreed) {
+      box.checked = !grant;
+      return;
+    }
+    clearAccountError();
+    box.disabled = true;
+    try {
+      await send("PUT", RIDAL.siteApiPath("accounts", name), { server_admin: grant });
+      await loadAccounts();
+    } catch (error) {
+      box.checked = !grant;
+      box.disabled = false;
+      showAccountError(error.message);
+    }
   }
 
   async function loadAccounts() {
     if (!accountsTable) return;
     try {
-      const body = await RIDAL.fetchJson(RIDAL.siteApiPath("accounts"));
-      const rows = (body.accounts || []).map(accountRow);
-      const tbody = accountsTable.querySelector("tbody");
-      tbody.replaceChildren(...rows);
+      const [body, belonging] = await Promise.all([
+        RIDAL.fetchJson(RIDAL.siteApiPath("accounts")),
+        RIDAL.fetchJson(RIDAL.siteApiPath("site", "memberships")),
+      ]);
+      const of = new Map((belonging.accounts || []).map((a) => [a.name, a.memberships || []]));
+      accountsTable
+        .querySelector("tbody")
+        .replaceChildren(
+          ...(body.accounts || []).map((account) => accountRow(account, of.get(account.name) || [])),
+        );
     } catch (error) {
       showError(`Could not load accounts: ${error.message}`);
     }
@@ -668,21 +720,22 @@
     }
   }
 
+  /* A role and download scope only mean something inside a project, so
+   * they are greyed out until one is chosen rather than looking like they
+   * still apply to an account with no membership. */
+  function roleNeedsProject(form) {
+    const { project, role, download } = form.elements;
+    const sync = () => {
+      role.disabled = download.disabled = !project.value;
+    };
+    project.addEventListener("change", sync);
+    sync();
+    return sync;
+  }
+
   if (addAccountForm) {
     const projectSelect = addAccountForm.elements.project;
-    const memberControls = [
-      addAccountForm.elements.role,
-      addAccountForm.elements.download,
-    ];
-    /* A role and download scope only mean something inside a project, so
-     * they are greyed out until one is chosen rather than looking like they
-     * still apply to an account with no membership. */
-    const syncProject = () => {
-      const hasProject = Boolean(projectSelect.value);
-      for (const control of memberControls) control.disabled = !hasProject;
-    };
-    projectSelect.addEventListener("change", syncProject);
-    syncProject();
+    const syncProject = roleNeedsProject(addAccountForm);
 
     addAccountForm.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -716,76 +769,6 @@
    * password.
    */
 
-  function downloadCsv(filename, rows) {
-    const csv = rows
-      .map((row) =>
-        row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(","),
-      )
-      .join("\n");
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(link.href);
-  }
-
-  function renderBulkResult(result, mode) {
-    const box = byId("bulk-result");
-    box.replaceChildren();
-    const heading = document.createElement("h3");
-    heading.textContent =
-      mode === "passwords" ? "Generated passwords" : "Invite links";
-    box.appendChild(heading);
-    const note = document.createElement("p");
-    note.className = "hint";
-    note.textContent =
-      mode === "passwords"
-        ? `${result.advisory} These passwords are shown once and are not stored.`
-        : "Each link works once. Send each person only their own link.";
-    box.appendChild(note);
-
-    const scroller = RIDAL.scrollingTable("bulk-table");
-    const table = scroller.firstElementChild;
-    const header = document.createElement("tr");
-    for (const label of mode === "passwords"
-      ? ["Name", "Password"]
-      : ["Name", "Invite link"]) {
-      const cell = document.createElement("th");
-      cell.textContent = label;
-      header.appendChild(cell);
-    }
-    table.appendChild(header);
-    const rows = [["name", mode === "passwords" ? "password" : "invite link"]];
-    for (const user of result.users || []) {
-      const row = document.createElement("tr");
-      const name = document.createElement("td");
-      name.textContent = user.name;
-      const value = document.createElement("td");
-      const text =
-        mode === "passwords"
-          ? user.password
-          : window.location.origin + user.invite_path;
-      value.textContent = text;
-      row.append(name, value);
-      table.appendChild(row);
-      rows.push([user.name, text]);
-    }
-    box.appendChild(scroller);
-    const actions = document.createElement("div");
-    actions.className = "bulk-actions";
-    const print = document.createElement("button");
-    print.type = "button";
-    print.textContent = "Print";
-    print.addEventListener("click", () => window.print());
-    const csv = document.createElement("button");
-    csv.type = "button";
-    csv.textContent = "Download CSV";
-    csv.addEventListener("click", () => downloadCsv(`ridal-${mode}.csv`, rows));
-    actions.append(print, csv);
-    box.appendChild(actions);
-    box.hidden = false;
-  }
-
   const bulkForm = byId("bulk-account-form");
   if (bulkForm) {
     const bulkWarning = byId("bulk-warning");
@@ -810,6 +793,7 @@
       clearBulkWarning();
     });
     syncPrefixState();
+    roleNeedsProject(bulkForm);
 
     const bulkBody = () => ({
       prefix: randomNames.checked ? "" : prefixInput.value.trim(),
@@ -829,7 +813,7 @@
           RIDAL.siteApiPath("accounts", "bulk", "invites"),
           bulkBody(),
         );
-        renderBulkResult(result, "invites");
+        RIDAL.bulkResult(byId("bulk-result"), result, "invites");
         await loadAccounts();
       } catch (error) {
         showBulkWarning(error.message);
@@ -860,7 +844,7 @@
           RIDAL.siteApiPath("accounts", "bulk", "passwords"),
           { ...bulkBody(), acknowledge_risk: true },
         );
-        renderBulkResult(result, "passwords");
+        RIDAL.bulkResult(byId("bulk-result"), result, "passwords");
         await loadAccounts();
       } catch (error) {
         showBulkWarning(error.message);
@@ -870,11 +854,12 @@
 
   /* ---- Server status and the processing queue (#282, #391) ---------- */
 
-  /* Polled while the page is in view and not otherwise: a tab left open in
-   * the background would otherwise keep asking all day. */
+  /* Polled while it is shown and not otherwise: a tab left open in the
+   * background would keep asking all day. */
   const serverStatus = byId("server-status");
   if (serverStatus) {
     const POLL_MS = 5000;
+    const inView = () => document.visibilityState === "visible" && nav.shown === "server";
 
     /* "45 s", "12 min", "3 h 5 min". */
     const duration = (seconds) => {
@@ -1004,16 +989,10 @@
           ? `running ${duration(job.ran_seconds)}, waited ${duration(job.waited_seconds)}`
           : `waiting ${duration(job.waited_seconds)}`,
       );
+      const cancel = rowAction("Cancel…", () => cancelJob(job, cancel), true);
       const actions = cell("");
-      const group = document.createElement("div");
-      group.className = "row-actions";
-      const cancel = document.createElement("button");
-      cancel.type = "button";
-      cancel.className = "danger";
-      cancel.textContent = "Cancel";
-      cancel.addEventListener("click", () => cancelJob(job, cancel));
-      group.appendChild(cancel);
-      actions.appendChild(group);
+      actions.className = "row-actions";
+      actions.append(cancel);
       return row;
     }
 
@@ -1037,7 +1016,7 @@
       const row = document.createElement("tr");
       const cell = document.createElement("td");
       cell.colSpan = columns;
-      cell.className = "hint";
+      cell.className = "ui-muted";
       cell.textContent = empty;
       row.appendChild(cell);
       body.replaceChildren(row);
@@ -1099,141 +1078,37 @@
     function schedule() {
       clearTimeout(timer);
       timer = null;
-      if (document.visibilityState !== "visible") return;
+      if (!inView()) return;
       timer = setTimeout(async () => {
         await refresh();
         schedule();
       }, POLL_MS);
     }
 
-    document.addEventListener("visibilitychange", async () => {
-      if (document.visibilityState === "visible") {
-        await refresh();
-      }
+    watchServer = async () => {
+      if (inView()) await refresh();
       schedule();
-    });
-    refresh().then(schedule);
+    };
+    document.addEventListener("visibilitychange", watchServer);
   }
 
   /* ---- History ------------------------------------------------------ */
 
-  /* Loaded the first time the disclosure is opened, so the settings page
-   * does not fetch the whole ledger for someone who never looks. */
-  const history = byId("history");
-  if (history) {
-    let loaded = false;
-    history.addEventListener("toggle", async () => {
-      if (!history.open || loaded) return;
-      loaded = true;
-      const box = byId("history-table");
-      try {
-        const body = await RIDAL.fetchJson(RIDAL.siteApiPath("site", "audit"));
-        box.replaceChildren(RIDAL.historyTable(body.entries || []));
-      } catch (error) {
-        // Let the next open try again.
-        loaded = false;
-        box.replaceChildren();
-        showError(`Could not load the history: ${error.message}`);
-      }
-    });
-  }
-
-  /* ---- Memberships overview ----------------------------------------- */
-
-  /* Which projects each account belongs to, for a server administrator.
-   * Read-only, and loaded when the disclosure is opened. */
-  function membershipsOverview(accounts) {
-    const list = document.createElement("ul");
-    list.className = "membership-list";
-    for (const account of accounts) {
-      const item = document.createElement("li");
-      const name = document.createElement("strong");
-      name.textContent = account.name;
-      item.appendChild(name);
-      const memberships = account.memberships || [];
-      const text =
-        memberships.length === 0
-          ? " — no project memberships"
-          : ` — ${memberships
-              .map((m) => `${m.project_name} (${m.role} · ${m.download})`)
-              .join("; ")}`;
-      item.appendChild(document.createTextNode(text));
-      list.appendChild(item);
+  async function loadHistory() {
+    const box = byId("history-table");
+    if (!box) return;
+    try {
+      const body = await RIDAL.fetchJson(RIDAL.siteApiPath("site", "audit"));
+      box.replaceChildren(RIDAL.historyTable(body.entries || []));
+    } catch (error) {
+      // Showing the page again tries again.
+      shownOnce.delete("history");
+      box.replaceChildren();
+      showError(`Could not load the history: ${error.message}`);
     }
-    return list;
   }
 
-  const memberships = byId("memberships");
-  if (memberships) {
-    let loaded = false;
-    memberships.addEventListener("toggle", async () => {
-      if (!memberships.open || loaded) return;
-      loaded = true;
-      const box = byId("memberships-overview");
-      try {
-        const body = await RIDAL.fetchJson(
-          RIDAL.siteApiPath("site", "memberships"),
-        );
-        box.replaceChildren(membershipsOverview(body.accounts || []));
-      } catch (error) {
-        loaded = false;
-        box.replaceChildren();
-        showError(`Could not load memberships: ${error.message}`);
-      }
-    });
-  }
-
-  /* ---- Confirming a server-administrator change --------------------- */
-
-  /* The checkbox asks; this dialog decides. Server administration reaches
-   * every project, so it is never applied on a single click. */
-  const adminDialog = byId("admin-confirm-dialog");
-  let pendingAdmin = null;
-
-  function askAdminChange(account, grant, checkbox, status) {
-    pendingAdmin = { account, grant, checkbox, status };
-    byId("admin-confirm-title").textContent = grant
-      ? "Make a server administrator"
-      : "Remove server administration";
-    byId("admin-confirm-message").textContent = grant
-      ? `Make ${account} a server administrator? They can create projects ` +
-        `and accounts, and act as an administrator in every project.`
-      : `Remove ${account}'s server administrator rights? They keep whatever ` +
-        `membership and role they have in each project.`;
-    byId("admin-confirm-error").hidden = true;
-    adminDialog.showModal();
-  }
-
-  if (adminDialog) {
-    byId("admin-confirm-cancel").addEventListener("click", () => {
-      // Put the box back to what the server still believes.
-      if (pendingAdmin) pendingAdmin.checkbox.checked = !pendingAdmin.grant;
-      pendingAdmin = null;
-      adminDialog.close();
-    });
-
-    byId("admin-confirm-ok").addEventListener("click", async () => {
-      if (!pendingAdmin) return;
-      const { account, grant, checkbox, status } = pendingAdmin;
-      const errorBox = byId("admin-confirm-error");
-      errorBox.hidden = true;
-      status.textContent = "Saving…";
-      try {
-        await send("PUT", RIDAL.siteApiPath("accounts", account), {
-          server_admin: grant,
-        });
-        pendingAdmin = null;
-        adminDialog.close();
-        await loadAccounts();
-      } catch (error) {
-        // Leave the dialog open with the refusal, and put the box back.
-        RIDAL.setMessage(errorBox, error.message);
-        errorBox.hidden = false;
-        checkbox.checked = !grant;
-        status.textContent = "";
-      }
-    });
-  }
-
+  loadTokens();
   loadAccounts();
+  nav?.fromAddress();
 })();

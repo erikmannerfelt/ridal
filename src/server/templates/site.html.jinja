@@ -1,68 +1,81 @@
 {% extends "base.html.jinja" %}
+{% macro icon(path) %}<svg class="ui-icon" viewBox="0 0 18 18" aria-hidden="true"><path d="{{ path }}"/></svg>{% endmacro %}
 {% block title %}{{ site_name }} - Ridal{% endblock %}
-{% block content %}
-  <h1>{{ site_name }}</h1>
+{% block crumb %} / Projects{% endblock %}
+{% block toolbar %}
+{% if server_admin %}
+  <div class="ui-toolbar">
+    <button type="button" id="new-project-open">{{ icon("M8 3v10M3 8h10") }}<span>New project</span></button>
+  </div>
+{% endif %}
+{% endblock %}
+{% block page %}
+  <div class="ui-main">
+    <main class="ui-well">
+      <h1 class="visually-hidden">{{ site_name }}</h1>
+      <p id="site-error" class="ui-message ui-message--danger" role="alert" hidden></p>
 
-  {% if not authentication_configured %}
-    {#- A site with no accounts is the public read-only arrangement Ridal
-        already had: everyone is the anonymous viewer. Said plainly rather
-        than shown as a sign-in that cannot work. -#}
-    <div class="warning">
-      <p>
-        This site has no accounts. It is served read-only to everyone.
-      </p>
-      <p>
-        An administrator creates the first one from the command line, on the
-        machine serving this site:
-      </p>
-      <pre><code>ridal site account add &lt;name&gt; --server-admin</code></pre>
-    </div>
-  {% elif current_user %}
-    <p class="lede">
-      You are signed in as <strong>{{ current_user }}</strong>
-      ({{ current_role }}).
-    </p>
-  {% endif %}
+      {% if not authentication_configured %}
+      {#- A site with no accounts is the public read-only arrangement Ridal
+          already had: everyone is the anonymous viewer. Said plainly rather
+          than shown as a sign-in that cannot work. -#}
+      <div class="ui-message ui-message--warning">
+        <p>
+          This site has no accounts. It is served read-only to everyone. An
+          administrator makes the first one from the command line, on the
+          machine serving this site:
+        </p>
+        <pre><code>ridal site account add &lt;name&gt; --server-admin</code></pre>
+      </div>
+      {% endif %}
 
-  <div id="site-error" class="warning" role="status" aria-live="polite" hidden></div>
-
-  {% if projects %}
-    <ul class="project-list">
-      {% for project in projects %}
-        <li class="project-card" data-project-key="{{ project.key }}">
-          <a class="project-name" href="/p/{{ project.key }}/">{{ project.name }}</a>
-          {% if project.archived %}<span class="project-badge">Archived</span>{% endif %}
-          {#- The short description, a card line like the ones below (#285). -#}
-          {% if project.description %}
-          <p class="project-description">{{ project.description }}</p>
-          {% endif %}
-          {% if project.description_long_html %}
-          {#- The long one, collapsed behind a disclosure so a list of
-              projects stays scannable. Marked safe because the server
-              rendered it from Markdown with raw HTML escaped. -#}
-          <details class="project-about">
-            <summary>About</summary>
-            <div class="project-about-body">{{ project.description_long_html|safe }}</div>
-          </details>
-          {% endif %}
-          <span class="project-members">{{ project.member_count }}
-            {{- " member" if project.member_count == 1 else " members" }}</span>
-          {#- The catalog size, from the summary a scan leaves behind. A
-              project copied in and never opened has no summary yet, so it
-              says so rather than claiming zero. -#}
-          <span class="project-radargrams">{% if project.radargram_count is none %}&mdash; radargrams<span class="visually-hidden"> (not scanned yet)</span>{% else %}{{ project.radargram_count }}{{ " radargram" if project.radargram_count == 1 else " radargrams" }}{% endif %}</span>
-          {% if project.member %}<span class="project-role">{{ project.role }}</span>{% endif %}
-          {% if server_admin %}
-            {#- The management controls are the card's own Edit menu, the
-                same control a radargram card carries, so the two lists
-                behave alike. -#}
-            <div class="project-actions">
-              <details class="ui-menu card-menu">
+      {% if projects %}
+      <table class="ui-table projects">
+        <thead>
+          <tr>
+            <th scope="col">Project</th>
+            <th scope="col" class="ui-number">Radargrams</th>
+            <th scope="col" class="ui-number ui-wide">Members</th>
+            <th scope="col" class="ui-wide">You are</th>
+            {% if server_admin %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for project in projects %}
+          <tr data-project-key="{{ project.key }}">
+            <td>
+              <a class="project-name" href="/p/{{ project.key }}/">{{ project.name }}</a>
+              {% if project.archived %}<span class="ui-tag">archived</span>{% endif %}
+              <span class="project-status ui-muted" role="status"></span>
+              {#- The short description (#285). -#}
+              {% if project.description %}
+              <p class="project-description">{{ project.description }}</p>
+              {% endif %}
+              {% if project.description_long_html %}
+              {#- The long one, folded so a list of projects stays easy to
+                  scan. Marked safe because the server rendered it from
+                  Markdown with raw HTML escaped. -#}
+              <details class="ui-more project-about">
+                <summary>About</summary>
+                <div class="project-about-body">{{ project.description_long_html|safe }}</div>
+              </details>
+              {% endif %}
+            </td>
+            {#- The catalog size, from the summary a scan leaves behind. A
+                project copied in and never opened has no summary yet, so it
+                says so rather than claiming zero. -#}
+            <td class="ui-number project-radargrams">
+              {%- if project.radargram_count is none %}<span title="Counted when the project is first opened">&mdash;<span class="visually-hidden"> (not counted yet)</span></span>
+              {%- else %}{{ project.radargram_count }}{% endif -%}
+            </td>
+            <td class="ui-number ui-wide project-members">{{ project.member_count }}</td>
+            <td class="ui-wide">{% if project.member %}{{ project.role }}{% endif %}</td>
+            {% if server_admin %}
+            <td class="project-actions">
+              <details class="ui-menu">
                 <summary>Edit</summary>
-                <ul class="ui-menu__list">
-                  <li>
-                    <button type="button" class="rename-project">Rename&hellip;</button>
-                  </li>
+                <ul class="ui-menu__list ui-menu__list--end">
+                  <li><button type="button" class="rename-project">Rename&hellip;</button></li>
                   <li>
                     <button type="button" class="archive-project"
                             data-archived="{{ 'true' if project.archived else 'false' }}">
@@ -72,75 +85,83 @@
                   {#- Deleting is the second step, offered only once a
                       project is archived (read-only, still exportable). -#}
                   {% if project.archived %}
-                  <li>
-                    <button type="button" class="danger delete-project">Delete&hellip;</button>
-                  </li>
+                  <li><button type="button" class="danger delete-project">Delete&hellip;</button></li>
                   {% endif %}
                 </ul>
               </details>
-              <span class="row-status project-status"></span>
-            </div>
-          {% endif %}
-        </li>
-      {% endfor %}
-    </ul>
-  {% elif server_admin %}
-    <p class="lede">There are no projects here yet.</p>
-  {% elif current_user %}
-    {#- Only memberships are listed. A public project is reachable by its
-        link but never listed, so this says nothing about what exists. -#}
-    <p class="lede">You are not a member of any project yet.</p>
-  {% else %}
-    <p class="lede">Projects here are opened by their link.</p>
-  {% endif %}
+            </td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% elif server_admin %}
+      <p class="ui-empty">There are no projects here yet. Make one with New project, above.</p>
+      {% elif current_user %}
+      {#- Only memberships are listed. A public project is reachable by its
+          link but never listed, so this says nothing about what exists. -#}
+      <p class="ui-empty">You are not a member of any project yet.</p>
+      {% else %}
+      <p class="ui-empty">Projects here are opened by their link.</p>
+      {% endif %}
+    </main>
+  </div>
 
   {% if server_admin %}
-    <section class="settings-section" id="new-project-section">
-      <h2>New project</h2>
-      <p class="hint">
-        A project is a directory under <code>projects/</code>. The key names
-        that directory and cannot be changed later; the name is what people
-        see, and can be edited at any time.
-      </p>
-      <form id="new-project" class="add-layer" novalidate>
-        <div class="add-layer-fields">
-          <label>Name
-            <input type="text" name="name" required
-                   placeholder="Glaciology 2026" autocomplete="off">
-          </label>
-          {#- The name comes first because the key is derived from it: the
-              key box's placeholder shows what will be used if it is left
-              alone, which is the answer almost everyone wants. -#}
-          <label>Key (from the name)
-            <input type="text" name="key" pattern="[a-z0-9_\-]+"
-                   placeholder="glac-2026" autocomplete="off"
-                   autocapitalize="none" spellcheck="false">
-          </label>
-        </div>
-        <button type="submit">Create project</button>
-        <span id="new-project-status" class="pick-status"></span>
-      </form>
-    </section>
+  <dialog id="new-project-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="new-project-title">
+    <div class="ui-dialog__head"><h2 id="new-project-title">New project</h2></div>
+    <form id="new-project" class="ui-dialog__body" novalidate>
+      <p id="new-project-error" class="ui-message ui-message--danger" role="alert" hidden></p>
+      {#- The name comes first because the key is derived from it: the key
+          box's placeholder shows what will be used if it is left alone,
+          which is the answer almost everyone wants. -#}
+      <div class="ui-field">
+        <label class="ui-label" for="new-project-name">Name</label>
+        <input id="new-project-name" class="ui-input" type="text" name="name" required
+               placeholder="Glaciology 2026" autocomplete="off">
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="new-project-key">Key (from the name)</label>
+        <input id="new-project-key" class="ui-input" type="text" name="key" pattern="[a-z0-9_\-]+"
+               placeholder="glac-2026" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <p class="ui-hint">
+          The project&rsquo;s address and its directory under
+          <code>projects/</code>. It cannot be changed later; the name can.
+        </p>
+      </div>
+    </form>
+    <div class="ui-dialog__foot">
+      <span id="new-project-status" class="ui-muted" role="status"></span>
+      <span class="ui-push"></span>
+      <button type="button" class="ui-button" id="new-project-close">Cancel</button>
+      <button type="submit" class="ui-button ui-button--main" form="new-project">Make the project</button>
+    </div>
+  </dialog>
 
-    {#- Renaming a project, opened from the card's Edit menu. A dialog rather
-        than an inline field: the key is immutable and worth naming, and the
-        menu stays a menu. -#}
-    <dialog id="rename-project-dialog">
-      <h2>Rename project</h2>
-      <p class="hint">
-        The display name, not the key (<code id="rename-project-key"></code>),
-        which names the directory and cannot change.
-      </p>
-      <div id="rename-project-error" class="warning" hidden></div>
-      <label>Name
-        <input type="text" id="rename-project-name" autocomplete="off">
-      </label>
-      <p>
-        <button type="button" id="rename-project-save">Save</button>
-        <button type="button" id="rename-project-close">Cancel</button>
-      </p>
-    </dialog>
+  {#- A dialog rather than a field in the list: the key is fixed and worth
+      naming, and the menu stays a menu. -#}
+  <dialog id="rename-project-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="rename-project-title">
+    <div class="ui-dialog__head"><h2 id="rename-project-title">Rename project</h2></div>
+    <form id="rename-project-form" class="ui-dialog__body" novalidate>
+      <p id="rename-project-error" class="ui-message ui-message--danger" role="alert" hidden></p>
+      <div class="ui-field">
+        <label class="ui-label" for="rename-project-name">Name</label>
+        <input type="text" id="rename-project-name" class="ui-input" autocomplete="off">
+        <p class="ui-hint">The key stays <code id="rename-project-key"></code>, so links to the project go on working.</p>
+      </div>
+    </form>
+    <div class="ui-dialog__foot">
+      <span class="ui-push"></span>
+      <button type="button" class="ui-button" id="rename-project-close">Cancel</button>
+      <button type="submit" class="ui-button ui-button--main" id="rename-project-save" form="rename-project-form">Rename</button>
+    </div>
+  </dialog>
   {% endif %}
+{% endblock %}
+{% block bar %}
+  <footer class="ui-status">
+    <span>{{ projects | length }}{{ " project" if projects | length == 1 else " projects" }}</span>
+  </footer>
 {% endblock %}
 {% block extrascript %}
   <script src="/static/site.js"></script>

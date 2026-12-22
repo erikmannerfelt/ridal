@@ -1361,7 +1361,8 @@ document.getElementById('chosen-close').addEventListener('click', () => choose(n
 
   function badgeFor(standing) {
     const link = document.createElement('a');
-    link.className = `processing-state processing-state-${standing.word}`;
+    const tones = { stale: 'ui-tag--warning', custom: 'ui-tag--warning', failed: 'ui-tag--danger', processing: 'ui-tag--act' };
+    link.className = `processing-state ui-tag ${tones[standing.word] || ''}`;
     link.textContent = WORDS[standing.word] || standing.word;
     const profile = standing.status?.profile;
     link.href = `${RIDAL.pagePath('processing')}${profile ? `#profile-${profile}` : ''}`;

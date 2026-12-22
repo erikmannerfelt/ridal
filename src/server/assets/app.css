@@ -59,38 +59,8 @@
   --thumb-aspect: 5 / 2;
 }
 
-.bulk-users {
-  margin: 1.5rem 0;
-  padding: 1rem;
-  border: 1px solid var(--color-border);
-  background: var(--color-surface-sunken);
-}
-
-.bulk-users summary {
-  cursor: pointer;
-  font-weight: 600;
-}
-
 .bulk-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-top: 1rem;
-}
-
-.bulk-risk {
-  margin-top: 1rem;
-}
-
-.bulk-result {
-  margin-top: 1rem;
-  padding: 1rem;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-}
-
-.bulk-table {
-  width: 100%;
+  margin-top: 10px;
 }
 
 /* An invite link is one long word: wrapped, so the sheet fits a phone and
@@ -112,7 +82,6 @@
   #bulk-result {
     position: absolute;
     inset: 0;
-    border: 0;
   }
 
   #bulk-result .bulk-actions {
@@ -1124,131 +1093,65 @@
   padding: var(--space-2);
 }
 
-.lede {
-  color: var(--color-text-muted);
-  max-width: 60ch;
-}
-
-/* A small "?" beside a heading or control that opens the relevant page of
- * the documentation (#293). Muted until hovered so it reads as help rather
- * than as a primary action. */
-.docs-help {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.15rem;
-  height: 1.15rem;
-  margin-left: var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: 50%;
-  color: var(--color-text-muted);
-  font-size: 0.7rem;
-  font-weight: 700;
-  line-height: 1;
-  text-decoration: none;
-  vertical-align: middle;
-}
-
-/* The landing page's project list (#214). A card per project rather than a
- * table: the row holds a link, a badge and, for a server administrator,
- * management controls that a comparison layout would not fit. */
-.project-list {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  gap: var(--space-3);
-  max-width: 60rem;
-}
-
-.project-card {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-surface-sunken);
-  border-radius: var(--radius-md);
+/* The site's projects: a row each, with room for what they are about. */
+.projects td {
+  padding-block: 9px;
+  vertical-align: top;
 }
 
 .project-name {
   font-weight: 600;
-  font-size: var(--text-lg);
+  text-decoration: none;
 }
 
-.project-badge {
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
+.project-name:hover {
+  text-decoration: underline;
 }
 
-.project-role {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-/* The short description, and the collapsed long one under it (#285). Both
- * take a full row of the wrapping card, so the one-line summary sits below
- * the name rather than competing with the counts beside it. */
 .project-description {
-  flex-basis: 100%;
-  margin: 0;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.project-about {
-  flex-basis: 100%;
-}
-
-.project-about > summary {
-  cursor: pointer;
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  font-weight: 600;
+  max-width: 44rem;
+  margin: 2px 0 0;
+  color: var(--ui-muted);
 }
 
 .project-about-body {
-  max-width: 70ch;
-  margin-top: var(--space-2);
+  max-width: 44rem;
+  padding: 4px 0 6px;
   overflow-wrap: anywhere;
 }
 
-.project-about-body > :first-child {
-  margin-top: 0;
-}
-
-.project-about-body > :last-child {
-  margin-bottom: 0;
-}
-
-/* How many people belong to the project, and how many radargrams its
- * catalog holds. Counts only: the names are on the project's own settings
- * page, and the radargrams on its catalog. */
-.project-members,
-.project-radargrams {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
 .project-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  width: 1%;
 }
 
-/* The read-only memberships overview on the site settings page: one line per
- * account, so it reads as a directory rather than a document. */
-.membership-list {
-  margin: var(--space-3) 0;
-  padding-left: var(--space-5);
-  max-width: 60rem;
+.project-actions > .ui-menu {
+  margin-block: -4px;
 }
 
-.membership-list li {
-  margin-bottom: var(--space-1);
+/* Signing in, and choosing a password: the only thing on the page. */
+.sign-in {
+  display: grid;
+  gap: 14px;
+  width: min(340px, 100%);
+  margin: 6vh auto 0;
+  padding: 0 16px 24px;
+}
+
+.sign-in .ui-actions {
+  margin-top: 14px;
+}
+
+.sign-in p {
+  margin: 0;
+}
+
+/* A link or a secret that is shown once: one long word to select and copy
+ * whole, and to break anywhere rather than widen the page. */
+.once {
+  display: block;
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 
 .hint {
@@ -1297,19 +1200,6 @@
   border-radius: var(--radius-sm);
 }
 
-.add-layer {
-  margin-top: var(--space-6);
-  /* Bounded like `.settings-form`, and spaced from whatever follows it.
-   * Unbounded, it was the only box on the settings page that grew with the
-   * window, so at a wide one it stretched while the forms above and below
-   * it stayed put. */
-  margin-bottom: var(--space-6);
-  max-width: 44rem;
-  padding: var(--space-4);
-  background: var(--color-surface-sunken);
-  border-radius: var(--radius-md);
-}
-
 .add-layer-fields {
   display: flex;
   flex-wrap: wrap;
@@ -1329,12 +1219,6 @@
   flex-direction: row;
   align-items: center;
   gap: var(--space-2);
-}
-
-/* The bulk random-names switch governs the prefix beside it, so it gets a
- * row of its own rather than sharing one with the fields it affects. */
-.add-layer-fields label.bulk-random {
-  flex-basis: 100%;
 }
 
 /* Stacked rather than the wrapping row `.add-layer-fields` uses: each
@@ -1407,20 +1291,14 @@
   font-size: var(--text-sm);
 }
 
-/* Actions inside a table row.
- *
- * One shape for every one of them, so a row reads as a set of choices
- * rather than as controls borrowed from two different pages. `danger`
- * then differs only in colour, which is the one thing it should differ
- * in: it is the same kind of button doing a more serious thing, and a
- * difference in size as well reads as an accident rather than as
- * emphasis.
- *
- * Smaller than a form's submit button, because a row is not a form. */
+/* The actions at the end of a table row, on one line. */
 .row-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.row-actions > * + * {
+  margin-left: 14px;
 }
 
 /* --- The layers page ------------------------------------------------------ */
@@ -1487,28 +1365,6 @@
   margin-left: var(--space-2);
   color: var(--color-text-muted);
   font-size: var(--text-sm);
-}
-
-/* The Members and Access sections stack grey blocks that arrived from
- * different places -- a form styled like the layers page's and one styled
- * like the settings page's -- and they were laid out to different widths
- * and with no gap, so two grey panels of different sizes met edge to edge
- * and read as one broken thing. One width, one gap. */
-#members-section .add-layer,
-#members-section .settings-form,
-#members-section .warning,
-#access-section .add-layer,
-#access-section .settings-form,
-#access-section .warning {
-  max-width: 44rem;
-}
-
-#members-section .add-layer,
-#members-section .settings-form,
-#access-section .add-layer,
-#access-section .settings-form {
-  margin-top: var(--space-5);
-  margin-bottom: var(--space-5);
 }
 
 /* --- Picking toolbar (viewer page) --------------------------------------- */
@@ -1735,7 +1591,8 @@
 
 /* --- Project settings ---------------------------------------------------- */
 
-/* The project's settings page. */
+/* Pages of settings, the project's and the site's, and what else is one
+ * section at a time. */
 [data-page] {
   max-width: 920px;
 }
@@ -1748,8 +1605,22 @@
   margin: 12px 0;
 }
 
-[data-page] .settings-message,
-[data-page] .settings-note {
+/* The name or the time a row is about stays one word; on a phone the table
+ * is panned instead. */
+[data-page] td:first-child {
+  white-space: nowrap;
+}
+
+#accounts-table td:nth-child(2) {
+  min-width: 15rem;
+}
+
+#accounts-table td:nth-child(4) {
+  min-width: 9rem;
+}
+
+.ui-well--form .settings-message,
+.ui-well--form .settings-note {
   max-width: 44rem;
   margin: 10px 0;
 }
@@ -1789,112 +1660,6 @@
 .is-finding [data-page]:not([data-found-whole]) > form > :not([data-setting]),
 [data-unfound] {
   display: none !important;
-}
-
-.settings-summary {
-  margin-bottom: var(--space-5);
-}
-
-/* The three areas of the settings page: my preferences, the project
- * defaults, and access. Separated by a rule rather than by spacing alone,
- * because "who may change this" differs between them and a reader should
- * be able to see where one authority ends and the next begins. */
-.settings-section {
-  margin-bottom: var(--space-6);
-  padding-bottom: var(--space-5);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.settings-section:last-child {
-  border-bottom: none;
-}
-
-/* A settings section holding edits the server has not seen (#177 review).
- *
- * Adding a basemap or an overlay puts a card on the page, which looks like
- * it happened. The rule down the side and the badge beside the heading say
- * that it has not yet; `beforeunload` in settings.js is what stops the page
- * being closed on top of it.
- *
- * Warning colours rather than danger: nothing is broken, something is
- * merely not finished. */
-.settings-section.is-unsaved {
-  border-left: 3px solid var(--color-warning-border);
-  padding-left: var(--space-4);
-  /* Pulled back by its own indent so the heading stays in line with the
-   * sections above and below rather than stepping right when it changes. */
-  margin-left: calc(-1 * var(--space-4) - 3px);
-}
-
-.settings-section.is-unsaved > h2::after {
-  content: "unsaved";
-  margin-left: var(--space-3);
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-warning-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  font-size: var(--text-sm);
-  font-weight: 400;
-  vertical-align: middle;
-}
-
-/* A checkbox reads as one line, not as a stacked label over a control. */
-.settings-field.checkbox {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.settings-field.checkbox .hint {
-  flex-basis: 100%;
-}
-
-/* The invite link is the one string on this page that must be selected
- * and copied exactly, so it wraps on any character rather than overflowing
- * or breaking only at spaces it does not contain. */
-#invite-link {
-  display: inline-block;
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-.settings-form {
-  padding: var(--space-4);
-  background: var(--color-surface-sunken);
-  border-radius: var(--radius-md);
-  max-width: 44rem;
-}
-
-.settings-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  margin-bottom: var(--space-4);
-}
-
-.settings-label {
-  font-weight: 600;
-}
-
-/* One basemap's fields (#177). A card rather than a table row: there are
- * eight fields, most of them optional, and a row of eight boxes is
- * unreadable on a phone and barely better on a laptop. The fields inside
- * reuse `.add-layer-fields`, which already wraps a labelled row. */
-.basemap-card {
-  margin: var(--space-3) 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-sunken);
-  max-width: 44rem;
-}
-
-.basemap-card legend {
-  padding: 0 var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
 }
 
 /* Leaflet's layer control is a white panel with dark text of its own, in
@@ -2086,136 +1851,50 @@
   height: auto;
 }
 
-/* The processing page (#382): a profile per section, its radargrams with
-   where each stands. Stale is the one that asks for something, so it is
-   the only warning-coloured state. */
-.processing-profile {
-  margin: var(--space-5) 0;
+/* The processing page (#382). */
+.processing-page [data-page] {
+  max-width: none;
 }
 .processing-steps {
-  font-family: var(--font-mono);
-  background: var(--color-surface-sunken);
-  padding: 0.5rem;
-  border-radius: var(--radius-sm);
+  max-width: 44rem;
+  margin: 8px 0;
+  padding: 8px 10px;
+  background: var(--ui-panel);
   white-space: pre-wrap;
-}
-.processing-state {
-  display: inline-block;
-  padding: 0 0.4rem;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  white-space: nowrap;
-}
-.processing-state-stale {
-  background: var(--color-warning-bg);
-  border-color: var(--color-warning-border);
-  color: var(--color-warning-text);
-}
-.processing-state-no_raw_data,
-.processing-state-hidden,
-.processing-state-not_processed {
-  color: var(--color-text-muted);
-}
-/* Only the catalog's badges say these: steps changed for one radargram
-   are stale too, a failure is the one state that is an error, and one
-   being processed is on its way. */
-.processing-state-custom {
-  background: var(--color-warning-bg);
-  border-color: var(--color-warning-border);
-  color: var(--color-warning-text);
-}
-.processing-state-failed {
-  background: var(--color-danger-bg);
-  border-color: var(--color-danger-border);
-  color: var(--color-danger-text);
-}
-.processing-state-processing {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-a.processing-state {
-  text-decoration: none;
-}
-a.processing-state:hover {
-  text-decoration: underline;
-}
-/* Why a radargram is stale, one reason a line under its state. A minimum
-   width, as the layers page's cells have, so a narrow screen scrolls the
-   table instead of wrapping each reason a word to a line. */
-.processing-reasons {
-  min-width: 14rem;
-  margin: var(--space-1) 0 0;
-  padding-left: 1.2rem;
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
-.processing-pre summary,
-.processing-why summary {
-  cursor: pointer;
-  font-size: var(--text-sm);
-}
-.processing-pre textarea,
-.processing-add textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 14rem;
-  margin: var(--space-1) 0;
-  font-family: var(--font-mono);
-}
-.processing-pre .processing-steps {
-  margin: var(--space-1) 0 0;
 }
 .processing-members td {
   vertical-align: top;
 }
+.processing-members .ui-link {
+  min-height: 0;
+}
 .processing-id {
   white-space: nowrap;
 }
-.processing-row-actions {
-  white-space: nowrap;
-}
-/* Adding a radargram is one action of several fields: boxed, so it does
-   not read as part of the table above it, and bounded like the layers
-   page's add box, so it neither stretches on a wide screen nor overflows
-   a narrow one. */
-.processing-add {
-  margin: var(--space-3) 0;
-  max-width: 44rem;
-  box-sizing: border-box;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-surface-sunken);
-  min-width: 0;
-}
-.processing-add select {
-  max-width: 100%;
-}
-.processing-add legend {
-  padding: 0 var(--space-1);
-  font-weight: 600;
-}
-.processing-confirm {
-  display: block;
-}
-.processing-batch {
-  margin: var(--space-2) 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: 3px solid var(--color-accent);
-  background: var(--color-surface-sunken);
-}
-.processing-batch > p {
-  margin: 0 0 var(--space-1);
-}
-.processing-batch-items {
-  margin: var(--space-1) 0 0;
+/* Why a radargram is stale, one reason a line under its state. A minimum
+   width, so a narrow screen scrolls the table instead of wrapping each
+   reason a word to a line. */
+.processing-reasons {
+  min-width: 14rem;
+  margin: 4px 0 0;
   padding-left: 1.2rem;
-  font-size: var(--text-sm);
+  color: var(--ui-muted);
 }
-.processing-history {
-  margin: var(--space-5) 0;
+.processing-pre > summary,
+.processing-why > summary {
+  cursor: pointer;
+}
+.processing-pre textarea {
+  min-width: 16rem;
+}
+.processing-batch-items,
+.processing-page .ui-more ul {
+  margin: 4px 0;
+  padding-left: 1.2rem;
+}
+#processing-history-list > details {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--ui-line);
 }
 /* An applied item whose picks did not all carry: the one line in a batch
    report someone has to act on. */
@@ -2224,17 +1903,12 @@ a.processing-state:hover {
 }
 /* A finished batch, announced once to whoever started it. */
 .batch-banner {
-  margin: 0 0 var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-left: 3px solid var(--color-accent);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--ui-act);
+  background: var(--ui-chosen);
 }
 .batch-banner p {
-  margin: 0 0 var(--space-1);
-}
-.batch-banner p:last-child {
   margin: 0;
 }
 /* The viewer's "Anna is processing this": a note, not a warning. */
@@ -2243,30 +1917,6 @@ a.processing-state:hover {
   padding: var(--space-1) var(--space-3);
   border-left: 3px solid var(--color-accent);
   color: var(--color-text-muted);
-}
-/* The project's DEMs: a table like a profile's, and the form under it. */
-.processing-dems,
-.processing-unprocessed {
-  margin: var(--space-5) 0;
-}
-.processing-dems td input[type="text"] {
-  min-width: 12rem;
-}
-.processing-history-batch summary {
-  cursor: pointer;
-}
-.processing-new label,
-.processing-edit label,
-.processing-add label {
-  display: block;
-  margin: 0.5rem 0;
-}
-.processing-new textarea,
-.processing-edit textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  font-family: var(--font-mono);
 }
 .process-files {
   margin: 0.25rem 0;
@@ -2666,50 +2316,43 @@ pre.steps-highlight {
   min-width: 0;
 }
 
-/* API tokens on the site settings page (#341). The secret is one long
- * unbroken word, so it may break anywhere rather than widen the page on a
- * phone. */
-.token-secret {
-  display: block;
-  overflow-wrap: anywhere;
-  user-select: all;
-}
-
-/* A token that never expires outlives the script it was made for unless
- * someone remembers it, so its badge reads as a warning. */
-.project-badge.token-never {
-  background: var(--color-warning-bg);
-  border-color: var(--color-warning-border);
-  color: var(--color-warning-text);
-}
-
-/* The grant rows are one group, named by the legend; each row is the
- * usual wrapping field row, with its Remove button on the inputs' line. */
+/* What an API token may do (#341): a row per project, its fields side by
+ * side where they fit. */
 .token-grants {
-  border: 0;
-  padding: 0;
-  margin: 0 0 var(--space-4);
-  min-width: 0;
-}
-
-.token-grants legend {
-  padding: 0;
-  font-weight: 600;
+  display: grid;
+  gap: 8px;
+  justify-items: start;
 }
 
 .token-grant {
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  width: 100%;
+  margin-top: 8px;
 }
 
-/* On a phone a row wraps onto two lines, and without a rule between rows
- * the second line of one reads as the first of the next. */
-.token-grant + .token-grant {
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-3);
+.token-grant select {
+  width: 100%;
 }
 
-/* "glac: operator · results" and a date are each one value: broken over
- * lines on a phone they read as several. The table scrolls instead. */
+#token-grant-rows {
+  width: 100%;
+}
+
+@media (max-width: 760px) {
+  .token-grant {
+    grid-template-columns: 1fr 1fr auto;
+  }
+
+  .token-grant > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* "glac: operator, downloads all" and a date are each one value: broken
+ * over lines on a phone they read as several. The table scrolls instead. */
 .token-grant-line,
 .token-date {
   white-space: nowrap;
@@ -2718,14 +2361,24 @@ pre.steps-highlight {
 /* Adding raw data in bulk (#382 phase 7): four steps down the page, a
    timeline of the plan with one row per radargram, and its map. */
 .ingest-step {
-  margin: var(--space-5) 0;
+  margin: 4px 0;
+}
+.ingest-step .table-scroll {
+  margin: 10px 0;
 }
 .ingest-drop {
   border: 2px dashed var(--color-border-strong);
   border-radius: var(--radius-sm);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-surface);
+  max-width: 44rem;
+  margin: 10px 0;
+  padding: 14px 16px;
   cursor: pointer;
+}
+.ingest-drop p {
+  margin: 0 0 2px;
+}
+.ingest-merge {
+  padding: 8px 0 4px;
 }
 .ingest-drop:focus-visible,
 .ingest-drop-over {
@@ -2735,12 +2388,6 @@ pre.steps-highlight {
 .ingest-drop-off {
   opacity: 0.6;
   pointer-events: none;
-}
-.ingest-number {
-  width: 5em;
-}
-.ingest-inline {
-  margin-left: var(--space-4);
 }
 .ingest-timeline-wrap {
   overflow-x: auto;
@@ -2789,6 +2436,16 @@ pre.steps-highlight {
   stroke: var(--color-accent);
   outline: none;
 }
+.ingest-chip-manual rect {
+  stroke: var(--color-accent);
+}
+.ingest-chip-incompatible {
+  cursor: default;
+}
+.ingest-chip-incompatible rect {
+  fill: var(--color-warning-bg);
+  stroke: var(--color-warning-border);
+}
 .ingest-chip-merged rect.ingest-hit {
   fill: transparent;
   stroke: transparent;
@@ -2801,9 +2458,6 @@ pre.steps-highlight {
 .ingest-chip-merged:focus-visible rect.ingest-hit {
   stroke: var(--color-accent);
 }
-.ingest-chip-manual rect {
-  stroke: var(--color-accent);
-}
 /* A join you made, which holds whatever the threshold says. */
 .ingest-chip-joined line {
   stroke: var(--color-accent);
@@ -2813,55 +2467,9 @@ pre.steps-highlight {
 .ingest-chip-joined text {
   fill: var(--color-accent);
 }
-.ingest-chip-incompatible {
-  cursor: default;
-}
-.ingest-chip-incompatible rect {
-  fill: var(--color-warning-bg);
-  stroke: var(--color-warning-border);
-}
-.ingest-selected {
-  margin: var(--space-3) 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: 4px solid var(--ingest-output-colour, var(--color-accent));
-  background: var(--color-surface-sunken);
-}
-.ingest-selected-title {
-  margin: 0 0 var(--space-2);
-}
-.ingest-selected-title .hint {
-  margin-left: var(--space-2);
-}
-/* What a recording is, as labelled facts rather than one sentence. */
-.ingest-facts {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-1) var(--space-3);
-  margin: 0 0 var(--space-2);
-}
-.ingest-facts dt {
-  color: var(--color-text-muted);
-}
-.ingest-facts dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.ingest-facts code + code {
-  margin-left: var(--space-1);
-}
-.ingest-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: 0;
-}
-/* Inset from both sides, so a touch screen has page to scroll by beside
- * a map that would otherwise take every drag for itself. */
+/* Half the side, so that the recording under it is in sight. */
 .ingest-map {
-  height: min(540px, 70vh);
-  margin: var(--space-3) var(--space-6) 0;
-  border-radius: var(--radius-sm);
+  height: min(420px, 48vh);
 }
 .ingest-problem {
   color: var(--color-danger-text);
@@ -2873,19 +2481,6 @@ pre.steps-highlight {
 }
 .ingest-row-problem {
   background: var(--color-danger-bg);
-}
-.ingest-patterns label,
-.ingest-group label,
-.ingest-where label {
-  display: block;
-  margin: var(--space-2) 0;
-}
-.ingest-patterns input[type="text"] {
-  width: min(36rem, 100%);
-  font-family: var(--font-mono);
-}
-.ingest-group {
-  margin: var(--space-3) 0;
 }
 /* Unlike the layers table's, these boxes are what the step is for, so
  * they look like boxes before the pointer finds them. */
@@ -2909,13 +2504,24 @@ pre.steps-highlight {
 .ingest-reset {
   padding: 0 var(--space-1);
 }
-.ingest-choices label {
-  display: block;
-  margin: var(--space-1) 0;
+.ingest-choices {
+  padding-top: 8px;
 }
-.ingest-blockers ul {
-  margin: var(--space-2) 0;
-  color: var(--color-text-muted);
+.ingest-choices label {
+  flex-wrap: nowrap;
+}
+/* What it says is always about the one button beside it. */
+#ingest-create .ui-button {
+  display: inline-flex;
+}
+@media (max-width: 760px) {
+  #ingest-create {
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+  #ingest-create .ui-save__state {
+    flex: 1 1 100%;
+  }
 }
 .ingest-progress li {
   margin: var(--space-1) 0;

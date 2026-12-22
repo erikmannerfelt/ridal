@@ -90,7 +90,7 @@ The medium velocity is not read from any file; it is given with
 `--velocity`, which defaults to 0.168 m/ns (a typical value for most glacier
 ice).
 
-In the GUI, the **Process…** dialog and **Add raw data in bulk…** take the
+In the GUI, the **Process…** dialog and **Add raw data in bulk** take the
 antenna overrides (see {doc}`gui`), but not yet the date.
 
 (ramac)=
@@ -278,7 +278,7 @@ What must be given
 
   In the GUI, **New radargram from raw data…** asks for the antenna
   frequency, the sampling frequency and the date once it has read a
-  VIRL file, and **Add raw data in bulk…** takes the frequencies by
+  VIRL file, and **Add raw data in bulk** takes the frequencies by
   antenna and one date for every recording (see {doc}`gui`).
 
   The sampling frequency scales every time and depth, so take it from the

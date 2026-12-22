@@ -375,9 +375,10 @@
   const problemsOf = (pick) => (plan ? plan.problems.filter(pick) : []);
 
   function render() {
-    for (const id of ['ingest-plan', 'ingest-names', 'ingest-processing', 'ingest-create']) {
+    for (const id of ['ingest-plan', 'ingest-names', 'ingest-processing', 'ingest-create', 'ingest-side', 'ingest-tabs']) {
       $(id).hidden = false;
     }
+    $('ingest-page').classList.add('ui-main--right');
     const outputs = plan.outputs.length;
     const used = plan.recordings.filter((r) => r.output !== null).length;
     summary.textContent =
@@ -475,7 +476,7 @@
           // Turned off where it does not apply, saying why: the sampling
           // frequency where the files record it.
           const off = a.not_applicable?.[key.name];
-          if (off) return el('td', { className: 'hint', textContent: off });
+          if (off) return el('td', { className: 'ui-muted', textContent: off });
           const typed = edits.antennas[a.antenna]?.[key.name];
           const given = a.overrides?.[key.name] ?? null;
           const input = el('input', {
@@ -701,6 +702,7 @@
 
   function renderSelected() {
     const r = selected && recordingByKey().get(selected);
+    $('ingest-none-selected').hidden = Boolean(r && r.output !== null);
     if (!r || r.output === null) {
       selectedBox.hidden = true;
       return;
@@ -744,18 +746,18 @@
     button("Don't use", () => exclude(r.key, true));
     const problems = problemsOf((p) => p.recording === r.key);
     const fact = (term, ...value) => [el('dt', { textContent: term }), el('dd', {}, ...value)];
-    selectedBox.style.setProperty('--ingest-output-colour', colourOf(r.output));
     selectedBox.replaceChildren(
-      el('p', { className: 'ingest-selected-title' },
-        el('strong', { textContent: r.name }),
-        el('span', { className: 'hint', textContent: `in radargram ${r.output + 1}${output.radargram_id ? `, ${output.radargram_id}` : ''}` })),
-      el('dl', { className: 'ingest-facts' },
+      el('p', {},
+        el('span', { className: 'ingest-swatch', style: `background: ${colourOf(r.output)}` }), ' ',
+        el('strong', { textContent: r.name })),
+      el('dl', { className: 'ui-facts' },
+        ...fact('Radargram', `${r.output + 1}${output.radargram_id ? `, ${output.radargram_id}` : ''}`),
         ...fact('Recorded', span(r.start_time, r.stop_time)),
         ...fact('Antenna', `${r.antenna_mhz} MHz (${r.antenna})`),
         ...fact('Traces', r.traces.toLocaleString('en')),
-        ...fact('Files', ...r.files.map((f) => el('code', { textContent: f })))),
-      ...problems.map((p) => el('p', { className: 'ingest-problem', textContent: p.message })),
-      el('p', { className: 'ingest-actions' }, ...actions),
+        ...fact('Files', ...r.files.flatMap((f, i) => (i ? [el('br'), f] : [f])))),
+      ...problems.map((p) => el('p', { className: 'ui-error', textContent: p.message })),
+      el('div', { className: 'ui-actions settings-note' }, ...actions),
     );
     selectedBox.hidden = false;
   }
@@ -1011,7 +1013,7 @@
       out.push('Give the new group a name, or choose "No group".');
     }
     if (choice() !== 'none') {
-      if (!profileBox.value) out.push('Choose a processing profile, or "No profile".');
+      if (!profileBox.value) out.push('Choose a processing profile, or "Not with a profile".');
       if (profileBox.value === 'new' && !RIDAL.slugify($('ingest-profile-name').value)) {
         out.push('Give the new profile a name.');
       }
@@ -1026,14 +1028,12 @@
     const n = plan ? plan.outputs.length : 0;
     createButton.textContent =
       choice() === 'now'
-        ? `Create ${plural(n, "radargram's raw data", "radargrams' raw data")} and process them`
-        : `Create ${plural(n, "radargram's raw data", "radargrams' raw data")}`;
-    blockers.replaceChildren(
-      ...(why.length && plan
-        ? [el('ul', {}, ...why.slice(0, 8).map((w) => el('li', { textContent: w })),
-          ...(why.length > 8 ? [el('li', { textContent: `and ${why.length - 8} more` })] : []))]
-        : []),
-    );
+        ? `Store and process ${plural(n, 'radargram', 'radargrams')}`
+        : `Store ${plural(n, 'radargram', 'radargrams')}`;
+    blockers.textContent = why.length
+      ? `${why[0]}${why.length > 1 ? ` And ${plural(why.length - 1, 'more thing', 'more things')} to settle.` : ''}`
+      : 'Ready.';
+    blockers.title = why.join('\n');
   }
 
   const send = (url, method, body, headers = {}) =>
@@ -1053,7 +1053,10 @@
       for (const control of node.querySelectorAll('input, select, textarea, button')) control.disabled = true;
     }
     drop.classList.add('ingest-drop-off');
-    blockers.replaceChildren();
+    blockers.textContent = '';
+    blockers.title = '';
+    $('ingest-create').hidden = true;
+    $('ingest-result').hidden = false;
     const mode = choice();
     // Each recording's files, by its key, from the upload's answers, and
     // the line or channel of its file it is: one file of several is
@@ -1068,6 +1071,7 @@
     const step = (text) => {
       const item = el('li', { textContent: text });
       progressList.append(item);
+      item.scrollIntoView({ block: 'nearest' });
       return item;
     };
     const made = [];
@@ -1163,6 +1167,7 @@
         el('a', { href: RIDAL.pagePath('ingest'), textContent: 'Add more raw data' }), '.'),
     );
     doneBox.hidden = false;
+    doneBox.scrollIntoView({ block: 'nearest' });
   }
 
   /** A batch, followed here as the Processing page follows one. */
@@ -1192,17 +1197,19 @@
             el('a', { href: `${RIDAL.pagePath('processing')}#batch-${batch.id}`, textContent: 'see the batch' }), '.'),
         );
         doneBox.hidden = false;
+    doneBox.scrollIntoView({ block: 'nearest' });
       } else {
         setTimeout(tick, 2000);
       }
     };
     setTimeout(tick, 1000);
     doneBox.replaceChildren(
-      el('p', { className: 'hint' }, 'Processing goes on if you leave this page; ',
+      el('p', { className: 'ui-muted' }, 'Processing goes on if you leave this page; ',
         el('a', { href: `${RIDAL.pagePath('processing')}#batch-${batch.id}`, textContent: 'the Processing page' }),
         ' follows it too.'),
     );
     doneBox.hidden = false;
+    doneBox.scrollIntoView({ block: 'nearest' });
   }
 
   window.addEventListener('resize', () => {

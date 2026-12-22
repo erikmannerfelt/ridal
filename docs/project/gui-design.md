@@ -30,6 +30,10 @@ building anything. Look there before making something new.
   dock. A row does not turn into a form.
 - **Large dialogs** have the result on the left, the settings on the right and
   the actions along the bottom. Small ones ask one question.
+- **Sections of a page** (settings, Processing) are chosen in the left side,
+  one at a time: a `section[data-page]` for each, a `data-page-link` to it,
+  and `RIDAL.pages`, which keeps the one shown in the address and makes the
+  list that stands in for the left side on a phone.
 - **A phone** gets the same parts one at a time, chosen with tabs (`data-tabs`
   and `data-tab`). It has to work, but the desktop comes first.
 - **A side that is in the way can be closed** with a button in the toolbar

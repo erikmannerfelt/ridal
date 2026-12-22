@@ -1,147 +1,159 @@
 {% extends "base.html.jinja" %}
+{% macro icon(path) %}<svg class="ui-icon" viewBox="0 0 18 18" aria-hidden="true"><path d="{{ path }}"/></svg>{% endmacro %}
+{%- macro page_link(id, label) %}
+<a class="ui-item" href="#{{ id }}" data-page-link="{{ id }}"><span>{{ label }}</span><small></small></a>
+{%- endmacro %}
 {% block title %}Processing - Ridal{% endblock %}
-{% block content %}
-  <h1>Processing</h1>
-  <p class="lede">
-    A <strong>processing profile</strong> is processing that many radargrams
-    share: a list of steps and a medium velocity. It is not a group, and its
-    radargrams may be in any number of groups. Each radargram in a profile is
-    marked <strong>stale</strong> when it was processed some other way than
-    the profile and its raw data say now. <strong>Process out-of-date
-    radargrams</strong> on a profile processes every one that is stale or
-    not processed yet and applies each; <strong>Process&hellip;</strong> on
-    one radargram lets you look at the result before applying it.
-  </p>
-
-  {% if not project %}
-    <div class="warning">
-      <p>
+{% block crumb %} / Processing{% endblock %}
+{% block help %}
+        <a href="{{ docs_base|safe }}guide/processing.html" target="_blank" rel="noopener">Processing in the browser</a>
+        <a href="{{ docs_base|safe }}reference/steps.html" target="_blank" rel="noopener">The steps</a>
+{% endblock %}
+{% block page %}
+{% if not project %}
+  <div class="ui-main">
+    <main class="ui-well ui-well--form">
+      <h1 class="ui-title">Processing</h1>
+      <p class="ui-message ui-message--warning">
         This catalog is not a Ridal project, so it has no processing
         profiles. Run <code>ridal project init</code> in the directory being
         served and restart to make some.
       </p>
-    </div>
-  {% elif not writable %}
-    {#- Shown and explained rather than hidden, as on the layers page. -#}
-    <div class="warning">
-      {% if read_only_server %}
-        <p>This server is read-only. Profiles are shown but cannot be changed.</p>
-      {% else %}
-        <p>
-          Changing processing profiles needs the <code>operator</code> role
-          &mdash; you are
-          {% if current_user %}
-            <code>{{ current_user }}</code> ({{ current_role }}).
-          {% else %}
-            not signed in.
-          {% endif %}
-        </p>
-      {% endif %}
-    </div>
-  {% endif %}
-
-  {% if project and writable %}
-  <p>
-    <a href="{{ page_base|safe }}/ingest{{ profile_query }}">Add raw data in bulk&hellip;</a>
-    for many recordings at once: grouped into radargrams, named, and
-    processed now or later.
-  </p>
-  {% endif %}
-
-  <div id="processing-error" class="warning" hidden></div>
-  <p id="processing-empty" class="hint" hidden>
-    No processing profiles yet.
-  </p>
-  <div id="processing-profiles"
-       data-writable="{% if writable %}true{% else %}false{% endif %}"
-       data-can-download="{% if can_download_all %}true{% else %}false{% endif %}"></div>
-
-  {% if project %}
-  {#- With processing optional, raw data nobody has processed would be
-      invisible: it has no card in the catalog and may be in no profile. -#}
-  <section class="processing-unprocessed" id="raw-unprocessed" hidden>
-    <h2>Raw data not processed yet</h2>
-    <p class="hint">
-      Radargrams the project has raw data for but no processed file:
-      uploaded and not processed yet, or left behind when processing
-      stopped. <strong>Process&hellip;</strong> one to look at it before it
-      is added to the catalog, or put it in a profile and process that
-      profile's out-of-date radargrams.
-    </p>
-    <div id="raw-unprocessed-list"></div>
-  </section>
-  {% endif %}
-
-  {% if project and writable %}
-  <details class="processing-new" id="processing-new">
-    <summary>New processing profile</summary>
-    {#- The name comes first because the id is derived from it, as on the
-        settings page: the id box's placeholder shows what will be stored
-        if it is left alone. -#}
-    <form id="processing-new-form">
-      <label>Name <input name="name" required placeholder="Svalbard, 100 MHz"></label>
-      <label>ID (from the name)
-        <input name="id" pattern="[a-z0-9][a-z0-9_-]*" placeholder="svalbard-100-mhz"
-               autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-      <label class="process-steps">Steps, one per line
-        <textarea name="steps" rows="6" spellcheck="false"></textarea></label>
-      <label>Medium velocity (m/ns)
-        <input name="medium_velocity" type="number" step="0.001" min="0.01" value="0.168"></label>
-      <p><button type="submit">Create</button></p>
-    </form>
-  </details>
-
-  {% endif %}
-
-  {% if project %}
-  {#- DEMs are the project's, not a profile's: uploaded once here, and each
-      radargram linked to one in its Process dialog. `#dems` is where that
-      dialog's "Add a DEM" link lands. -#}
-  <section class="processing-dems" id="dems">
-    <h2>DEMs</h2>
-    <p class="hint">
-      A DEM gives processing the surface elevation along each radargram. Add
-      one here, then choose it in a radargram's <strong>Process&hellip;</strong>
-      dialog. A DEM that radargrams use cannot be deleted or given another
-      file; add the new one beside it and choose that instead.
-    </p>
-    <p id="dems-empty" class="hint" hidden>No DEMs yet.</p>
-    <div id="dems-list"></div>
+    </main>
+  </div>
+{% else %}
+  <div class="ui-toolbar{% if not writable %} ui-narrow{% endif %}">
+    <label class="ui-narrow">Show <select id="page-choice" autocomplete="off"></select></label>
     {% if writable %}
-    <form id="dems-form">
-      <fieldset class="processing-add">
-        <legend>Add a DEM</legend>
-        <label>Name <input name="name" required placeholder="Svalbard DEM 2008"></label>
-        <label>ID (from the name)
-          <input name="id" pattern="[a-z0-9][a-z0-9_-]*" placeholder="svalbard-dem-2008"
-                 autocomplete="off" autocapitalize="none" spellcheck="false"></label>
-        <label>File, a raster such as a GeoTIFF
-          <input name="file" type="file" required accept=".tif,.tiff,.vrt,.img,.asc,.nc"></label>
-        <p>
-          <button type="submit" id="dems-add">Add</button>
-          <button type="button" id="dems-cancel" hidden>Cancel upload</button>
-        </p>
-        <p id="dems-progress" class="hint" aria-live="polite"></p>
-      </fieldset>
-    </form>
+    <a class="ui-button" href="#new-profile">{{ icon("M8 3v10M3 8h10") }}<span>New profile</span></a>
+    <a class="ui-button" href="{{ page_base|safe }}/ingest{{ profile_query }}">{{ icon("M9 12V3M5 7l4-4 4 4M3 15h12") }}<span>Add raw data in bulk</span></a>
     {% endif %}
-    <dialog id="dems-users" class="dems-users">
-      <h2 id="dems-users-title"></h2>
-      <ul id="dems-users-list"></ul>
-      <p><button type="button" id="dems-users-close">Close</button></p>
-    </dialog>
-  </section>
-  {% endif %}
+  </div>
+  <div class="ui-main ui-main--left">
+    <nav class="ui-dock ui-wide" aria-label="Processing" data-page-links>
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">Processing profiles</h2>
+        {#- One link per profile, from processing.js. -#}
+        <div id="profile-links"></div>
+        <p id="processing-empty" class="ui-panel__body ui-hint" hidden>None yet.</p>
+      </section>
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">The project</h2>
+        {{ page_link("raw-unprocessed", "Not processed yet") }}
+        {{ page_link("dems", "DEMs") }}
+        {%- if writable %}
+        {{ page_link("batches", "Recent batches") }}
+        {%- endif %}
+      </section>
+    </nav>
+    <main class="ui-well ui-well--form processing-page">
+      <h1 class="visually-hidden">Processing</h1>
+      {{ self.banner() }}
+      {% if not writable %}
+      {#- Shown and explained rather than hidden, as on the layers page. -#}
+      <p class="ui-message ui-message--warning settings-message">
+        {% if read_only_server %}
+          This server is read-only. Profiles are shown but cannot be changed.
+        {% else %}
+          Changing processing profiles needs the <code>operator</code> role,
+          and you are
+          {% if current_user %}<code>{{ current_user }}</code> ({{ current_role }}).{% else %}not signed in.{% endif %}
+        {% endif %}
+      </p>
+      {% endif %}
+      <p id="processing-error" class="ui-message ui-message--danger settings-message" role="alert" hidden></p>
 
-  {% if project and writable %}
-  {#- Every batch that reprocessed a profile, newest first. -#}
-  <details class="processing-history" id="processing-history">
-    <summary>Recent batches</summary>
-    <div id="processing-history-list"></div>
-  </details>
+      {#- A section per profile, from processing.js. -#}
+      <div id="processing-profiles"
+           data-writable="{% if writable %}true{% else %}false{% endif %}"
+           data-can-download="{% if can_download_all %}true{% else %}false{% endif %}"></div>
 
-  {% include "process_dialog.html.jinja" %}
-  {% endif %}
+      {% if writable %}
+      <section data-page="new-profile" hidden>
+        <h2 class="ui-title">New processing profile</h2>
+        <p class="ui-text ui-muted">
+          Steps and a medium velocity that many radargrams share. Each
+          radargram in a profile is marked stale when the profile, or its own
+          raw data, has changed since it was processed.
+        </p>
+        <form id="processing-new-form" class="settings-block" novalidate>
+          {#- The name comes first because the id is derived from it: the id
+              box shows what will be stored if it is left alone. -#}
+          <div class="ui-pairs">
+            <label for="new-profile-name">Name</label>
+            <input id="new-profile-name" class="ui-input" name="name" required placeholder="Svalbard, 100 MHz" autocomplete="off">
+            <label for="new-profile-id">ID</label>
+            <input id="new-profile-id" class="ui-input" name="id" pattern="[a-z0-9][a-z0-9_-]*" placeholder="svalbard-100-mhz"
+                   autocomplete="off" autocapitalize="none" spellcheck="false">
+            <label for="new-profile-velocity">Medium velocity</label>
+            <span class="ui-unit"><input id="new-profile-velocity" class="ui-input ui-input--short" name="medium_velocity" type="number" step="0.001" min="0.01" value="0.168"> m/ns</span>
+          </div>
+          <label class="process-steps ui-field"><span class="ui-label">Steps, one per line</span>
+            <textarea name="steps" class="ui-input ui-input--code" rows="10" spellcheck="false"></textarea></label>
+          <div class="ui-actions"><button type="submit" class="ui-button ui-button--main">Make the profile</button></div>
+        </form>
+      </section>
+      {% endif %}
+
+      {#- With processing optional, raw data nobody has processed would be
+          invisible: it has no row in the catalog and may be in no
+          profile. -#}
+      <section data-page="raw-unprocessed" id="raw-unprocessed" hidden>
+        <h2 class="ui-title">Not processed yet</h2>
+        <p class="ui-text ui-muted">
+          Radargrams the project has raw data for but no processed file.
+          {% if writable %}Process one to look at it before it joins the catalog, or put it
+          in a profile and process that profile&rsquo;s out-of-date radargrams.{% endif %}
+        </p>
+        <div id="raw-unprocessed-list"></div>
+      </section>
+
+      {#- DEMs are the project's, not a profile's: uploaded once here, and
+          each radargram linked to one in its Process dialog. `#dems` is
+          where that dialog's "Add a DEM" link lands. -#}
+      <section data-page="dems" id="dems" hidden>
+        <h2 class="ui-title">DEMs</h2>
+        <p class="ui-text ui-muted">
+          A DEM gives processing the surface elevation along each radargram,
+          and is chosen in the radargram&rsquo;s Process dialog. One that is
+          in use cannot be deleted or given another file: add the new one
+          beside it and choose that instead.
+        </p>
+        <div id="dems-list"></div>
+        {% if writable %}
+        <h3 class="ui-heading">Add a DEM</h3>
+        <form id="dems-form" class="settings-block">
+          <div class="ui-pairs">
+            <label for="dem-name">Name</label>
+            <input id="dem-name" class="ui-input" name="name" required placeholder="Svalbard DEM 2008" autocomplete="off">
+            <label for="dem-id">ID</label>
+            <input id="dem-id" class="ui-input" name="id" pattern="[a-z0-9][a-z0-9_-]*" placeholder="svalbard-dem-2008"
+                   autocomplete="off" autocapitalize="none" spellcheck="false">
+            <label for="dem-file">File</label>
+            <input id="dem-file" name="file" type="file" required accept=".tif,.tiff,.vrt,.img,.asc,.nc">
+            <p class="ui-hint ui-pairs__wide">A raster with elevations, such as a GeoTIFF.</p>
+          </div>
+          <div class="ui-actions">
+            <button type="submit" id="dems-add" class="ui-button ui-button--main">Add the DEM</button>
+            <button type="button" id="dems-cancel" class="ui-button" hidden>Cancel upload</button>
+            <span id="dems-progress" class="ui-muted" aria-live="polite"></span>
+          </div>
+        </form>
+        {% endif %}
+      </section>
+
+      {% if writable %}
+      {#- Every batch that reprocessed a profile, newest first. -#}
+      <section data-page="batches" id="processing-history" hidden>
+        <h2 class="ui-title">Recent batches</h2>
+        <p class="ui-text ui-muted">What was processed together, newest first. Open one to see each radargram.</p>
+        <div id="processing-history-list" class="settings-note"></div>
+      </section>
+      {% endif %}
+    </main>
+  </div>
+  {% if writable %}{% include "process_dialog.html.jinja" %}{% endif %}
+{% endif %}
 {% endblock %}
 
 {% block extrascript %}

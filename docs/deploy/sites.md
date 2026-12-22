@@ -56,18 +56,27 @@ which ignores its memberships and leaves them as they are.
 The **landing page** (`/`) lists the projects you are a member of; a server
 administrator sees every project. A public project is **unlisted**: anyone
 with its link can open it, but it is never shown to someone who is not a
-member. A server administrator's cards carry the member and radargram counts
-and an **Edit** menu to rename, archive or delete the project, plus a **New
-project** form. Everyone else sees the list alone.
+member. Each row says how many radargrams and members the project has and
+what you are in it. A server administrator also gets an **Edit** menu on each
+row, to rename, archive or delete the project, and **New project** above the
+list.
 
 **Site settings** (`/settings`) holds what belongs to you and, for a server
 administrator, to the site:
 
-- **My site settings** — your theme, the same on every project.
-- **Accounts** (server administrators) — create an account, with a project
-  and role if you like; bulk-create several; reset a password; remove an
-  account; and a read-only **Memberships** overview of who belongs where.
-- **History** (server administrators) — the site ledger, see below.
+- **My settings**: your theme, the same on every project.
+- **API tokens**: the tokens your scripts sign in with (see
+  {doc}`accounts`).
+- **Accounts** (server administrators): everyone who can sign in and the
+  projects they belong to. Add someone with a one-time link, to a project
+  with a role if you like, or several people at once; reset a password; make
+  someone a server administrator; or remove an account. Changes apply at
+  once.
+- **Everyone's tokens** (server administrators): every API token on the
+  site, to look over or revoke.
+- **Server** (server administrators): what the server is doing now, and the
+  processing queue.
+- **History** (server administrators): the site ledger, see below.
 
 On site pages, the **Site** menu has **Projects** and **Site settings**. On a
 project's pages, the **Project** menu has **Radargram catalog**, **Layers**,
@@ -109,7 +118,7 @@ which records changes to its radargrams.
 
 ## Archiving and deleting
 
-Archiving a project from its card's **Edit** menu makes it read-only
+Archiving a project from its row's **Edit** menu makes it read-only
 everywhere, its members and access policy included, while keeping its data
 and its memberships. Only an archived project can be deleted, which removes
 the whole project directory for good; unarchive it instead if there is any

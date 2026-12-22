@@ -16,6 +16,7 @@
   const canDownload = host.dataset.canDownload === 'true';
   const errorBox = document.getElementById('processing-error');
   const empty = document.getElementById('processing-empty');
+  const profileLinks = document.getElementById('profile-links');
   const historyList = document.getElementById('processing-history-list');
 
   const fail = (message) => {
@@ -31,6 +32,9 @@
     no_raw_data: 'no raw data',
     hidden: 'hidden',
   };
+
+  /** Only stale asks for something, so it is the one that stands out. */
+  const STATE_TAGS = { stale: 'ui-tag--warning', failed: 'ui-tag--danger' };
 
   const OUTCOME_WORDS = {
     waiting: 'waiting',
@@ -48,6 +52,19 @@
     node.append(...children);
     return node;
   };
+  /** An action inside a table row. */
+  const rowButton = (text, props = {}) =>
+    el('button', { type: 'button', className: 'ui-link', textContent: text, ...props });
+  /** A label above its field. */
+  const field = (label, control, hint) =>
+    el(
+      'label',
+      { className: 'ui-field process-steps' },
+      el('span', { className: 'ui-label', textContent: label }),
+      control,
+      ...(hint ? [el('span', { className: 'ui-hint', textContent: hint })] : []),
+    );
+
   /** One of the page's tables, with `head` naming its columns, in the
    * wrapper that scrolls it sideways on a narrow screen (#465). */
   const membersTable = (head, rows) =>
@@ -77,25 +94,32 @@
     const response = await fetch(RIDAL.apiPath('processing', 'profiles', profile.id));
     const etag = response.headers.get('ETag');
     const current = profile.versions[profile.versions.length - 1];
-    const steps = el('textarea', { rows: 8, spellcheck: false });
+    const steps = el('textarea', { rows: 10, spellcheck: false, className: 'ui-input ui-input--code' });
     steps.value = current.steps.join('\n');
-    const name = el('input', { value: profile.name, required: true });
+    const name = el('input', { value: profile.name, required: true, className: 'ui-input' });
     const velocity = el('input', {
       type: 'number',
       step: '0.001',
       min: '0.01',
       value: current.medium_velocity,
+      className: 'ui-input ui-input--short',
     });
-    const save = el('button', { type: 'submit', textContent: 'Save as a new version' });
-    const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+    const save = el('button', { type: 'submit', className: 'ui-button ui-button--main', textContent: 'Save as a new version' });
+    const cancel = el('button', { type: 'button', className: 'ui-button', textContent: 'Cancel' });
     cancel.addEventListener('click', close);
     const form = el(
       'form',
-      { className: 'processing-edit' },
-      el('label', {}, 'Name ', name),
-      el('label', { className: 'process-steps' }, 'Steps, one per line', steps),
-      el('label', {}, 'Medium velocity (m/ns) ', velocity),
-      el('p', {}, save, ' ', cancel),
+      { className: 'settings-block' },
+      el(
+        'div',
+        { className: 'ui-pairs' },
+        el('label', { textContent: 'Name', htmlFor: `name-of-${profile.id}` }),
+        Object.assign(name, { id: `name-of-${profile.id}` }),
+        el('label', { textContent: 'Medium velocity', htmlFor: `velocity-of-${profile.id}` }),
+        el('span', { className: 'ui-unit' }, Object.assign(velocity, { id: `velocity-of-${profile.id}` }), ' m/ns'),
+      ),
+      field('Steps, one per line', steps),
+      el('div', { className: 'ui-actions' }, save, cancel),
     );
     RIDAL.stepsEditor(steps);
     form.addEventListener('submit', async (event) => {
@@ -129,7 +153,7 @@
   function memberRow(profile, member, status) {
     const state = status ? status.state : 'not_processed';
     const badge = el('span', {
-      className: `processing-state processing-state-${state}`,
+      className: `ui-tag ${STATE_TAGS[state] || ''}`,
       textContent: STATE_WORDS[state] || state,
     });
     const stateCell = el('td', {});
@@ -153,7 +177,7 @@
     // Folded too: most radargrams have none. The same steps the process
     // dialog shows in its first box, and editable here as there.
     const preCell = el('td', {});
-    const preText = el('pre', { className: 'processing-steps' });
+    const preText = el('pre', {});
     if (member.pre_steps.length) {
       preText.innerHTML = RIDAL.stepsEditor.highlight(member.pre_steps.join('\n'), true);
     } else {
@@ -169,7 +193,7 @@
       }),
     );
     if (writable) {
-      const box = el('textarea', { rows: 2, spellcheck: false, placeholder: 'subset(0 2000)' });
+      const box = el('textarea', { rows: 2, spellcheck: false, placeholder: 'subset(0 2000)', className: 'ui-input ui-input--code' });
       box.value = member.pre_steps.join('\n');
       const save = el('button', { type: 'button', textContent: 'Save' });
       save.addEventListener('click', async () => {
@@ -188,11 +212,11 @@
       pre.append(
         box,
         el('p', {
-          className: 'hint',
+          className: 'ui-hint',
           textContent:
             "Run before the profile's steps. Only subset and remove_traces, one per line.",
         }),
-        el('p', {}, save),
+        save,
       );
       RIDAL.stepsEditor(box, { preProfile: true });
     } else {
@@ -214,13 +238,10 @@
     ];
     if (writable) {
       // The process dialog (process.js) picks this up by its data attribute.
-      const process = el('button', {
-        type: 'button',
-        textContent: state === 'no_raw_data' ? 'Attach raw data…' : 'Process…',
-      });
+      const process = rowButton(state === 'no_raw_data' ? 'Attach raw data…' : 'Process…');
       process.dataset.processRadargram = member.id;
       process.dataset.served = String(member.served);
-      const remove = el('button', { type: 'button', textContent: 'Take out' });
+      const remove = rowButton('Take out', { title: 'Out of the profile; the radargram stays' });
       remove.addEventListener('click', async () => {
         remove.disabled = true;
         try {
@@ -235,24 +256,24 @@
       });
       // Hidden: a commit would install a file the catalog then hides, and
       // lifting the ignore (on the catalog) is what brings it back.
-      const actions = state === 'hidden' ? [remove] : [process, ' ', remove];
-      cells.push(el('td', { className: 'processing-row-actions' }, ...actions));
+      const actions = state === 'hidden' ? [remove] : [process, remove];
+      cells.push(el('td', { className: 'row-actions' }, ...actions));
     }
     return el('tr', {}, ...cells);
   }
 
   /** Put one of `addable` (radargrams with raw data in no profile) in
-   * `profile`. In a box of its own, so it reads as one action. */
+   * `profile`. */
   function addForm(profile, addable) {
     const box = el(
-      'fieldset',
-      { className: 'processing-add' },
-      el('legend', { textContent: 'Add a radargram' }),
+      'details',
+      { className: 'ui-more settings-add' },
+      el('summary', { textContent: 'Add a radargram to the profile' }),
     );
     if (addable.length === 0) {
       box.append(
         el('p', {
-          className: 'hint',
+          className: 'ui-hint settings-note',
           textContent:
             'Every radargram with raw data is in a profile already. Give one raw data ' +
             'from the catalog ("New radargram from raw data…" in its Add data menu, or ' +
@@ -261,25 +282,20 @@
       );
       return box;
     }
-    const choose = el('select', {});
+    const choose = el('select', { className: 'ui-input' });
     for (const id of addable) choose.append(el('option', { value: id, textContent: id }));
-    const pre = el('textarea', { rows: 2, spellcheck: false, placeholder: 'subset(0 2000)' });
-    const add = el('button', { type: 'submit', textContent: 'Add' });
+    const pre = el('textarea', { rows: 2, spellcheck: false, placeholder: 'subset(0 2000)', className: 'ui-input ui-input--code' });
+    const add = el('button', { type: 'submit', className: 'ui-button', textContent: 'Add it' });
     const form = el(
       'form',
-      {},
-      el('label', {}, 'Radargram ', choose),
-      el(
-        'label',
-        {},
+      { className: 'settings-block' },
+      field('Radargram', choose),
+      field(
         "Steps before the profile's, one per line (optional)",
         pre,
-        el('span', {
-          className: 'hint',
-          textContent: 'This radargram\'s own, run first. Only subset and remove_traces.',
-        }),
+        "This radargram's own, run first. Only subset and remove_traces.",
       ),
-      el('p', {}, add),
+      el('div', { className: 'ui-actions' }, add),
     );
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
@@ -297,6 +313,7 @@
       }
     });
     box.append(form);
+    RIDAL.stepsEditor(pre, { preProfile: true });
     return box;
   }
 
@@ -355,7 +372,7 @@
   /** A running batch, under its profile, followed until it ends. */
   function followBatch(area, batch) {
     const line = el('p', {});
-    const items = el('details', {}, el('summary', { textContent: 'Each radargram' }));
+    const items = el('details', { className: 'ui-more' }, el('summary', { textContent: 'Each radargram' }));
     area.replaceChildren(line, items);
     area.hidden = false;
     const draw = (b) => {
@@ -390,20 +407,19 @@
       .join(', ');
     const start = el('button', {
       type: 'button',
+      className: 'ui-button ui-button--main',
       textContent: `Process ${plural(count, 'out-of-date radargram', 'out-of-date radargrams')}…`,
     });
     const confirm = el('button', { type: 'button', textContent: 'Process and apply' });
     const cancel = el('button', { type: 'button', textContent: 'Cancel' });
     const ask = el(
-      'p',
-      { className: 'processing-confirm warning', hidden: true },
+      'div',
+      { className: 'ui-message settings-message', hidden: true },
       `Process ${plural(count, 'radargram', 'radargrams')} (${which}) with version ` +
         `${profile.current_version} of ${profile.name}, and apply each without review? ` +
         'Picks are carried over as in a replace. A radargram someone else changes in ' +
-        'the meantime is skipped. ',
-      confirm,
-      ' ',
-      cancel,
+        'the meantime is skipped.',
+      el('div', { className: 'ui-actions' }, confirm, cancel),
     );
     start.addEventListener('click', () => {
       ask.hidden = false;
@@ -431,6 +447,24 @@
     return { start, ask };
   }
 
+  /** The left side's link to one of the page's sections. */
+  function pageLink(id, name, count) {
+    const link = el(
+      'a',
+      { className: 'ui-item', href: `#${id}` },
+      el('span', { textContent: name, title: name }),
+      el('small', { textContent: String(count) }),
+    );
+    link.dataset.pageLink = id;
+    return link;
+  }
+
+  /** How many things are behind one of the fixed links. */
+  function count(page, n) {
+    const link = document.querySelector(`[data-page-link="${page}"] > small`);
+    if (link) link.textContent = n ? String(n) : '';
+  }
+
   function renderProfile(profile, statuses, assignments, addable, served, running) {
     const current = profile.versions[profile.versions.length - 1];
     const members = profile.members.map((id) => ({
@@ -450,44 +484,32 @@
 
     const section = el(
       'section',
-      // Where a catalog card's processing badge lands.
-      { className: 'processing-profile', id: `profile-${profile.id}` },
-      el(
-        'h2',
-        {},
-        profile.name,
-        el('span', {
-          className: 'hint',
-          textContent: ` ${profile.id}, version ${profile.current_version}`,
-        }),
-      ),
-      // Coloured as in the boxes that edit them (#423). `highlight`
-      // escapes every token, so this is never markup from the steps.
-      el('pre', {
-        className: 'processing-steps',
-        innerHTML: RIDAL.stepsEditor.highlight(current.steps.join('\n')),
-      }),
+      // Where a catalog row's processing badge lands.
+      { id: `profile-${profile.id}`, hidden: true },
+      el('h2', { className: 'ui-title', textContent: profile.name }),
       el('p', {
-        className: 'hint',
+        className: 'ui-text ui-muted',
         textContent:
-          `Medium velocity ${current.medium_velocity} m/ns. ` +
-          `Version ${current.version} by ${current.by}, ${current.at.slice(0, 10)}.` +
+          `${profile.id}, version ${current.version} by ${current.by}, ${current.at.slice(0, 10)}. ` +
           (members.length
-            ? ` ${plural(members.length, 'radargram', 'radargrams')}: ${summary}.`
-            : ' No radargrams yet.'),
+            ? `${plural(members.length, 'radargram', 'radargrams')}: ${summary}.`
+            : 'No radargrams yet.'),
       }),
     );
-    const batchArea = el('div', { className: 'processing-batch', hidden: true });
+    section.dataset.page = section.id;
+    const outOfDateNow = (counts.stale || 0) + (counts.not_processed || 0);
+    profileLinks.append(pageLink(section.id, profile.name, outOfDateNow ? `${outOfDateNow} out of date` : members.length));
+    const batchArea = el('div', { className: 'ui-message settings-message', hidden: true });
     if (writable) {
-      const actions = el('p', { className: 'processing-actions' });
+      const actions = el('div', { className: 'ui-actions settings-note' });
       const outOfDate = { stale: counts.stale || 0, not_processed: counts.not_processed || 0 };
       let ask = null;
       if (outOfDate.stale + outOfDate.not_processed > 0 && !running) {
         const controls = reprocessControls(profile, outOfDate, batchArea);
-        actions.append(controls.start, ' ');
+        actions.append(controls.start);
         ask = controls.ask;
       }
-      const edit = el('button', { type: 'button', textContent: 'Change…' });
+      const edit = el('button', { type: 'button', textContent: 'Change the profile…' });
       actions.append(edit);
       if (members.length === 0) {
         const remove = el('button', { type: 'button', textContent: 'Delete', className: 'danger' });
@@ -503,7 +525,7 @@
             fail(error.message);
           }
         });
-        actions.append(' ', remove);
+        actions.append(remove);
       }
       section.append(actions);
       if (ask) section.append(ask);
@@ -527,12 +549,10 @@
     }
     section.append(batchArea);
     if (running) followBatch(batchArea, running);
+    section.append(el('h3', { className: 'ui-heading', textContent: 'Radargrams' }));
     if (members.length) {
-      const head = ['Radargram', 'State', 'Steps before the profile'];
+      const head = ['Radargram', 'State', 'Steps of its own'];
       if (writable) head.push('');
-      // The layers page's table: columns keep a readable width and the
-      // wrapper scrolls sideways on a narrow screen, rather than squeezing
-      // the reasons into a column a word wide.
       section.append(
         membersTable(
           head,
@@ -541,6 +561,16 @@
       );
     }
     if (writable) section.append(addForm(profile, addable));
+    section.append(
+      el('h3', { className: 'ui-heading', textContent: 'Steps' }),
+      // Coloured as in the boxes that edit them (#423). `highlight`
+      // escapes every token, so this is never markup from the steps.
+      el('pre', {
+        className: 'processing-steps',
+        innerHTML: RIDAL.stepsEditor.highlight(current.steps.join('\n')),
+      }),
+      el('p', { className: 'ui-muted', textContent: `Medium velocity ${current.medium_velocity} m/ns.` }),
+    );
     return section;
   }
 
@@ -548,9 +578,13 @@
    * each is in, if any. Processing one opens the dialog at its steps, as
    * for a member that is not processed yet. */
   function renderUnprocessed(ids, assignments, profiles, sourceNames) {
-    const section = document.getElementById('raw-unprocessed');
-    if (!section) return;
-    section.hidden = ids.length === 0;
+    const list = document.getElementById('raw-unprocessed-list');
+    if (!list) return;
+    count('raw-unprocessed', ids.length);
+    if (ids.length === 0) {
+      list.replaceChildren(el('p', { className: 'settings-note', textContent: 'Nothing is waiting.' }));
+      return;
+    }
     const names = Object.fromEntries(profiles.map((p) => [p.id, p.name]));
     const rows = ids.map((id) => {
       const profile = assignments[id]?.profile;
@@ -558,28 +592,28 @@
       const what = named?.display_name || '';
       const group = named?.group_name ? ` (${named.group_name})` : '';
       const cells = [
-        el('td', {}, el('span', { className: 'processing-id', textContent: id })),
+        el('td', { className: 'processing-id', textContent: id }),
         el('td', { textContent: `${what}${group}`.trim() }),
         el(
           'td',
           {},
           profile
             ? el('a', { href: `#profile-${profile}`, textContent: names[profile] || profile })
-            : el('span', { className: 'hint', textContent: 'none' }),
+            : el('span', { className: 'ui-muted', textContent: 'none' }),
         ),
       ];
-      const actions = el('td', { className: 'processing-row-actions' });
+      const actions = el('td', { className: 'row-actions' });
       if (canDownload) {
         actions.append(
           downloadButton(`${RIDAL.apiPath('sources', id)}/raw.zip`, `The raw files of '${id}', as a zip`),
         );
       }
       if (writable) {
-        const process = el('button', { type: 'button', textContent: 'Process…' });
+        const process = rowButton('Process…');
         process.dataset.processRadargram = id;
         process.dataset.served = 'false';
         // Raw data nobody processed: nothing else is lost with it.
-        const remove = el('button', { type: 'button', textContent: 'Delete', className: 'danger' });
+        const remove = rowButton('Delete…', { className: 'ui-link ui-link--danger' });
         remove.addEventListener('click', async () => {
           if (!window.confirm(`Delete the raw data of '${id}'? Its raw files are deleted from the project.`)) {
             return;
@@ -594,23 +628,23 @@
             fail(error.message);
           }
         });
-        if (canDownload) actions.append(' ');
-        actions.append(process, ' ', remove);
+        actions.append(process, remove);
       }
       if (writable || canDownload) cells.push(actions);
       return el('tr', {}, ...cells);
     });
     const head = ['Radargram', 'Name', 'Profile'];
     if (writable || canDownload) head.push('');
-    document.getElementById('raw-unprocessed-list').replaceChildren(membersTable(head, rows));
+    list.replaceChildren(membersTable(head, rows));
   }
 
   function renderHistory(batches, profiles) {
     if (!historyList) return;
+    count('batches', batches.length);
     const names = Object.fromEntries(profiles.map((p) => [p.id, p.name]));
     if (batches.length === 0) {
       historyList.replaceChildren(
-        el('p', { className: 'hint', textContent: 'No profile has been reprocessed yet.' }),
+        el('p', { textContent: 'No profile has been reprocessed yet.' }),
       );
       return;
     }
@@ -619,7 +653,7 @@
         el(
           'details',
           // The banner for a finished batch links here.
-          { className: 'processing-history-batch', id: `batch-${b.id}` },
+          { id: `batch-${b.id}` },
           el('summary', {
             textContent:
               `${b.started_at.slice(0, 16).replace('T', ' ')} UTC: ` +
@@ -636,8 +670,6 @@
     if (linked && !historyShown) {
       historyShown = true;
       linked.open = true;
-      document.getElementById('processing-history').open = true;
-      linked.scrollIntoView();
     }
   }
   let historyShown = false;
@@ -647,7 +679,7 @@
    * server streams them rather than have a page hold one whole. Only
    * offered to someone who may download it, so no refusal is expected. */
   function downloadButton(url, title) {
-    const button = el('button', { type: 'button', textContent: 'Download', title });
+    const button = rowButton('Download', { title });
     button.addEventListener('click', () => {
       window.location.href = url;
     });
@@ -657,29 +689,10 @@
   /* --- DEMs ------------------------------------------------------------ */
 
   const demsList = document.getElementById('dems-list');
-  const demsEmpty = document.getElementById('dems-empty');
-  const usersDialog = document.getElementById('dems-users');
-
-  /** Who links to `dem`, each a link to its viewer. */
-  function showUsers(dem) {
-    document.getElementById('dems-users-title').textContent =
-      `Radargrams using ${dem.name}`;
-    document.getElementById('dems-users-list').replaceChildren(
-      ...dem.radargram_ids.map((id) =>
-        el('li', {}, el('a', { href: RIDAL.pagePath('view', id), textContent: id })),
-      ),
-    );
-    usersDialog.showModal();
-  }
-  if (usersDialog) {
-    document
-      .getElementById('dems-users-close')
-      .addEventListener('click', () => usersDialog.close());
-  }
 
   /** Rename `dem` in place: the name cell becomes a box until saved. */
   function renameIn(cell, dem) {
-    const box = el('input', { type: 'text', value: dem.name, required: true });
+    const box = el('input', { type: 'text', value: dem.name, required: true, className: 'ui-input ui-input--auto' });
     const save = el('button', { type: 'button', textContent: 'Save' });
     const cancel = el('button', { type: 'button', textContent: 'Cancel' });
     cancel.addEventListener('click', loadDems);
@@ -701,14 +714,22 @@
     const used = dem.radargram_ids.length;
     const usedCell = el('td', {});
     if (used === 0) {
-      usedCell.textContent = 'none';
+      usedCell.append(el('span', { className: 'ui-muted', textContent: 'none' }));
     } else {
-      const open = el('button', {
-        type: 'button',
-        textContent: plural(used, 'radargram', 'radargrams'),
-      });
-      open.addEventListener('click', () => showUsers(dem));
-      usedCell.append(open);
+      usedCell.append(
+        el(
+          'details',
+          { className: 'ui-more' },
+          el('summary', { textContent: plural(used, 'radargram', 'radargrams') }),
+          el(
+            'ul',
+            {},
+            ...dem.radargram_ids.map((id) =>
+              el('li', {}, el('a', { href: RIDAL.pagePath('view', id), textContent: id })),
+            ),
+          ),
+        ),
+      );
     }
     const nameCell = el('td', { textContent: dem.name });
     const at = new Date(dem.at);
@@ -722,17 +743,16 @@
       }),
       usedCell,
     ];
-    const actions = el('td', { className: 'processing-row-actions' });
+    const actions = el('td', { className: 'row-actions' });
     if (canDownload) {
       actions.append(downloadButton(`${RIDAL.apiPath('dems', dem.id)}/file`, dem.file.name));
     }
     if (writable) {
-      const rename = el('button', { type: 'button', textContent: 'Rename' });
+      const rename = rowButton('Rename');
       rename.addEventListener('click', () => renameIn(nameCell, dem));
-      if (canDownload) actions.append(' ');
       actions.append(rename);
       if (used === 0) {
-        const remove = el('button', { type: 'button', textContent: 'Delete', className: 'danger' });
+        const remove = rowButton('Delete', { className: 'ui-link ui-link--danger' });
         remove.addEventListener('click', async () => {
           remove.disabled = true;
           try {
@@ -743,7 +763,7 @@
             fail(error.message);
           }
         });
-        actions.append(' ', remove);
+        actions.append(remove);
       }
     }
     if (writable || canDownload) cells.push(actions);
@@ -759,9 +779,9 @@
       fail(`Could not load the DEMs (${error.message}).`);
       return;
     }
-    demsEmpty.hidden = dems.length > 0;
+    count('dems', dems.length);
     if (dems.length === 0) {
-      demsList.replaceChildren();
+      demsList.replaceChildren(el('p', { className: 'settings-note', textContent: 'None yet.' }));
       return;
     }
     const heads = ['Name', 'ID', 'Size', 'Uploaded', 'Used by'];
@@ -846,7 +866,8 @@
     });
   }
 
-  async function load() {
+  /** Read and draw everything; `goTo` names the section to show then. */
+  async function load(goTo) {
     errorBox.hidden = true;
     const demsLoaded = loadDems();
     let profiles, status, assignments, datasets, sources, batches, ignored;
@@ -888,6 +909,7 @@
       if (!b.finished_at && !running[b.profile]) running[b.profile] = b;
     }
     empty.hidden = profiles.profiles.length > 0;
+    profileLinks.replaceChildren();
     host.replaceChildren(
       ...profiles.profiles.map((p) =>
         renderProfile(p, statuses, assigned, addable, served, running[p.id]),
@@ -900,16 +922,21 @@
       sources.names || {},
     );
     renderHistory(batches.batches, profiles.profiles);
-    // Links land on a profile (a catalog card's badge) or on `#dems` (the
-    // process dialog's "Add a DEM"), drawn or moved since the browser
-    // looked for them.
     await demsLoaded;
-    if (!landed && window.location.hash.length > 1) {
-      document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView();
+    // Only now is there anything for a link to a profile or a batch to find.
+    nav.refresh();
+    if (goTo) {
+      window.location.hash = goTo;
+      nav.show(goTo);
+    } else if (nav.shown) nav.show(nav.shown);
+    else {
+      nav.fromAddress();
+      if (window.location.hash.startsWith('#batch-')) {
+        document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+      }
     }
-    landed = true;
   }
-  let landed = false;
+  const nav = RIDAL.pages();
 
   const newForm = document.getElementById('processing-new-form');
   if (newForm) {
@@ -941,8 +968,7 @@
         );
         newForm.reset();
         derive();
-        document.getElementById('processing-new').open = false;
-        load();
+        load(`profile-${id}`);
       } catch (error) {
         fail(error.status === 412 ? `There is already a profile with the id '${id}'.` : error.message);
       }

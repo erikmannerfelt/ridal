@@ -72,8 +72,8 @@ A site lists its projects without opening them. Each project's catalog is
 read the first time someone opens that project, and kept until it changes or
 is evicted, so a site with many projects does not pay for all of them at
 startup. The first time a project is opened, Ridal also records its catalog
-size in `ridal_data/catalog-summary.json`, which is what the landing page's
-project card shows.
+size in `ridal_data/catalog-summary.json`, which is what the list of
+projects shows.
 
 A site refuses to start unless it either has accounts or is `--read-only`:
 with no accounts there is nobody to sign in and manage it. Bound to a

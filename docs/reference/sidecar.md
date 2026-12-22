@@ -161,7 +161,7 @@ CSV, and is refused for a recording whose positions are one.
 
 ## On a server
 
-A sidecar uploaded with a recording's files, in **Add raw data in bulk…**,
+A sidecar uploaded with a recording's files, in **Add raw data in bulk**,
 **New radargram from raw data…** or `PUT /api/v1/sources/{radargram_id}`,
 belongs to the recording of its stem. The server keeps the values it sets,
 with the recording in the radargram's source, rather than the file itself:

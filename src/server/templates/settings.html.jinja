@@ -46,7 +46,7 @@
     <input id="find-setting" class="ui-input ui-input--find" type="search" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off">
   </div>
   <div class="ui-main ui-main--left">
-    <nav class="ui-dock ui-wide" aria-label="Settings">
+    <nav class="ui-dock ui-wide" aria-label="Settings" data-page-links>
       <section class="ui-panel">
         <h2 class="ui-panel__title">For me</h2>
         {{ page_link("mine", "My settings") }}
@@ -451,7 +451,7 @@
             It works once, for <span id="invite-days"></span> days, and is not
             shown again. Until it is used it is as sensitive as a password.
           </p>
-          <code id="invite-link"></code>
+          <code id="invite-link" class="once"></code>
         </div>
 
         <h3 class="ui-heading">Add several people</h3>
@@ -545,7 +545,7 @@
           to the server&rsquo;s files can edit this, so it is a record and not
           proof.
         </p>
-        <div id="history-table" class="settings-note"></div>
+        <div id="history-table"></div>
       </section>
       {% endif %}
 

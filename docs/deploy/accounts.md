@@ -276,12 +276,12 @@ treated as someone who is not signed in. Like a password, a token is refused
 by a server reachable over the network without HTTPS
 (see {doc}`reverse-proxy`).
 
-Make one from the **API tokens** section of the **Site settings** page
+Make one under **API tokens** on the **Site settings** page
 (each project's settings page links to it), which lists your tokens and
 revokes them too. Each grant picks one of your
 projects, and its role and download scope start at your membership's and can
 only go down from there. A server administrator also finds every account's
-tokens there, under **Everyone's API tokens**, and can revoke any of them.
+tokens there, under **Everyone's tokens**, and can revoke any of them.
 
 On the server, the command line does the same for any account:
 
