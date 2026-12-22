@@ -382,6 +382,50 @@ impl RenderProfile {
         }
     }
 
+    /// `light`: `log10|amplitude|` as dark on near-white, for overviews.
+    ///
+    /// What the profiles that go grey at overview size are drawn with
+    /// there ([`Self::overview_name`]). Rectifying before filtering keeps an
+    /// echo visible when a hundred traces share a pixel, and the wide lower
+    /// tail leaves everything but the echoes light. The first samples are
+    /// left out of the limits because the direct wave would otherwise set
+    /// the dark end.
+    pub fn light_profile() -> Self {
+        Self {
+            name: "light".to_string(),
+            transform: AmplitudeTransform::AbsLog,
+            limits: AmplitudeLimits::Percentile {
+                low: 0.5,
+                high: 0.998,
+            },
+            resampling: ResamplingMethod::LanczosRectified,
+            colormap: Some(Colormap::light()),
+            stats_skip_first_samples: 60,
+            ..Self::default_profile()
+        }
+    }
+
+    /// The built-in profile an overview is drawn with when the built-in
+    /// `name` is chosen for the viewer. `None` for a name that is not a
+    /// built-in's.
+    ///
+    /// A signed, grey profile that averages its samples has nothing left at
+    /// overview size: a pixel covers many cycles, whose mean is mid-grey.
+    /// Those four become `light`; the rest draw their own.
+    pub fn overview_name(name: &str) -> Option<&'static str> {
+        Some(match name {
+            "default" | "siglog-default" | "high-contrast" | "siglog-high-contrast" | "light" => {
+                "light"
+            }
+            "positive" => "positive",
+            "siglog-positive" => "siglog-positive",
+            "abslog" => "abslog",
+            "seismic" => "seismic",
+            "siglog-seismic" => "siglog-seismic",
+            _ => return None,
+        })
+    }
+
     /// `high-contrast`: 5-95% quantile, linear amplitude.
     pub fn high_contrast_profile() -> Self {
         Self {
@@ -523,6 +567,7 @@ impl RenderProfile {
             Self::high_contrast_profile(),
             Self::siglog_high_contrast_profile(),
             Self::abslog_profile(),
+            Self::light_profile(),
             Self::seismic_profile(),
             Self::siglog_seismic_profile(),
         ]

@@ -183,7 +183,7 @@ pub struct AppState {
     /// startup and at every rediscovery, and replaced by every edit made
     /// through [`Self::edit_render_profiles`]. In memory because every
     /// chunk request looks its profile up.
-    project_render_profiles: RwLock<Arc<Vec<crate::render::profile::RenderProfile>>>,
+    project_render_profiles: RwLock<Arc<Vec<crate::project::render_profiles::ProjectProfile>>>,
     /// The render profile previews in flight, one per person (#183).
     pub previews: super::profile_preview_routes::Previews,
     /// Who opened which radargram's viewer in the last day (#500), for the

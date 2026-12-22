@@ -164,6 +164,7 @@ dir = "/var/cache/ridal/dronbreen"
 
 [render]
 default_profile = "default"
+default_overview_profile = "seismic"
 default_xscale = 2.0
 hidden_profiles = ["abslog"]
 personal_profiles = false
@@ -253,6 +254,11 @@ name_field = "Stake"
 `default_profile`
 : The render profile used when a request does not name one: a built-in or
   one of the project's own (`render/profiles/`).
+
+`default_overview_profile`
+: The render profile of the small images in the catalog, or `auto` for the
+  one that goes with the viewer profile. A person's own setting comes before
+  it. Default: `auto`.
 
 `hidden_profiles`
 : Built-in render profiles left out of the lists to choose from. A hidden

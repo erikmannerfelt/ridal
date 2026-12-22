@@ -42,6 +42,10 @@ pub(super) struct MyPreferences {
     /// The render profile, by name.
     #[schema(required = true)]
     render_profile: Option<String>,
+    /// The render profile of the catalog's overviews, by name, or `auto`
+    /// for the one that goes with the viewer profile.
+    #[schema(required = true)]
+    overview_profile: Option<String>,
     /// Horizontal stretch, as a multiplier.
     #[schema(required = true)]
     x_scale: Option<f64>,
@@ -82,6 +86,7 @@ impl MyPreferences {
         Self {
             user: user.as_str().to_string(),
             render_profile: preferences.render_profile,
+            overview_profile: preferences.overview_profile,
             x_scale: preferences.x_scale,
             theme: preferences.theme,
             show_picks: preferences.show_picks,
@@ -139,6 +144,10 @@ pub struct PreferencesBody {
     /// A render profile, by name.
     #[serde(default, deserialize_with = "present")]
     render_profile: Option<Option<String>>,
+    /// The render profile of the catalog's overviews: a built-in's or the
+    /// project's name, or `auto`.
+    #[serde(default, deserialize_with = "present")]
+    overview_profile: Option<Option<String>>,
     /// Horizontal stretch, one of the factors the viewer offers.
     #[serde(default, deserialize_with = "present")]
     x_scale: Option<Option<f64>>,
@@ -242,6 +251,9 @@ pub async fn put_preferences(
                 Some(name.to_string())
             }
         };
+    }
+    if let Some(sent) = body.overview_profile {
+        stored.overview_profile = super::routes::check_overview_profile(&state, sent)?;
     }
     if let Some(sent) = body.x_scale {
         stored.x_scale = match sent {

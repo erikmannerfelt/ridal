@@ -56,6 +56,25 @@ pub struct Colormap {
 }
 
 impl Colormap {
+    /// `light`: near-white to near-black, for the `light` profile. Off
+    /// pure white and black so that an overview has an edge on a white
+    /// page.
+    pub fn light() -> Self {
+        Self {
+            name: "light".to_string(),
+            stops: vec![
+                ColorStop {
+                    position: 0.0,
+                    color: [242, 242, 240],
+                },
+                ColorStop {
+                    position: 1.0,
+                    color: [10, 10, 10],
+                },
+            ],
+        }
+    }
+
     /// `seismic`: matplotlib's diverging blue--white--red ramp with
     /// darkened tails, at its five evenly spaced stops. The dark navy and
     /// maroon ends let a clipped extreme stay distinguishable from a

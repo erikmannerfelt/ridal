@@ -116,6 +116,7 @@ use crate::site::tokens;
         render_profile_routes::RenderProfileView,
         render_profile_routes::PersonalProfileList,
         crate::project::render_profiles::PersonalProfile,
+        crate::project::render_profiles::ProjectProfile,
         processing_routes::ProfileList,
         processing_routes::ProfileView,
         processing_routes::StatusList,

@@ -349,6 +349,12 @@ pub struct RenderSection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_profile: Option<String>,
 
+    /// Profile the catalog's overviews are drawn with: a profile's name, or
+    /// `auto` for the one that goes with the viewer profile. Unset is
+    /// `auto`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_overview_profile: Option<String>,
+
     /// Horizontal stretch applied when a radargram is opened, as a
     /// multiplier. Unset means 1x, which is the neutral value rather than a
     /// preference -- a project that never chose one stays unset in the file.
@@ -542,6 +548,7 @@ impl utoipa::ToSchema for GroupMaps {}
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RenderDefaults {
     pub profile: Option<String>,
+    pub overview_profile: Option<String>,
     pub xscale: Option<f64>,
     /// Empty clears the key.
     pub hidden_profiles: Vec<String>,
@@ -1259,6 +1266,12 @@ impl Project {
         self.read_config().render.default_profile.clone()
     }
 
+    /// The profile overviews are drawn with, or `auto`, when a person has
+    /// not chosen one.
+    pub fn default_overview_profile(&self) -> Option<String> {
+        self.read_config().render.default_overview_profile.clone()
+    }
+
     /// The built-in render profiles this project does not offer.
     #[cfg_attr(not(feature = "server"), allow(dead_code))]
     pub fn hidden_profiles(&self) -> Vec<String> {
@@ -1306,6 +1319,12 @@ impl Project {
                 "render",
                 "default_profile",
                 render.profile.as_deref().map(toml_edit::value),
+            );
+            set_or_clear(
+                document,
+                "render",
+                "default_overview_profile",
+                render.overview_profile.as_deref().map(toml_edit::value),
             );
             set_or_clear(
                 document,
@@ -2331,6 +2350,7 @@ mod tests {
                 &RenderDefaults {
                     profile: profile.map(str::to_string),
                     xscale: None,
+                    overview_profile: None,
                     hidden_profiles: Vec::new(),
                     personal_profiles: None,
                 },
@@ -2595,6 +2615,7 @@ mod tests {
                 &RenderDefaults {
                     profile: Some("abslog".to_string()),
                     xscale: Some(2.0),
+                    overview_profile: None,
                     hidden_profiles: Vec::new(),
                     personal_profiles: None,
                 },
@@ -2723,6 +2744,7 @@ mod tests {
                 &RenderDefaults {
                     profile: Some("positive".to_string()),
                     xscale: None,
+                    overview_profile: None,
                     hidden_profiles: Vec::new(),
                     personal_profiles: None,
                 },
@@ -2746,6 +2768,7 @@ mod tests {
                 &RenderDefaults {
                     profile: Some("abslog".to_string()),
                     xscale: Some(2.0),
+                    overview_profile: None,
                     hidden_profiles: Vec::new(),
                     personal_profiles: None,
                 },
@@ -2772,6 +2795,7 @@ mod tests {
                 &RenderDefaults {
                     profile: Some("abslog".to_string()),
                     xscale: Some(4.0),
+                    overview_profile: None,
                     hidden_profiles: Vec::new(),
                     personal_profiles: None,
                 },
@@ -2785,6 +2809,7 @@ mod tests {
                 &RenderDefaults {
                     profile: Some("abslog".to_string()),
                     xscale: None,
+                    overview_profile: None,
                     hidden_profiles: Vec::new(),
                     personal_profiles: None,
                 },

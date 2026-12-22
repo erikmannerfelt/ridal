@@ -66,6 +66,30 @@ pub struct PersonalProfile {
     pub thumbnail_profile: Option<String>,
 }
 
+/// One of the project's render profiles, and the profile overviews use in
+/// its place.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "server", derive(utoipa::ToSchema))]
+pub struct ProjectProfile {
+    #[serde(flatten)]
+    pub profile: RenderProfile,
+    /// The built-in or project profile that overviews (the catalog's
+    /// thumbnails) are drawn with while this one is chosen. Unset is this
+    /// profile itself.
+    #[serde(default)]
+    #[cfg_attr(feature = "server", schema(required = true))]
+    pub thumbnail_profile: Option<String>,
+}
+
+impl From<RenderProfile> for ProjectProfile {
+    fn from(profile: RenderProfile) -> Self {
+        Self {
+            profile,
+            thumbnail_profile: None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum RenderProfileError {
     Store(StoreError),
@@ -166,7 +190,7 @@ fn profile_path(name: &RenderProfileName) -> PathBuf {
 pub fn read(
     store: &DocumentStore,
     name: &RenderProfileName,
-) -> Result<Option<(RenderProfile, Version)>, RenderProfileError> {
+) -> Result<Option<(ProjectProfile, Version)>, RenderProfileError> {
     let path = profile_path(name);
     let Some(document) = store.read(&path)? else {
         return Ok(None);
@@ -175,15 +199,15 @@ pub fn read(
         path: path.clone(),
         message,
     };
-    let profile: RenderProfile =
+    let profile: ProjectProfile =
         serde_json::from_str(&document.text).map_err(|e| malformed(e.to_string()))?;
-    if profile.name != name.as_str() {
+    if profile.profile.name != name.as_str() {
         return Err(malformed(format!(
             "it holds a profile called '{}'",
-            profile.name
+            profile.profile.name
         )));
     }
-    profile.validate().map_err(malformed)?;
+    profile.profile.validate().map_err(malformed)?;
     Ok(Some((profile, document.version)))
 }
 
@@ -196,7 +220,7 @@ pub fn read(
 /// adding one) is skipped too, since the built-in answers to that name.
 pub fn list(
     store: &DocumentStore,
-) -> Result<(Vec<RenderProfile>, Vec<RenderProfileError>), RenderProfileError> {
+) -> Result<(Vec<ProjectProfile>, Vec<RenderProfileError>), RenderProfileError> {
     let mut profiles = Vec::new();
     let mut problems = Vec::new();
     for stem in store.list_stems(Path::new(PROFILES), ".json")? {
@@ -219,7 +243,8 @@ pub fn list(
     Ok((profiles, problems))
 }
 
-/// Create or replace the profile called `name`.
+/// Create or replace the profile called `name`. Whether its
+/// `thumbnail_profile` names a shared profile is the caller's to check.
 ///
 /// `profile.name` must be `name`: a body naming another profile is more
 /// likely a mistake than a rename, and a rename is a new profile plus a
@@ -228,17 +253,21 @@ pub fn list(
 pub fn save(
     store: &DocumentStore,
     name: &str,
-    profile: RenderProfile,
+    profile: impl Into<ProjectProfile>,
     expected: &Expectation,
-) -> Result<(RenderProfile, Version), RenderProfileError> {
+) -> Result<(ProjectProfile, Version), RenderProfileError> {
+    let profile = profile.into();
     let name = check_name(name)?;
-    if profile.name != name.as_str() {
+    if profile.profile.name != name.as_str() {
         return Err(RenderProfileError::NameMismatch {
             path: name.to_string(),
-            body: profile.name,
+            body: profile.profile.name,
         });
     }
-    profile.validate().map_err(RenderProfileError::Invalid)?;
+    profile
+        .profile
+        .validate()
+        .map_err(RenderProfileError::Invalid)?;
     let text = serde_json::to_string_pretty(&profile).expect("a render profile is plain data");
     let version = store.write(&profile_path(&name), &text, expected)?;
     Ok((profile, version))
@@ -525,7 +554,10 @@ mod tests {
 
         let (profiles, problems) = list(&store).unwrap();
         assert_eq!(
-            profiles.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            profiles
+                .iter()
+                .map(|p| p.profile.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["good"]
         );
         assert_eq!(problems.len(), 4, "{problems:?}");

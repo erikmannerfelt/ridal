@@ -37,7 +37,7 @@ use super::auth::Caller;
 use super::interp_routes::{expectation_from, readable_project};
 use super::needs::{Needs, Who};
 use super::routes::{ApiError, ErrorBody, OrInternal};
-use crate::project::render_profiles::{self, PersonalProfile, RenderProfileError};
+use crate::project::render_profiles::{self, PersonalProfile, ProjectProfile, RenderProfileError};
 use crate::project::roles::Role;
 use crate::project::store::StoreError;
 use crate::render::profile::RenderProfile;
@@ -45,6 +45,15 @@ use crate::render::profile::RenderProfile;
 /// The profile a request that names none renders with, under every other
 /// layer of the cascade.
 pub const FALLBACK_PROFILE: &str = "default";
+
+/// What overviews are drawn with when nothing else can be resolved.
+const FALLBACK_OVERVIEW: &str = "light";
+
+/// The overview profile that means "the one that goes with the viewer
+/// profile" (see [`ProfileSet::overview_of`]). A setting of its own rather
+/// than an absent one, so that somebody in a project with a fixed overview
+/// profile can still ask for it.
+pub const AUTO_OVERVIEW: &str = "auto";
 
 /// Every render profile a project knows: the built-ins, then its own, then
 /// (when built for a caller) that person's personal ones.
@@ -56,13 +65,13 @@ pub const FALLBACK_PROFILE: &str = "default";
 /// collide with either: only theirs start with `personal-`.
 pub struct ProfileSet {
     built_in: Vec<RenderProfile>,
-    project: Arc<Vec<RenderProfile>>,
+    project: Arc<Vec<ProjectProfile>>,
     hidden: Vec<String>,
     personal: Vec<PersonalProfile>,
 }
 
 impl ProfileSet {
-    fn new(project: Arc<Vec<RenderProfile>>, hidden: Vec<String>) -> Self {
+    fn new(project: Arc<Vec<ProjectProfile>>, hidden: Vec<String>) -> Self {
         Self {
             built_in: RenderProfile::built_in_profiles(),
             project,
@@ -84,7 +93,7 @@ impl ProfileSet {
     /// The built-ins and `profiles`, with what `project` hides.
     pub fn of_project(
         project: Option<&crate::project::Project>,
-        profiles: Arc<Vec<RenderProfile>>,
+        profiles: Arc<Vec<ProjectProfile>>,
     ) -> Self {
         Self::new(
             profiles,
@@ -96,7 +105,7 @@ impl ProfileSet {
     pub fn lookup(&self, name: &str) -> Option<&RenderProfile> {
         self.built_in
             .iter()
-            .chain(self.project.iter())
+            .chain(self.project.iter().map(|p| &p.profile))
             .chain(self.personal.iter().map(|p| &p.profile))
             .find(|p| p.name == name)
     }
@@ -112,8 +121,47 @@ impl ProfileSet {
     /// Every shared profile (built-in or the project's), hidden ones
     /// included: built-ins first.
     pub fn shared(&self) -> impl Iterator<Item = &RenderProfile> {
-        let project = self.project.iter().filter(|p| !self.is_built_in(&p.name));
+        let project = self
+            .project
+            .iter()
+            .map(|p| &p.profile)
+            .filter(|p| !self.is_built_in(&p.name));
         self.built_in.iter().chain(project)
+    }
+
+    /// Whether `name` is a built-in's or the project's, and so may draw
+    /// overviews: those are kept on disk, and only the shared profiles,
+    /// whose number the project controls, may fill that cache (#183).
+    pub fn is_shared(&self, name: &str) -> bool {
+        self.shared().any(|p| p.name == name)
+    }
+
+    /// The shared profile overviews are drawn with while `name` is the
+    /// viewer profile and the overview profile is [`AUTO_OVERVIEW`].
+    ///
+    /// A built-in's is fixed ([`RenderProfile::overview_name`]). A project
+    /// profile draws its own unless it says otherwise. A personal one never
+    /// does: it names a shared profile, or follows `project_default`, the
+    /// project's default viewer profile.
+    pub fn overview_of(&self, name: &str, project_default: &str) -> String {
+        let shared = |name: &Option<String>| name.clone().filter(|n| self.is_shared(n));
+        if let Some(name) = RenderProfile::overview_name(name) {
+            return name.to_string();
+        }
+        if let Some(own) = self.project.iter().find(|p| p.profile.name == name) {
+            return shared(&own.thumbnail_profile).unwrap_or_else(|| name.to_string());
+        }
+        if let Some(thumbnail) = self
+            .personal(name)
+            .and_then(|p| shared(&p.thumbnail_profile))
+        {
+            return thumbnail;
+        }
+        // A personal profile that names none, or a name that is gone.
+        if name != project_default {
+            return self.overview_of(project_default, project_default);
+        }
+        FALLBACK_OVERVIEW.to_string()
     }
 
     /// [`Self::shared`], then the personal profiles.
@@ -164,7 +212,7 @@ impl ProfileSet {
 
 /// A project's own profiles from its store, with a warning for each file
 /// that could not be one. Empty without a project.
-pub fn load_project_profiles(project: Option<&crate::project::Project>) -> Vec<RenderProfile> {
+pub fn load_project_profiles(project: Option<&crate::project::Project>) -> Vec<ProjectProfile> {
     let Some(project) = project else {
         return Vec::new();
     };
@@ -288,11 +336,15 @@ pub struct RenderProfileView {
     /// Left out of the lists people choose from, but still rendered when
     /// asked for by name. Only a built-in can be hidden.
     pub hidden: bool,
-    /// For a personal profile, the shared profile the catalog's thumbnails
-    /// are drawn with while it is chosen; unset is the project's default.
-    /// `null` for every other profile.
+    /// The shared profile this one says the catalog's overviews are drawn
+    /// with while it is chosen. Unset is the profile itself for a project
+    /// profile, and what goes with the project's default for a personal
+    /// one. Always `null` for a built-in, whose overview profile is fixed.
     #[schema(required = true)]
     pub thumbnail_profile: Option<String>,
+    /// The profile overviews are drawn with while this one is chosen: what
+    /// `thumbnail_profile` comes to.
+    pub overview_profile: String,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -304,9 +356,9 @@ pub struct RenderProfileList {
     pub default: String,
 }
 
-fn view_of(set: &ProfileSet, profile: &RenderProfile) -> RenderProfileView {
+fn view_of(set: &ProfileSet, profile: &RenderProfile, project_default: &str) -> RenderProfileView {
     if let Some(personal) = set.personal(&profile.name) {
-        return personal_view(personal.clone());
+        return personal_view(set, personal.clone(), project_default);
     }
     RenderProfileView {
         scope: if set.is_built_in(&profile.name) {
@@ -316,12 +368,27 @@ fn view_of(set: &ProfileSet, profile: &RenderProfile) -> RenderProfileView {
         },
         hidden: set.is_hidden(&profile.name),
         profile: profile.clone(),
-        thumbnail_profile: None,
+        thumbnail_profile: set
+            .project
+            .iter()
+            .find(|p| p.profile.name == profile.name && !set.is_built_in(&profile.name))
+            .and_then(|p| p.thumbnail_profile.clone()),
+        overview_profile: set.overview_of(&profile.name, project_default),
     }
 }
 
-fn personal_view(personal: PersonalProfile) -> RenderProfileView {
+/// `set` may lack `personal`: it does while the project does not allow them.
+fn personal_view(
+    set: &ProfileSet,
+    personal: PersonalProfile,
+    project_default: &str,
+) -> RenderProfileView {
     RenderProfileView {
+        overview_profile: personal
+            .thumbnail_profile
+            .clone()
+            .filter(|name| set.is_shared(name))
+            .unwrap_or_else(|| set.overview_of(project_default, project_default)),
         profile: personal.profile,
         scope: ProfileScope::Personal,
         hidden: false,
@@ -347,18 +414,22 @@ pub async fn list_render_profiles(
 ) -> Result<Json<RenderProfileList>, ApiError> {
     caller.require(Role::Viewer, "see the render profiles")?;
     let set = state.render_profiles_for(&caller);
+    let default = project_default(&state);
     Ok(Json(RenderProfileList {
-        profiles: set.all().map(|p| view_of(&set, p)).collect(),
-        default: project_default(&state),
+        profiles: set.all().map(|p| view_of(&set, p, &default)).collect(),
+        default,
     }))
 }
 
 /// The profile the project renders with when nothing names one.
-fn project_default(state: &AppState) -> String {
+///
+/// One that is gone is skipped, as the pages skip it.
+pub(super) fn project_default(state: &AppState) -> String {
     state
         .project
         .as_ref()
         .and_then(|p| p.default_profile())
+        .filter(|name| state.render_profiles().is_shared(name))
         .unwrap_or_else(|| FALLBACK_PROFILE.to_string())
 }
 
@@ -416,7 +487,7 @@ pub async fn get_render_profile(
             ))
         }
     }
-    let view = view_of(&set, profile);
+    let view = view_of(&set, profile, &project_default(&state));
     // A built-in has no stored version to be conditional on, and a personal
     // profile's is given by `/preferences/render-profiles/{name}`, where it
     // is changed.
@@ -451,10 +522,10 @@ pub async fn get_render_profile(
     path = "/api/v1/render-profiles/{name}",
     operation_id = "put_render_profile",
     tag = "Render profiles",
-    request_body = RenderProfile,
+    request_body = ProjectProfile,
     responses(
         (status = 200, description = "The profile as saved, with its `ETag`.", body = RenderProfileView),
-        (status = 400, description = "`invalid_render_profile`, `invalid_render_profile_name`, `reserved_render_profile_name` or `render_profile_name_mismatch`.", body = ErrorBody),
+        (status = 400, description = "`invalid_render_profile`, `invalid_render_profile_name`, `reserved_render_profile_name`, `render_profile_name_mismatch` or `unknown_thumbnail_profile`.", body = ErrorBody),
         (status = 409, description = "`built_in_render_profile`: the name is a built-in's.", body = ErrorBody),
         (status = 412, description = "`version_conflict`: the `If-Match` is not the current version.", body = ErrorBody),
     ),
@@ -465,9 +536,12 @@ pub async fn put_render_profile(
     caller: Caller,
     Path(name): Path<String>,
     headers: HeaderMap,
-    Json(profile): Json<RenderProfile>,
+    Json(profile): Json<ProjectProfile>,
 ) -> Result<Response, ApiError> {
     let project = writable_project(&state, &caller, "change a render profile")?;
+    if let Some(thumbnail) = &profile.thumbnail_profile {
+        check_thumbnail(&state, thumbnail, Some(&name))?;
+    }
     let (saved, version) = state
         .edit_render_profiles(|| {
             render_profiles::save(
@@ -481,9 +555,28 @@ pub async fn put_render_profile(
     let set = state.render_profiles();
     Ok((
         [(header::ETAG, version.to_string())],
-        Json(view_of(&set, &saved)),
+        Json(view_of(&set, &saved.profile, &project_default(&state))),
     )
         .into_response())
+}
+
+/// Refuse `thumbnail` as an overview profile unless it is shared, or
+/// `itself`, a project profile being created.
+fn check_thumbnail(
+    state: &AppState,
+    thumbnail: &str,
+    itself: Option<&str>,
+) -> Result<(), ApiError> {
+    if itself == Some(thumbnail) || state.render_profiles().is_shared(thumbnail) {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(
+        "unknown_thumbnail_profile",
+        format!(
+            "There is no built-in or project render profile called '{thumbnail}' \
+             to draw overviews with."
+        ),
+    ))
 }
 
 /// Delete one of the project's render profiles. Refused for a built-in, and
@@ -509,7 +602,7 @@ pub async fn delete_render_profile(
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     let project = writable_project(&state, &caller, "delete a render profile")?;
-    if project_default(&state) == name {
+    if project.default_profile().as_deref() == Some(name.as_str()) {
         return Err(ApiError::conflict(
             "render_profile_is_default",
             format!(
@@ -561,8 +654,12 @@ pub async fn list_personal_render_profiles(
     let (project, user) = super::preference_routes::my_preferences_target(&state, &caller)?;
     let (profiles, _) =
         render_profiles::list_personal(project.documents(), user).map_err(render_profile_error)?;
+    let (set, default) = (state.render_profiles(), project_default(&state));
     Ok(Json(PersonalProfileList {
-        profiles: profiles.into_iter().map(personal_view).collect(),
+        profiles: profiles
+            .into_iter()
+            .map(|p| personal_view(&set, p, &default))
+            .collect(),
         allowed: project.personal_profiles(),
         max: render_profiles::MAX_PERSONAL_PROFILES,
     }))
@@ -592,7 +689,11 @@ pub async fn get_personal_render_profile(
         .ok_or_else(|| no_such_profile(&name))?;
     Ok((
         [(header::ETAG, version.to_string())],
-        Json(personal_view(personal)),
+        Json(personal_view(
+            &state.render_profiles(),
+            personal,
+            &project_default(&state),
+        )),
     )
         .into_response())
 }
@@ -633,15 +734,7 @@ pub async fn put_personal_render_profile(
     // A thumbnail is kept on disk, so it may only be drawn with a profile
     // the project shares.
     if let Some(thumbnail) = &personal.thumbnail_profile {
-        if state.render_profiles().lookup(thumbnail).is_none() {
-            return Err(ApiError::bad_request(
-                "unknown_thumbnail_profile",
-                format!(
-                    "There is no built-in or project render profile called '{thumbnail}' \
-                     to draw thumbnails with."
-                ),
-            ));
-        }
+        check_thumbnail(&state, thumbnail, None)?;
     }
     let (saved, version) = render_profiles::save_personal(
         project.documents(),
@@ -653,7 +746,11 @@ pub async fn put_personal_render_profile(
     .map_err(render_profile_error)?;
     Ok((
         [(header::ETAG, version.to_string())],
-        Json(personal_view(saved)),
+        Json(personal_view(
+            &state.render_profiles(),
+            saved,
+            &project_default(&state),
+        )),
     )
         .into_response())
 }

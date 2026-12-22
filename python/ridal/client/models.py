@@ -1680,14 +1680,20 @@ class RenderProfile:
     hidden: bool
     """Left out of the lists to choose from; still renders by name."""
     thumbnail_profile: str | None
-    """For a personal profile, the shared profile the catalog's thumbnails
-    are drawn with while it is chosen; ``None`` is the project's default,
-    and for every other profile."""
+    """The shared profile this one says the catalog's overviews are drawn
+    with while it is chosen. ``None`` is the profile itself for a project
+    profile, what goes with the project's default for a personal one, and
+    always the value for a built-in."""
+    overview_profile: str
+    """The profile overviews are drawn with while this one is chosen: what
+    ``thumbnail_profile`` comes to. A server that does not say (0.13 and
+    older) draws them with the profile itself, or its ``thumbnail_profile``."""
     etag: str | None = None
 
     def definition(self) -> dict[str, Any]:
         """The profile itself, as :meth:`ridal.client.Client.save_render_profile`
-        takes it: without ``scope``, ``hidden`` and ``etag``."""
+        takes it: without ``scope``, ``hidden``, the overview profiles and
+        ``etag``."""
         out = {name: getattr(self, name) for name in _RENDER_PROFILE_FIELDS}
         out["limits"] = dict(self.limits)
         out["colormap"] = None if self.colormap is None else dict(self.colormap)
@@ -1710,6 +1716,9 @@ class RenderProfile:
                 scope=d["scope"],
                 hidden=d["hidden"],
                 thumbnail_profile=d["thumbnail_profile"],
+                overview_profile=d.get("overview_profile")
+                or d["thumbnail_profile"]
+                or d["name"],
                 etag=etag,
             )
 

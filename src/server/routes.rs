@@ -553,6 +553,76 @@ fn resolve_profile(state: &AppState, caller: &Caller, requested: Option<String>)
     )
 }
 
+/// What the catalog's overviews are drawn with.
+pub(super) struct OverviewChoice {
+    /// The setting in force: a shared profile's name, or
+    /// [`super::render_profile_routes::AUTO_OVERVIEW`].
+    pub setting: String,
+    /// The profile that comes to, which is what a thumbnail asks for.
+    pub drawn: String,
+    /// The profile `auto` would come to here.
+    pub auto: String,
+}
+
+/// The overview profile for a page whose viewer profile is `active_profile`.
+///
+/// A name that is not a shared profile's any more is skipped at every layer,
+/// as in [`resolve_profile`].
+fn resolve_overview_profile(
+    state: &AppState,
+    caller: &Caller,
+    requested: Option<String>,
+    active_profile: &str,
+) -> OverviewChoice {
+    use super::render_profile_routes::{project_default, AUTO_OVERVIEW};
+    let profiles = state.render_profiles_for(caller);
+    let known = |name: Option<String>| name.filter(|n| n == AUTO_OVERVIEW || profiles.is_shared(n));
+    let setting = cascade(
+        known(requested),
+        known(my_preferences(state, caller).overview_profile),
+        known(
+            state
+                .project
+                .as_ref()
+                .and_then(|p| p.default_overview_profile()),
+        ),
+        AUTO_OVERVIEW.to_string(),
+    );
+    let auto = profiles.overview_of(active_profile, &project_default(state));
+    OverviewChoice {
+        drawn: if setting == AUTO_OVERVIEW {
+            auto.clone()
+        } else {
+            setting.clone()
+        },
+        setting,
+        auto,
+    }
+}
+
+/// `sent` as an overview profile to store: `None` when it clears the
+/// setting, and an error when no shared profile has that name.
+pub(super) fn check_overview_profile(
+    state: &AppState,
+    sent: Option<String>,
+) -> Result<Option<String>, ApiError> {
+    use super::render_profile_routes::AUTO_OVERVIEW;
+    match sent {
+        None => Ok(None),
+        Some(name) if name.is_empty() => Ok(None),
+        Some(name) if name == AUTO_OVERVIEW || state.render_profiles().is_shared(&name) => {
+            Ok(Some(name))
+        }
+        Some(name) => Err(ApiError::bad_request(
+            "unknown_profile",
+            format!(
+                "There is no built-in or project render profile called '{name}' to draw \
+                 overviews with."
+            ),
+        )),
+    }
+}
+
 /// The spacing and format the download dialogs should open on (#166).
 ///
 /// Answered together because the two dialogs render them together, and
@@ -1027,6 +1097,15 @@ pub struct ProfileQuery {
     xscale: Option<f64>,
 }
 
+/// What the catalog page may be asked for.
+#[derive(Deserialize)]
+pub struct IndexQuery {
+    profile: Option<String>,
+    /// The overview profile for this page: a shared profile's name, or
+    /// `auto`.
+    overview: Option<String>,
+}
+
 pub(super) fn image_response(bytes: Vec<u8>, profile: &RenderProfile) -> Response {
     (
         [(header::CONTENT_TYPE, profile.format.content_type())],
@@ -1429,10 +1508,12 @@ pub async fn overview_image(
 
 /// The profile an overview asked for as `name` is drawn with.
 ///
-/// A personal profile draws none of its own (#183): its thumbnail profile
-/// does, or the project's default when that is unset or gone. Overviews are
-/// kept on disk, and only the shared profiles, whose number the project
-/// controls, may fill that cache.
+/// A personal profile draws none of its own (#183), and stands for the
+/// shared one that goes with it ([`ProfileSet::overview_of`]). Any other
+/// name is drawn as asked: that the catalog shows `light` for `default` is
+/// the page's choice, made in [`resolve_overview_profile`].
+///
+/// [`ProfileSet::overview_of`]: super::render_profile_routes::ProfileSet::overview_of
 fn overview_profile(
     state: &AppState,
     caller: &Caller,
@@ -1448,17 +1529,11 @@ fn overview_profile(
                 format!("Unknown render profile '{name}'."),
             )
         })?;
-    let shared = state.render_profiles();
-    let project_default = state.project.as_ref().and_then(|p| p.default_profile());
-    [personal.thumbnail_profile, project_default]
-        .into_iter()
-        .flatten()
-        .find_map(|n| shared.lookup(&n).cloned())
-        .or_else(|| {
-            shared
-                .lookup(super::render_profile_routes::FALLBACK_PROFILE)
-                .cloned()
-        })
+    let shared = state.render_profiles().with_personal(vec![personal]);
+    let drawn = shared.overview_of(name, &super::render_profile_routes::project_default(state));
+    shared
+        .lookup(&drawn)
+        .cloned()
         .ok_or_else(|| ApiError::internal("no_render_profile", "The built-in profiles are gone."))
 }
 
@@ -1779,13 +1854,15 @@ pub async fn ingest_page(
 pub async fn index_page(
     State(state): State<Arc<AppState>>,
     caller: Caller,
-    Query(query): Query<ProfileQuery>,
+    Query(query): Query<IndexQuery>,
 ) -> Result<impl IntoResponse, PageError> {
     let active_profile = resolve_profile(&state, &caller, query.profile);
     lookup_profile(&state, &caller, &active_profile).map_err(PageError)?;
     let profiles = state
         .render_profiles_for(&caller)
         .offered_shared_names(&active_profile);
+    let overview = resolve_overview_profile(&state, &caller, query.overview, &active_profile);
+    let overview_profiles = state.render_profiles().offered_names(&overview.setting);
 
     // Counted once per entry here and reused below, rather than per card:
     // the same radargram appears in both the flat list and its group, and
@@ -1920,6 +1997,10 @@ pub async fn index_page(
             description_html => description_html,
             profiles => profiles,
             active_profile => active_profile,
+            overview_profiles => overview_profiles,
+            overview_setting => overview.setting,
+            overview_profile => overview.drawn,
+            overview_auto => overview.auto,
             project => state.project.is_some(),
             // Whether to offer the Edit properties button at all. Nothing
             // below `operator` can save one, and a control that answers a

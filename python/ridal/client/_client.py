@@ -1494,6 +1494,7 @@ class Client:
         self,
         profile: Mapping[str, Any] | models.RenderProfile,
         *,
+        thumbnail_profile: str | None = None,
         etag: str | None = None,
         overwrite: bool = False,
     ) -> models.RenderProfile:
@@ -1505,7 +1506,9 @@ class Client:
         such as a built-in to start from with a new name
         (``dataclasses.replace(client.render_profile("seismic"),
         name="survey")``). A built-in's name, or one starting with
-        ``personal-``, is refused. ``etag`` and ``overwrite`` work as for
+        ``personal-``, is refused. ``thumbnail_profile`` is the built-in or
+        project profile the catalog's overviews are drawn with while this one
+        is chosen; ``None`` is the profile itself. ``etag`` and ``overwrite`` work as for
         :meth:`save_layers`: without an ``etag`` only a new profile is
         created, unless ``overwrite`` is set.
         """
@@ -1514,6 +1517,7 @@ class Client:
             if isinstance(profile, models.RenderProfile)
             else dict(profile)
         )
+        body["thumbnail_profile"] = thumbnail_profile
         response = self._http.request(
             "PUT",
             self._project_path("render-profiles", body["name"]),
@@ -1559,8 +1563,8 @@ class Client:
         As :meth:`save_render_profile`, except that the name starts with
         ``personal-`` and any signed-in account may keep its own, while the
         project allows it. ``thumbnail_profile`` is the built-in or project
-        profile the catalog's thumbnails are drawn with while this one is
-        chosen; ``None`` is the project's default.
+        profile the catalog's overviews are drawn with while this one is
+        chosen; ``None`` is what goes with the project's default.
         """
         body = (
             profile.definition()

@@ -198,7 +198,10 @@
       el.hidden = percentile;
     });
     $('pe-nodata').disabled = !$('pe-nodata-on').checked;
-    $('pe-thumbnail-row').hidden = $('pe-scope').value !== 'personal';
+    // Unset means something else in each place: a project profile may draw
+    // its own overviews, a personal one never does.
+    $('pe-thumbnail').options[0].textContent = $('pe-scope').value === 'personal'
+      ? 'As the project default' : 'This profile';
   }
 
   function fillForm(profile) {
@@ -413,7 +416,7 @@
     const select = $('pe-thumbnail');
     const value = select.value;
     fillGrouped(select, value, (p) => p.scope !== 'personal');
-    select.prepend(new Option('Project default', ''));
+    select.prepend(new Option('', ''));
     select.value = value;
   }
 
@@ -585,13 +588,10 @@
     const personal = $('pe-scope').value === 'personal';
     const name = targetName();
     const body = readForm(name);
-    let url;
-    if (personal) {
-      body.thumbnail_profile = $('pe-thumbnail').value || null;
-      url = RIDAL.apiPath('preferences', 'render-profiles', name);
-    } else {
-      url = RIDAL.apiPath('render-profiles', name);
-    }
+    body.thumbnail_profile = $('pe-thumbnail').value || null;
+    const url = personal
+      ? RIDAL.apiPath('preferences', 'render-profiles', name)
+      : RIDAL.apiPath('render-profiles', name);
     // Over the profile it was loaded from, only as it was loaded; anywhere
     // else, only where there is nothing yet, unless the person says so.
     const over = savesOverBase();

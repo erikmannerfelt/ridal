@@ -748,3 +748,95 @@ async fn the_pages_group_profiles_and_offer_the_editor() {
     assert!(settings.text.contains(r#"id="render-profiles-section""#));
     assert!(settings.text.contains(r#"id="my-render-profiles""#));
 }
+
+/// The profile the catalog page's thumbnails ask for.
+async fn catalog_overview(app: &Router, query: &str) -> String {
+    let page = get(app, &format!("/{query}")).await.text;
+    let start = page.find("overview?profile=").unwrap() + "overview?profile=".len();
+    page[start..].split('"').next().unwrap().to_string()
+}
+
+/// The profiles whose overview is mid-grey at that size are drawn with
+/// `light`; the links to the viewer keep the profile that was chosen.
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn the_overview_profile_follows_the_viewer_profile() {
+    let (_dir, app) = project_app();
+    for (viewer, overview) in [
+        ("default", "light"),
+        ("siglog-high-contrast", "light"),
+        ("seismic", "seismic"),
+        ("abslog", "abslog"),
+    ] {
+        let query = format!("?profile={viewer}");
+        assert_eq!(catalog_overview(&app, &query).await, overview, "{viewer}");
+        let page = get(&app, &format!("/{query}")).await.text;
+        assert!(page.contains(&format!("/view/line-01?profile={viewer}")));
+    }
+    // Asked for by name, an overview is what was asked for.
+    let default = "/api/v1/datasets/line-01/views/standard/overview?profile=default";
+    let light = "/api/v1/datasets/line-01/views/standard/overview?profile=light";
+    assert_ne!(get(&app, default).await.bytes, get(&app, light).await.bytes);
+}
+
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn the_overview_profile_is_the_page_s_then_the_person_s_then_the_project_s() {
+    let (_dir, app) = project_app();
+    let project = json!({ "default_overview_profile": "abslog" });
+    let saved = send(&app, "PUT", SETTINGS, Some(&project), None).await;
+    assert_eq!(saved.body["default_overview_profile"], "abslog");
+    assert_eq!(catalog_overview(&app, "").await, "abslog");
+
+    let preferences = "/api/v1/preferences";
+    let mine = json!({ "overview_profile": "seismic" });
+    let saved = send(&app, "PUT", preferences, Some(&mine), None).await;
+    assert_eq!(saved.body["overview_profile"], "seismic");
+    assert_eq!(catalog_overview(&app, "").await, "seismic");
+    // Auto is a choice too: it has to be sayable over the project's.
+    let mine = json!({ "overview_profile": "auto" });
+    send(&app, "PUT", preferences, Some(&mine), None).await;
+    assert_eq!(catalog_overview(&app, "").await, "light");
+    assert_eq!(
+        catalog_overview(&app, "?overview=positive").await,
+        "positive"
+    );
+    // A name that is gone is skipped, as everywhere else.
+    assert_eq!(catalog_overview(&app, "?overview=gone").await, "light");
+
+    // Saving something else leaves both alone.
+    let other = json!({ "default_xscale": 2.0 });
+    let saved = send(&app, "PUT", SETTINGS, Some(&other), None).await;
+    assert_eq!(saved.body["default_overview_profile"], "abslog");
+    let settings = get(&app, SETTINGS).await;
+    assert_eq!(settings.body["my_overview_profile"], "auto");
+
+    for (uri, body) in [
+        (SETTINGS, json!({ "default_overview_profile": "gone" })),
+        (preferences, json!({ "overview_profile": "personal-mine" })),
+    ] {
+        let refused = send(&app, "PUT", uri, Some(&body), None).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{uri}");
+        assert_eq!(refused.body["error"]["code"], "unknown_profile");
+    }
+}
+
+/// A project profile draws its own overviews unless it names another.
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn a_project_profile_may_name_its_overview_profile() {
+    let (_dir, app) = project_app();
+    send(&app, "PUT", SURVEY, Some(&survey()), None).await;
+    assert_eq!(catalog_overview(&app, "?profile=survey").await, "survey");
+
+    let mut body = survey();
+    body["thumbnail_profile"] = json!("light");
+    let saved = send(&app, "PUT", SURVEY, Some(&body), None).await;
+    assert_eq!(saved.body["thumbnail_profile"], "light");
+    assert_eq!(saved.body["overview_profile"], "light");
+    assert_eq!(catalog_overview(&app, "?profile=survey").await, "light");
+
+    body["thumbnail_profile"] = json!("gone");
+    let refused = send(&app, "PUT", SURVEY, Some(&body), None).await;
+    assert_eq!(refused.body["error"]["code"], "unknown_thumbnail_profile");
+}

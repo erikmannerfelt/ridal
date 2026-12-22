@@ -34,6 +34,7 @@ only changes the image and never the data, and it is separate from the
 | `high-contrast` | The same, stretched between the 5th and 95th percentiles, for faint data. |
 | `positive` | Biased toward positive amplitudes, with negative ones dark. |
 | `abslog` | The logarithm of the magnitude, regardless of sign. |
+| `light` | The same with strong echoes dark on near-white, made for small images. |
 | `seismic` | Signed amplitude on a blue–white–red scale, with white at zero. |
 | `siglog-default`, `siglog-high-contrast`, `siglog-positive`, `siglog-seismic` | The profile of the same name after a signed logarithm, which brings weak reflections up next to strong ones. |
 
@@ -47,9 +48,20 @@ Trying the `siglog-*` profiles is usually a better first step than adding
 `siglog` to the processing, since the result looks the same while the file
 keeps its amplitudes (see {doc}`processing`).
 
-In the GUI, the render profile is chosen at the top of the catalog and in the
-viewer, and it is remembered for each person. A project's default is
-`[render] default_profile` in `ridal.toml` (see
+In the GUI there are two, chosen under **Display** in the catalog and
+remembered for each person when they are saved as the default:
+
+- The **viewer profile** draws a radargram that is opened.
+- The **overview profile** draws the small images in the catalog. It is
+  **Auto** unless someone chooses otherwise, which uses the viewer profile
+  where that can be read at such a size. `default`, `siglog-default`,
+  `high-contrast` and `siglog-high-contrast` cannot: each pixel of an overview
+  covers many traces and samples, whose positive and negative amplitudes
+  average to grey. `light` is used in their place, which shows strong echoes
+  as dark on near-white.
+
+ A project's default is
+`[render] default_profile` and `default_overview_profile` in `ridal.toml` (see
 {doc}`../reference/project-files`). A project can also add profiles of its
 own; see [project render profiles](#project-render-profiles).
 
@@ -106,7 +118,8 @@ client.save_render_profile(dataclasses.replace(seismic, name="survey", contrast=
 A project profile cannot take a built-in's name. Changing one changes how
 everything rendered with it looks from then on, and deleting one sends
 links and settings that name it back to the next profile they would have
-used. The project's default cannot be deleted. Built-ins the project does not
+used. The catalog's overviews are drawn with the profile itself, or with the
+one it names as its `thumbnail_profile`. The project's default cannot be deleted. Built-ins the project does not
 want offered can be hidden with `[render] hidden_profiles` in `ridal.toml`;
 a hidden profile still draws when a link names it.
 
@@ -126,9 +139,9 @@ client.save_personal_render_profile(
 ```
 
 A personal profile draws the viewer, figures and downloads. The catalog's
-thumbnails are drawn with its `thumbnail_profile` instead, a built-in or
-project profile (the project's default if it names none): thumbnails are
-kept on disk, and only the profiles everyone shares may fill that space. An
+overviews are drawn with its `thumbnail_profile` instead, a built-in or
+project profile (what goes with the project's default if it names none):
+overviews are kept on disk, and only the profiles everyone shares may fill that space. An
 operator makes a personal profile the project's by saving it under a name
 without the prefix. A project can turn personal profiles off with `[render]
 personal_profiles = false` in `ridal.toml`; the ones people have are kept,
@@ -144,8 +157,8 @@ viewer is using, and **Start from** loads another.
 The form has the fields that decide what the picture looks like: the colour
 scale (grey, or a list of colour stops with a preset to start from), the
 no-data colour, the source transform and its strength, the transform, the
-limits, contrast and black level, and, for one of your own, the profile
-that draws the catalog's thumbnails while it is chosen. Under it are
+limits, contrast and black level, and the profile that draws the catalog's
+overviews while it is chosen. Under it are
 warnings for combinations that rarely do what is meant, such as a colour
 scale for signed amplitude with a transform that discards the sign.
 

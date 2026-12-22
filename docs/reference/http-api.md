@@ -148,8 +148,12 @@ signed-in account may keep up to 20. Its name starts with `personal-`, and
 two people may each have one of the same name, since a name is looked up
 among the caller's own; a link to someone else's is a link to your own of
 that name, or falls back. A personal profile draws the viewer's tiles,
-figures and downloads, but never the catalog's thumbnails: those use its
-`thumbnail_profile`, a built-in or project profile, or the project's default.
+figures and downloads, but never the catalog's overviews: those use its
+`thumbnail_profile`, a built-in or project profile, or what goes with the
+project's default. A project profile may have a `thumbnail_profile` too, and
+is otherwise used itself. What it comes to is each profile's
+`overview_profile`; for a built-in it is fixed. An overview asked for with a
+shared profile's name is drawn with exactly that one.
 An `operator` can stop personal profiles with `personal_profiles` in the
 project settings; the ones people have are then kept, but neither offered,
 drawn nor added to, until it is turned on again.

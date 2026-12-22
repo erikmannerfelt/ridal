@@ -82,6 +82,11 @@ pub struct Preferences {
     /// boundary where a bad value can be refused with a useful message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render_profile: Option<String>,
+    /// Profile the catalog's overviews are drawn with: a shared profile's
+    /// name, or `auto` for the one that goes with the viewer profile.
+    /// `None` falls through to the project's and then to `auto`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overview_profile: Option<String>,
     /// Horizontal stretch, as a multiplier. `None` means no preference,
     /// which falls through to the project's and then to 1x.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -291,6 +296,7 @@ mod tests {
             &user("erik"),
             &Preferences {
                 render_profile: Some("abslog".to_string()),
+                overview_profile: None,
                 x_scale: Some(2.0),
                 theme: Some("dark".to_string()),
                 show_picks: Some(false),
@@ -335,6 +341,7 @@ mod tests {
             &user("erik"),
             &Preferences {
                 render_profile: Some("abslog".to_string()),
+                overview_profile: None,
                 x_scale: None,
                 theme: None,
                 show_picks: None,
@@ -394,6 +401,7 @@ mod tests {
             &user("erik"),
             &Preferences {
                 render_profile: Some("positive".to_string()),
+                overview_profile: None,
                 x_scale: None,
                 theme: None,
                 show_picks: None,

@@ -10453,7 +10453,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RenderProfile"
+                "$ref": "#/components/schemas/ProjectProfile"
               }
             }
           },
@@ -10471,7 +10471,7 @@
             }
           },
           "400": {
-            "description": "`invalid_render_profile`, `invalid_render_profile_name`, `reserved_render_profile_name` or `render_profile_name_mismatch`.",
+            "description": "`invalid_render_profile`, `invalid_render_profile_name`, `reserved_render_profile_name`, `render_profile_name_mismatch` or `unknown_thumbnail_profile`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -17588,6 +17588,7 @@
         "required": [
           "user",
           "render_profile",
+          "overview_profile",
           "x_scale",
           "theme",
           "show_picks",
@@ -17610,6 +17611,13 @@
               "null"
             ],
             "description": "The render profile, by name."
+          },
+          "overview_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The render profile of the catalog's overviews, by name, or `auto`\nfor the one that goes with the viewer profile."
           },
           "x_scale": {
             "type": [
@@ -18854,6 +18862,13 @@
             ],
             "description": "A render profile, by name."
           },
+          "overview_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The render profile of the catalog's overviews: a built-in's or the\nproject's name, or `auto`."
+          },
           "x_scale": {
             "type": [
               "number",
@@ -19540,6 +19555,29 @@
           }
         }
       },
+      "ProjectProfile": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RenderProfile"
+          },
+          {
+            "type": "object",
+            "required": [
+              "thumbnail_profile"
+            ],
+            "properties": {
+              "thumbnail_profile": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The built-in or project profile that overviews (the catalog's\nthumbnails) are drawn with while this one is chosen. Unset is this\nprofile itself."
+              }
+            }
+          }
+        ],
+        "description": "One of the project's render profiles, and the profile overviews use in\nits place."
+      },
       "ProjectSettings": {
         "type": "object",
         "description": "`GET /api/v1/settings`: the project's defaults, what the caller may change,\nand the caller's own preferences, for the settings page.\n\nOn a server without a project, `project` is `false` and the\nproject's values are `null`.",
@@ -19560,6 +19598,8 @@
           "description_long",
           "root",
           "default_profile",
+          "default_overview_profile",
+          "overview_profiles",
           "processing_crs",
           "profiles",
           "hidden_profiles",
@@ -19567,6 +19607,7 @@
           "default_xscale",
           "xscales",
           "my_profile",
+          "my_overview_profile",
           "my_xscale",
           "my_show_picks",
           "my_spacing",
@@ -19685,6 +19726,20 @@
             ],
             "description": "The render profile a request that names none gets."
           },
+          "default_overview_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The render profile of the catalog's overviews, or `auto`; `null` is\n`auto`."
+          },
+          "overview_profiles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The render profiles overviews can be drawn with, by name: the\nbuilt-ins that are not hidden, then the project's own."
+          },
           "processing_crs": {
             "type": [
               "string",
@@ -19731,6 +19786,13 @@
               "null"
             ],
             "description": "The caller's own render profile."
+          },
+          "my_overview_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The caller's own overview profile, or `auto`."
           },
           "my_xscale": {
             "type": [
@@ -20521,7 +20583,8 @@
             "required": [
               "scope",
               "hidden",
-              "thumbnail_profile"
+              "thumbnail_profile",
+              "overview_profile"
             ],
             "properties": {
               "scope": {
@@ -20536,7 +20599,11 @@
                   "string",
                   "null"
                 ],
-                "description": "For a personal profile, the shared profile the catalog's thumbnails\nare drawn with while it is chosen; unset is the project's default.\n`null` for every other profile."
+                "description": "The shared profile this one says the catalog's overviews are drawn\nwith while it is chosen. Unset is the profile itself for a project\nprofile, and what goes with the project's default for a personal\none. Always `null` for a built-in, whose overview profile is fixed."
+              },
+              "overview_profile": {
+                "type": "string",
+                "description": "The profile overviews are drawn with while this one is chosen: what\n`thumbnail_profile` comes to."
               }
             }
           }
@@ -20938,6 +21005,7 @@
         "description": "`PUT /api/v1/settings`: the project's defaults as saved.",
         "required": [
           "default_profile",
+          "default_overview_profile",
           "default_xscale",
           "hidden_profiles",
           "personal_profiles",
@@ -20956,6 +21024,12 @@
         ],
         "properties": {
           "default_profile": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "default_overview_profile": {
             "type": [
               "string",
               "null"
@@ -21155,6 +21229,13 @@
               "null"
             ],
             "description": "The profile to use when a request names none."
+          },
+          "default_overview_profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The render profile of the catalog's overviews when a person has not\nchosen one: a built-in's or the project's name, or `auto`."
           },
           "default_xscale": {
             "type": [

@@ -1264,6 +1264,13 @@ pub(super) struct ProjectSettings {
     /// The render profile a request that names none gets.
     #[schema(required = true)]
     default_profile: Option<String>,
+    /// The render profile of the catalog's overviews, or `auto`; `null` is
+    /// `auto`.
+    #[schema(required = true)]
+    default_overview_profile: Option<String>,
+    /// The render profiles overviews can be drawn with, by name: the
+    /// built-ins that are not hidden, then the project's own.
+    overview_profiles: Vec<String>,
     /// The CRS a radargram whose raw data names none is processed in;
     /// `null` for the UTM zone that suits each track.
     #[schema(required = true)]
@@ -1283,6 +1290,9 @@ pub(super) struct ProjectSettings {
     /// The caller's own render profile.
     #[schema(required = true)]
     my_profile: Option<String>,
+    /// The caller's own overview profile, or `auto`.
+    #[schema(required = true)]
+    my_overview_profile: Option<String>,
     /// The caller's own stretch.
     #[schema(required = true)]
     my_xscale: Option<f64>,
@@ -1419,6 +1429,10 @@ pub async fn get_settings(
         description_long: project.and_then(|p| p.description_long()),
         root: project.map(|p| p.root().display().to_string()),
         default_profile: project.and_then(|p| p.default_profile()),
+        default_overview_profile: project.and_then(|p| p.default_overview_profile()),
+        overview_profiles: state
+            .render_profiles()
+            .offered_names(mine.overview_profile.as_deref().unwrap_or_default()),
         // What a radargram whose raw data names no CRS is processed in
         // (#382); `null` for the UTM zone that suits each track.
         processing_crs: project.and_then(|p| p.processing_crs().ok().flatten()),
@@ -1432,6 +1446,7 @@ pub async fn get_settings(
         default_xscale: project.and_then(|p| p.default_xscale()),
         xscales: crate::server::routes::x_scale_options(),
         my_profile: mine.render_profile,
+        my_overview_profile: mine.overview_profile,
         my_xscale: mine.x_scale,
         my_show_picks: mine.show_picks,
         my_spacing: mine.level2_spacing,
@@ -1486,6 +1501,10 @@ pub struct SettingsUpdate {
     /// The profile to use when a request names none.
     #[serde(default, deserialize_with = "present")]
     default_profile: Option<Option<String>>,
+    /// The render profile of the catalog's overviews when a person has not
+    /// chosen one: a built-in's or the project's name, or `auto`.
+    #[serde(default, deserialize_with = "present")]
+    default_overview_profile: Option<Option<String>>,
     /// Horizontal stretch to open radargrams at. Clearing it restores 1x.
     #[serde(default, deserialize_with = "present")]
     default_xscale: Option<Option<f64>>,
@@ -1552,6 +1571,8 @@ pub struct SettingsUpdate {
 pub(super) struct SavedSettings {
     #[schema(required = true)]
     default_profile: Option<String>,
+    #[schema(required = true)]
+    default_overview_profile: Option<String>,
     #[schema(required = true)]
     default_xscale: Option<f64>,
     hidden_profiles: Vec<String>,
@@ -1638,6 +1659,7 @@ pub async fn put_settings(
     // the two forms on the settings page cannot undo each other -- and a
     // save that touches neither does not rewrite the file at all.
     if update.default_profile.is_some()
+        || update.default_overview_profile.is_some()
         || update.default_xscale.is_some()
         || update.hidden_profiles.is_some()
         || update.personal_profiles.is_some()
@@ -1667,6 +1689,12 @@ pub async fn put_settings(
                 }
                 Some(name)
             }
+        };
+        // `auto` is the neutral answer, so it stores nothing.
+        let overview_profile = match update.default_overview_profile.clone() {
+            None => project.default_overview_profile(),
+            Some(sent) => crate::server::routes::check_overview_profile(&state, sent)?
+                .filter(|name| name != super::render_profile_routes::AUTO_OVERVIEW),
         };
 
         // Only a built-in can be hidden: a project profile nobody should
@@ -1781,6 +1809,7 @@ pub async fn put_settings(
             .set_defaults(
                 &crate::project::RenderDefaults {
                     profile,
+                    overview_profile,
                     xscale,
                     hidden_profiles,
                     // Allowed is the neutral answer, so it stores nothing.
@@ -1910,6 +1939,7 @@ pub async fn put_settings(
     let map = project.map_section();
     Ok(Json(SavedSettings {
         default_profile: project.default_profile(),
+        default_overview_profile: project.default_overview_profile(),
         default_xscale: project.default_xscale(),
         hidden_profiles: project.hidden_profiles(),
         personal_profiles: project.personal_profiles(),
