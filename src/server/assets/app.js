@@ -222,12 +222,93 @@ const RIDAL = Object.freeze({
     }
   },
 
-  /** Show one of a narrow screen's tabs. Nothing happens on a wide one,
-   * where every part is in view already. */
+  /** Show one of the page's tabs by name, on a narrow screen or in a side
+   * panel. Nothing happens where that part is always in view. */
   showTab(name) {
-    document
-      .querySelector("nav[data-tabs]")
-      ?.dispatchEvent(new CustomEvent("ridal:show-tab", { detail: name }));
+    for (const nav of document.querySelectorAll("nav[data-tabs], nav[data-panes]")) {
+      nav.dispatchEvent(new CustomEvent("ridal:show-tab", { detail: name }));
+    }
+  },
+
+  /** Call `changed(true)` when `element` comes into view and
+   * `changed(false)` when it leaves it, by scrolling or by a tab. */
+  whileShown(element, changed) {
+    let shown = false;
+    new IntersectionObserver((entries) => {
+      const now = entries[entries.length - 1].isIntersecting;
+      if (now !== shown) changed((shown = now));
+    }).observe(element);
+  },
+
+  /** Let `handle` set the width of what is to the right of it: dragged,
+   * moved with the arrow keys, and put back with a double click. The browser
+   * remembers it under `key`.
+   *
+   * `limits()` gives the least and the most it may be, `width()` what it is,
+   * and `apply(px)` sets it, or with null goes back to the default. Returns
+   * a function that applies it again after the room for it changed. */
+  widthHandle(handle, key, { limits, width, apply }) {
+    let wanted = Number(RIDAL.remembered(key)) || null;
+    const fit = () => {
+      if (wanted === null) return apply(null);
+      const [least, most] = limits();
+      apply(Math.max(least, Math.min(most, wanted)));
+    };
+    const set = (px) => {
+      wanted = px;
+      fit();
+      if (px !== null) wanted = width();
+      RIDAL.remember(key, wanted === null ? null : String(Math.round(wanted)));
+    };
+    let from = null;
+    handle.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      from = { x: event.clientX, width: width() };
+      handle.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    handle.addEventListener("pointermove", (event) => {
+      if (from) set(from.width - (event.clientX - from.x));
+    });
+    for (const type of ["pointerup", "pointercancel"]) {
+      handle.addEventListener(type, () => {
+        from = null;
+      });
+    }
+    handle.addEventListener("keydown", (event) => {
+      const step = { ArrowLeft: 24, ArrowRight: -24 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      set(width() + step);
+    });
+    handle.addEventListener("dblclick", () => set(null));
+    fit();
+    return fit;
+  },
+
+  /** Save what `chosen()` returns as this person's own settings when the
+   * button `id` is pressed. Settings it does not name are left alone. */
+  saveDefaults(id, chosen) {
+    const save = document.getElementById(id);
+    const said = document.getElementById(`${id}-said`);
+    save?.addEventListener("click", async () => {
+      save.disabled = true;
+      try {
+        await RIDAL.fetchJson(RIDAL.apiPath("preferences"), {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(chosen()),
+        });
+        said.textContent = "Saved";
+        setTimeout(() => {
+          said.textContent = "";
+        }, 2500);
+      } catch (error) {
+        said.textContent = error.message;
+      } finally {
+        save.disabled = false;
+      }
+    });
   },
 
   /** Keep a Leaflet map right when its element changes size, is shown or is
@@ -2532,21 +2613,46 @@ const RIDAL = Object.freeze({
    * and shows every part where there is room, so this never needs to know how
    * wide the window is.
    *
+   * A `<nav data-panes="KEY">` does the same for `[data-pane]` parts that
+   * share a side panel on a wide screen, and is remembered. A tab that is
+   * `hidden` is not offered, and can be shown later.
+   *
    * On a wide one a `[data-toggle-side]` button closes that side of the page,
    * and the browser remembers it under the button's `data-toggle-key`. */
-  for (const nav of document.querySelectorAll("nav[data-tabs]")) {
+  function setupTabs(nav, attribute, mark, key) {
     const buttons = [...nav.querySelectorAll("button")];
-    const parts = [...document.querySelectorAll("[data-tab]")];
+    const parts = [...document.querySelectorAll(`[${attribute}]`)];
     const show = (name) => {
+      if (!buttons.some((button) => button.value === name && !button.hidden)) return;
       for (const button of buttons) {
         button.setAttribute("aria-selected", String(button.value === name));
       }
-      for (const part of parts) part.toggleAttribute("data-shown", part.dataset.tab === name);
+      for (const part of parts) part.toggleAttribute(mark, part.getAttribute(attribute) === name);
     };
-    for (const button of buttons) button.addEventListener("click", () => show(button.value));
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        show(button.value);
+        if (key) RIDAL.remember(key, button.value);
+      });
+    }
     nav.addEventListener("ridal:show-tab", (event) => show(event.detail));
-    const first = buttons.find((button) => button.getAttribute("aria-selected") === "true");
-    show((first || buttons[0]).value);
+    const offered = buttons.filter((button) => !button.hidden);
+    const first = offered.find((button) => button.getAttribute("aria-selected") === "true");
+    show((first || offered[0]).value);
+    if (key) show(RIDAL.remembered(key));
+  }
+  for (const nav of document.querySelectorAll("nav[data-tabs]")) {
+    setupTabs(nav, "data-tab", "data-shown");
+  }
+  for (const nav of document.querySelectorAll("nav[data-panes]")) {
+    setupTabs(nav, "data-pane", "data-open", `ridal.pane.${nav.dataset.panes}`);
+  }
+
+  // A part of a side panel stays folded as it was left.
+  for (const part of document.querySelectorAll("details[data-fold]")) {
+    const key = `ridal.folded.${part.dataset.fold}`;
+    if (RIDAL.remembered(key) === "1") part.open = false;
+    part.addEventListener("toggle", () => RIDAL.remember(key, part.open ? null : "1"));
   }
 
   for (const button of document.querySelectorAll("button[data-toggle-side]")) {
@@ -2584,24 +2690,30 @@ const RIDAL = Object.freeze({
  * does not, measured by counting document listeners in both phases. Capture
  * costs nothing and removes the question. */
 (function setupMenus() {
-  const menus = [...document.querySelectorAll("details.ui-menu")];
-  if (menus.length === 0) return;
+  const open = () => document.querySelectorAll("details.ui-menu[open]");
 
   document.addEventListener(
     "click",
     (event) => {
-      for (const menu of menus) {
-        if (menu.open && !menu.contains(event.target)) menu.open = false;
+      for (const menu of open()) {
+        if (!menu.contains(event.target)) menu.open = false;
       }
     },
     true,
   );
 
+  // Choosing something in a menu closes it.
+  document.addEventListener("click", (event) => {
+    const chosen = event.target.closest?.(".ui-menu__list button, .ui-menu__list a");
+    if (chosen) chosen.closest("details.ui-menu").open = false;
+  });
+
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    for (const menu of menus) {
-      if (!menu.open) continue;
+    for (const menu of open()) {
       menu.open = false;
+      // For the page's own use of Escape: this one was for the menu.
+      event.preventDefault();
       // Return focus to the control that opened it, or the close is
       // invisible to a keyboard user.
       menu.querySelector("summary").focus();
@@ -2609,13 +2721,16 @@ const RIDAL = Object.freeze({
   });
 
   // A panel that hangs from its button runs off the right of the page when
-  // the button sits near that edge, as the viewer's Edit menu does at the
-  // end of its row (#431). Nudged back on screen as it opens, rather than
-  // given a per-menu side, which is right at one width and wrong at the
-  // next once the row wraps. Never past the left edge.
+  // the button sits near that edge. Nudged back on screen as it opens, rather
+  // than given a per-menu side, which is right at one width and wrong at the
+  // next once the row wraps. Never past the left edge. `toggle` does not
+  // bubble, but it can be captured.
   const GUTTER = 8;
-  for (const menu of menus) {
-    menu.addEventListener("toggle", () => {
+  document.addEventListener(
+    "toggle",
+    (event) => {
+      const menu = event.target;
+      if (!menu.matches?.("details.ui-menu")) return;
       const panel = menu.querySelector(":scope > .ui-menu__list");
       if (!panel) return;
       panel.style.translate = "";
@@ -2625,8 +2740,9 @@ const RIDAL = Object.freeze({
       if (overflow > 0) {
         panel.style.translate = `${-Math.min(overflow, Math.max(box.left - GUTTER, 0))}px 0`;
       }
-    });
-  }
+    },
+    true,
+  );
 })();
 
 /* A batch the visitor started has finished (#382). Told on the next page

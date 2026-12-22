@@ -55,10 +55,6 @@
   --radius-md: var(--ui-radius);
   --table-cell-pad: 2px var(--space-3) 2px 0;
   --map-height-group: 320px;
-  /* `vh` is the fallback; the `@supports` block below prefers `svh`. See
-     the note there -- this is what stops the viewer jumping on a phone. */
-  --map-height-viewer: 70vh;
-  --map-min-height: 400px;
   --card-min: 18rem;
   --thumb-aspect: 5 / 2;
 }
@@ -129,17 +125,6 @@
   }
 }
 
-/* A phone's address bar hides on the first interaction, which grows `vh`
-   and therefore the map, which re-lays the radargram under the finger that
-   caused it -- the "jump" on placing a first vertex. `svh` is resolved
-   against the viewport *with* the bar visible and stays put when it hides,
-   trading ~10% of map height for a view that does not move. `dvh` would be
-   the worst choice here: it tracks the bar continuously. */
-@supports (height: 1svh) {
-  :root {
-    --map-height-viewer: 70svh;
-  }
-}
 .message-quote {
   font-family: var(--font-mono);
   margin: var(--space-1) 0 0;
@@ -691,27 +676,33 @@
 
 /* ---------- viewer ---------- */
 
-/* The radargram region and the overview map never wrap on their own: a
- * wrap here was what stranded the resizer (#199), because once wrapped the
- * handle hid itself and the stacked layout kept the measurement "not side
- * by side", so it could never come back -- including after a browser zoom
- * out. Stacking is instead decided by the fixed breakpoint in the narrow
- * screen media query, which re-evaluates on zoom and is recoverable. */
-.layout {
+/* The radargram has the middle to itself: messages above it, and beside it
+ * one trace when that is asked for. */
+.viewer-middle {
+  position: relative;
   display: flex;
-  flex-wrap: nowrap;
-  gap: var(--space-4);
-  align-items: flex-start;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.viewer-page .viewer-messages > *,
+.viewer-messages .page-problem {
+  margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.radar-region {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 
 #map {
-  flex: 2 1 500px;
-  min-width: 200px;
-  height: var(--map-height-viewer);
-  min-height: var(--map-min-height);
+  flex: 1;
+  min-width: 0;
   background: var(--color-viewer-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
 }
 
 /* The topographically corrected view (#168) has a genuine wedge of no
@@ -724,139 +715,98 @@
   background: rgb(96, 96, 96);
 }
 
-/* The drag clamp in viewer.js reserves this pane's minimum plus its 1px
- * border (which `box-sizing: content-box` keeps outside the flex-basis) and
- * both gutters, so dragging cannot push the overview past the point where
- * it stops shrinking (#199). */
-#overview-map {
-  flex: 1 1 80px;
-  min-width: 80px;
-  height: var(--map-height-viewer);
-  min-height: var(--map-min-height);
-  background: var(--color-surface-sunken);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-/* The two drag handles: #split-resizer between the radargram region and the
- * overview map, #trace-resizer between the radargram and the trace panel.
- * Both are plain col-resize handles; the narrow-screen media query removes
- * #split-resizer when the layout stacks.
- *
- * `touch-action: none` is what makes them work on a touchscreen: without
- * it the browser claims the drag for scrolling and the pointer events the
- * handlers rely on stop arriving. The `::before` widens the hit area from
- * 8px to 24px for a finger, without changing the 8px the layout sees. */
-#split-resizer,
-#trace-resizer {
+/* What is dragged to give the right panel or the trace more room.
+ * `touch-action: none` is what makes it work on a touchscreen: without it the
+ * browser claims the drag for scrolling. */
+.viewer-handle {
   position: relative;
-  flex: 0 0 8px;
-  align-self: stretch;
+  flex: 0 0 7px;
+  z-index: 1;
+  background: var(--color-surface-sunken);
   cursor: col-resize;
   touch-action: none;
-  background: var(--color-border);
-  border-radius: var(--radius-sm);
 }
 
-#split-resizer::before,
-#trace-resizer::before {
+.viewer-handle:focus-visible {
+  background: var(--color-accent);
+}
+
+@media (hover: hover) {
+  .viewer-handle:hover {
+    background: var(--color-accent);
+  }
+}
+
+/* A wider target for a finger. */
+.viewer-handle::before {
   content: "";
   position: absolute;
   inset: 0 -8px;
 }
 
-#split-resizer:hover,
-#split-resizer:focus-visible,
-#trace-resizer:hover,
-#trace-resizer:focus-visible {
+/* On the edge of the right panel, which it belongs to. */
+#split-resizer {
+  position: absolute;
+  z-index: 1000;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 5px;
+  background: transparent;
+}
+
+#split-resizer:is(:hover, :focus-visible) {
   background: var(--color-accent);
 }
 
-/* `visibility`, deliberately not `display: none`: the trace handle must
- * keep its 8px in the flex line so hiding it cannot change whether the
- * trace panel wraps below the radargram (the same feedback loop the old
- * split handle suffered from). */
-#trace-resizer.is-hidden {
-  visibility: hidden;
-  pointer-events: none;
+#split-resizer::before {
+  inset: 0 -5px 0 0;
 }
 
-/* The radargram and the trace panel, one flex box (#181). On a wide screen
- * the two never wrap: the region has a minimum that includes both panes, so
- * dragging the split resizer can only shrink the trace to its minimum, not
- * push it onto a row of its own with the handle. Only the narrow-screen
- * media query stacks it. `min-width` is the sum of the two panes' outer
- * minimums (their content minimum plus the 1px border `box-sizing:
- * content-box` keeps outside the flex-basis), the trace handle, and both
- * gutters; `#split-resizer`'s clamp reads it back so its drag agrees with
- * what the layout will actually do. */
-.radar-region {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: var(--space-4);
-  align-items: flex-start;
-  flex: 2 1 500px;
-  min-width: calc(200px + 2px);
+.viewer-page .ui-main[data-closed-right] #split-resizer {
+  display: none;
 }
 
-.radar-region.has-trace {
-  min-width: calc(200px + 2px + 8px + 160px + 2px + 2 * var(--space-4));
-}
-
-/* Inside `.radar-region`, `#map` no longer competes with `#overview-map`,
- * so its base size is the region's own share rather than the page's. */
-.radar-region > #map {
-  flex: 1 1 400px;
-}
-
-/* The panel's own `display: flex` is overridden by the global
- * `[hidden] { display: none !important }` below, so `hidden` really hides
- * it. `flex-basis` equals `min-width` for the same reason as
- * `#overview-map`: the trace resizer's clamp reserves the basis, and a
- * larger basis would wrap the trace below the radargram before the drag
- * reached its limit. */
 #trace-view {
-  flex: 1 1 160px;
-  min-width: 160px;
-  height: var(--map-height-viewer);
-  min-height: var(--map-min-height);
   display: flex;
+  flex: none;
   flex-direction: column;
+  width: clamp(110px, 22%, 260px);
   overflow: hidden;
-  background: var(--color-surface-sunken);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  background: var(--color-surface);
 }
 
 .trace-header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
+  gap: 3px;
+  padding: 3px 3px 3px 8px;
   border-bottom: 1px solid var(--color-border);
   font-variant-numeric: tabular-nums;
 }
 
-.trace-zoom {
-  display: flex;
-  gap: 2px;
+.trace-header > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.trace-zoom button {
-  line-height: 1;
-  padding: 0 var(--space-2);
+.trace-header > button {
+  width: 24px;
+  padding: 0;
 }
 
+/* Dragging the trace pans the radargram vertically (the two are synced), so
+ * it gets the same grab affordance as a map. `touch-action: none` is what
+ * lets the drag reach the pointer handlers on a touchscreen instead of the
+ * browser scrolling the page. */
 #trace-canvas {
-  flex: 1 1 auto;
   display: block;
+  flex: 1;
   width: 100%;
   min-height: 0;
-  /* Dragging the trace pans the radargram vertically (the two are synced),
-   * so it gets the same grab affordance as a map. `touch-action: none` is
-   * what lets the drag reach the pointer handlers on a touchscreen instead
-   * of the browser scrolling the page. */
+  color: var(--color-accent);
   cursor: grab;
   touch-action: none;
 }
@@ -867,9 +817,211 @@
 
 .trace-hint {
   margin: 0;
-  padding: var(--space-1) var(--space-2) var(--space-2);
+  padding: 8px;
   color: var(--color-text-muted);
-  font-size: 0.85em;
+}
+
+/* The picking tools stay together when the toolbar wraps. */
+.viewer-picking {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.viewer-layer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 6px;
+}
+
+.viewer-layer select {
+  max-width: 11rem;
+}
+
+/* "Finish line (12)" must not move the tools after it. */
+#pick-toggle {
+  justify-content: flex-start;
+  min-width: 7.6rem;
+}
+
+.viewer-cannot {
+  padding-inline: 6px;
+}
+
+.viewer-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 0;
+}
+
+#layer-panel > .viewer-more {
+  padding: 2px 12px 10px;
+}
+
+#viewer-lines > .ui-item > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#viewer-lines > .ui-item > small {
+  flex: none;
+}
+
+/* The right panel scrolls in its parts, so the map stays where it is. */
+.ui-dock.viewer-right {
+  overflow: hidden;
+}
+
+#overview-map {
+  flex: 0 0 38%;
+  min-height: 180px;
+  isolation: isolate;
+  background: var(--color-surface-sunken);
+}
+
+.viewer-right > .notes-box,
+.viewer-metadata {
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px;
+  overflow: auto;
+}
+
+.viewer-metadata > details {
+  margin-top: 8px;
+}
+
+.viewer-metadata :is(ol, ul) {
+  margin: 4px 0;
+  padding-left: 1.6em;
+  overflow-wrap: anywhere;
+}
+
+.viewer-status > #cursor-readout {
+  display: flex;
+  gap: 18px;
+}
+
+/* Full screen: the toolbar, the radargram and what is under the cursor. */
+.viewer-full .ui-menubar,
+.viewer-full .viewer > .ui-dock,
+.viewer-full .viewer > .ui-tabs,
+.viewer-full [data-toggle-side],
+.viewer-full #split-resizer {
+  display: none !important;
+}
+
+.viewer-full .ui-main.viewer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.viewer-full.ui-window {
+  height: 100vh;
+  height: 100svh;
+}
+
+@media (max-width: 760px) {
+  /* The radargram, then the tabs, then the part that is chosen. The tools
+   * never scroll away, and there is always some page to drag that is not a
+   * map. */
+  .viewer-page .viewer-tools {
+    position: sticky;
+    z-index: 1100;
+    top: 0;
+  }
+
+  .viewer-page .viewer-tools hr {
+    display: none;
+  }
+
+  .viewer-page .viewer-tools .ui-button {
+    padding-inline: 8px;
+  }
+
+  /* What draws a line on the first row, how it is looked at on the second.
+   * Two fingers zoom. */
+  .viewer-tools > .viewer-picking {
+    flex: 1 1 100%;
+  }
+
+  .viewer-page .viewer-tools :is([data-view="in"], [data-view="out"]),
+  .viewer-page .viewer-tools :is(#pick-undo, [data-view]) > span {
+    display: none;
+  }
+
+  #pick-toggle {
+    min-width: 6.6rem;
+  }
+
+  .viewer-layer {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .viewer-layer select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .viewer > .ui-tabs {
+    order: 0;
+  }
+
+  .viewer > .ui-tabs > button {
+    padding-inline: 11px;
+  }
+
+  .viewer > .viewer-middle {
+    order: -1;
+    flex: none;
+  }
+
+  .viewer > .viewer-left:not(:has(> [data-shown])),
+  .viewer > .viewer-right:not(:has(> [data-shown])) {
+    display: none;
+  }
+
+  .radar-region {
+    flex: none;
+    height: 52vh;
+    height: 52svh;
+    min-height: 240px;
+  }
+
+  #trace-view {
+    width: 124px;
+  }
+
+  #overview-map {
+    flex: none;
+    height: 40svh;
+  }
+
+  .viewer-right > .notes-box,
+  .viewer-metadata {
+    flex: none;
+    overflow: visible;
+  }
+
+  .viewer-status {
+    overflow-x: auto;
+    scrollbar-width: none;
+    touch-action: pan-x;
+  }
+
+  .viewer-full .viewer > .viewer-middle {
+    min-height: 0;
+  }
+
+  .viewer-full .radar-region {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
 }
 
 /* ---------- Leaflet popup ---------- */
@@ -929,65 +1081,6 @@
   align-items: center;
   flex-wrap: wrap;
   margin-bottom: var(--space-3);
-}
-
-/* Its own row, always exactly one line tall, scrolled horizontally.
- *
- * `flex-basis: 100%` is what makes populating it a no-op for layout: on a
- * narrow screen the text is long enough to wrap onto a new row anyway, so
- * reserving that row permanently costs one line and removes the shift
- * entirely.
- *
- * The height is *fixed*, not a minimum, and that is the load-bearing part.
- * A horizontal scrollbar appearing inside a fixed-height box eats into the
- * content area rather than growing the box, so the row cannot change height
- * whether the reading overflows or not -- which is the whole reason this
- * element was pinned down in the first place.
- *
- * `touch-action: pan-x` keeps a sideways swipe here scrolling the reading
- * rather than the page. The scrollbar is thin rather than hidden: on a
- * desktop it is the only clue that there is more to read. */
-#cursor-readout {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  flex-basis: 100%;
-  height: 1.6em;
-  white-space: nowrap;
-  overflow-x: auto;
-  overflow-y: hidden;
-  touch-action: pan-x;
-  scrollbar-width: thin;
-}
-
-#cursor-readout::-webkit-scrollbar {
-  height: 3px;
-}
-
-#cursor-readout::-webkit-scrollbar-thumb {
-  background: var(--color-border-strong);
-  border-radius: var(--radius-sm);
-}
-
-/* Shared by every collapsible section of the metadata dialog (currently
- * processing steps/log and original filepaths) so they stay visually
- * consistent without duplicating the rules per section. */
-.meta-details {
-  margin-top: var(--space-3);
-  font-size: var(--text-sm);
-}
-
-.meta-details summary {
-  cursor: pointer;
-  color: var(--color-text-muted);
-  font-weight: 600;
-}
-
-.meta-details ol,
-.meta-details ul {
-  margin: var(--space-2) 0;
-  padding-left: var(--space-4);
-  overflow-wrap: anywhere;
 }
 
 #processing-log {
@@ -1506,11 +1599,6 @@ button.group-chip:hover,
 
 /* --- Picking toolbar (viewer page) --------------------------------------- */
 
-.picker-controls {
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-2);
-}
-
 .pick-status {
   color: var(--color-text-muted);
   font-size: var(--text-sm);
@@ -1695,36 +1783,6 @@ button.group-chip:hover,
  * anchor from its size, and overriding the size in CSS left the anchor
  * behind -- every handle sat a few pixels below its line. */
 
-/* The status text changes on every vertex, and must not resize the toolbar
- * when it does: a toolbar that grows pushes the map down mid-tap.
- *
- * It takes the remaining space on its row and truncates, rather than
- * wrapping or claiming a row of its own. An earlier attempt gave it
- * `flex-basis: 100%`, which did stop the reflow but made the toolbar a line
- * taller -- enough to make the page scroll on a phone, where the first tap
- * then goes to collapsing the address bar instead of to the control under
- * it. Stability has to come from *not changing size*, not from more space. */
-.picker-controls .pick-status {
-  flex: 1 1 0;
-  min-width: 6rem;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-@media (max-width: 40rem) {
-  .picker-controls,
-  .picker-selection {
-    gap: var(--space-2);
-  }
-
-  .picker-controls button,
-  .picker-selection button {
-    min-height: 2.75rem;
-  }
-
-}
-
 /* The picking error is a Leaflet control in the map's bottom right, not a
  * block in the flow.
  *
@@ -1763,71 +1821,6 @@ button.group-chip:hover,
 .hit-line {
   pointer-events: stroke;
   cursor: pointer;
-}
-
-/* --- Narrow screens ------------------------------------------------------
- *
- * Two problems, one cause: the radargram and the overview map both used the
- * full viewer height, so at almost any scroll position the screen was
- * entirely map. Leaflet claims touch drags inside a map for panning, which
- * left only a sliver of page to scroll with -- and the sliver was at the
- * edge, where a thumb cannot reach reliably.
- *
- * So: neither map takes the whole screen, and the picking toolbar sticks to
- * the top. Between them there is always a band of ordinary page to drag,
- * and the controls you need while drawing never scroll away in the first
- * place. */
-@media (max-width: 40rem) {
-  :root {
-    --map-height-viewer: 52svh;
-    --map-min-height: 240px;
-  }
-
-  /* Shorter still: it is context, not the thing being worked on. */
-  #overview-map {
-    height: 30svh;
-    min-height: 180px;
-  }
-
-  /* Stack the radargram region above the overview map, and drop the
-   * horizontal handle that would then make no sense. The trace panel
-   * stacks within the region too, which is why both minimums go. */
-  .layout {
-    flex-wrap: wrap;
-  }
-
-  #split-resizer {
-    display: none;
-  }
-
-  .radar-region,
-  .radar-region.has-trace {
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-
-  .picker-controls {
-    position: sticky;
-    top: 0;
-    z-index: 500;
-    background: var(--color-bg);
-    border-bottom: 1px solid var(--color-border);
-    padding-bottom: var(--space-2);
-  }
-}
-
-/* `svh` is the stable unit (see the note on --map-height-viewer); this is
-   the fallback for browsers without it. */
-@media (max-width: 40rem) {
-  @supports not (height: 1svh) {
-    :root {
-      --map-height-viewer: 52vh;
-    }
-
-    #overview-map {
-      height: 30vh;
-    }
-  }
 }
 
 /* The picking toast, when it is explaining rather than complaining. Same
@@ -2108,125 +2101,6 @@ button.group-chip:hover,
   vertical-align: -0.2em;
   margin: 0 var(--space-1) 0 var(--space-2);
   border-color: var(--color-border-strong);
-}
-
-/* The download menu reuses the header menu's disclosure styling, but sits
- * in a controls row where the surrounding buttons set the type size.
- *
- * It also has to be anchored differently. The header's menu button is at
- * the right edge of the page, so a panel hung from its right edge opens
- * leftward into the page. This one sits partway along a row, so the same
- * rule ran the panel off the left of a phone screen entirely.
- *
- * Anchoring to the row instead of to the button fixes it at every width:
- * the panel starts at the row's left edge and opens rightward, which is on
- * screen by construction. That means the row is the containing block, so
- * the menu itself must not be one. */
-.controls {
-  position: relative;
-}
-
-.download-menu,
-.edit-menu,
-.add-menu {
-  position: static;
-}
-
-.download-menu > ul,
-.edit-menu > ul,
-.add-menu > ul {
-  left: 0;
-  right: auto;
-  max-width: 100%;
-}
-
-/* Wider than a phone, the row does not wrap and the button can sit
- * mid-screen, so a panel at the row's left edge opened a long way from
- * the button that opened it (#374). There the button is the containing
- * block instead, and the panel hangs from it. Its `100%` would then be
- * the button's width, so the cap goes; `min-width` sizes it. */
-@media (width > 40rem) {
-  .download-menu,
-  .edit-menu,
-  .add-menu {
-    position: relative;
-  }
-
-  .download-menu > ul,
-  .edit-menu > ul,
-  .add-menu > ul {
-    max-width: none;
-  }
-}
-
-/* The Display menu is the first item in the row, so its left edge is the
- * row's and hanging the panel from the button is on screen too. It has to
- * be: anchored to the row, the panel opened below the *whole* row, which on
- * a phone wraps to four lines and left it far from the button. With the
- * button as the containing block, `100%` is the button's width, so the
- * panel's width comes from the viewport less the page gutters instead. */
-.display-menu {
-  position: relative;
-}
-
-.display-menu > ul {
-  left: 0;
-  right: auto;
-  width: min(22rem, calc(100vw - 2 * var(--space-4)));
-  max-width: none;
-}
-
-/* Its one link (a page of its own) sized as the buttons beside it, which
- * are compact; the header menu's links keep the body size. */
-.add-menu > ul a {
-  font-size: var(--text-sm);
-}
-
-/* A panel of settings rather than a list of actions, so the rows are laid
- * out as a small form: label, control, and a value for the sliders. A
- * select has no value beside it and takes both columns. The Reset button
- * keeps the look of a menu item from `.site-menu > ul button`. */
-.display-menu > ul > li > label {
-  display: grid;
-  grid-template-columns: 8rem minmax(0, 1fr) 3rem;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  font-size: var(--text-sm);
-}
-
-/* A range input's default width (~129px in Chromium, plus margins) is wider
- * than the slider column, and a plain `1fr` column will not shrink below
- * its content, so the value column was pushed past the panel's edge. The
- * `minmax(0, 1fr)` above lets the column shrink; this makes the slider
- * fill it rather than keep its own width. */
-.display-menu input[type="range"] {
-  width: 100%;
-  min-width: 0;
-  margin: 0;
-}
-
-.display-menu label > select {
-  grid-column: 2 / 4;
-}
-
-.display-menu output {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.display-menu .hint {
-  padding: var(--space-1) var(--space-3);
-  max-width: 22rem;
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
-
-/* A checkbox and its text, not a label/control/value row. */
-.display-menu > ul > li.display-smoothing > label,
-.display-menu > ul > li.display-radargram > label {
-  display: flex;
-  gap: var(--space-2);
 }
 
 /* Set by the viewer's smoothing toggle (#305), and only while every sample
@@ -2678,37 +2552,15 @@ a.processing-state:hover {
 
 /* --- Layer panel, derived items and the expression editor (#209) --------- */
 
-.layer-panel {
-  background: var(--color-surface);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius, 4px);
-  padding: var(--space-2);
-  /* Never wider than the map, however long a layer name is: the control sits
-   * at the map's right edge with a margin, so a cap tied to `vw` alone still
-   * overflows a phone. The scrolling lives on the body below, so a long row
-   * pans sideways instead of pushing the control off screen. */
-  max-width: min(22rem, calc(90vw - 1rem));
-  box-sizing: border-box;
-}
-
 .layer-panel-heading {
-  font-weight: 600;
-  font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   color: var(--color-text-muted);
-  margin: var(--space-2) 0 var(--space-1);
-}
-
-.layer-panel-heading:first-child {
-  margin-top: 0;
+  padding: 8px 12px 2px;
 }
 
 /* Whose picks are not simply this revision's (#434). Wraps, unlike the
  * layer rows: the headlines are sentences. */
 .layer-panel-carry {
-  margin-top: var(--space-2);
+  padding: 6px 12px;
   white-space: normal;
 }
 
@@ -2717,21 +2569,20 @@ a.processing-state:hover {
   padding-left: 1.2em;
 }
 
-.layer-panel-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 0.1rem 0;
-  cursor: pointer;
-  white-space: nowrap;
+.layer-panel-derived {
+  padding-right: 4px;
 }
 
-.layer-panel-swatch {
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 2px;
-  border: 1px solid var(--color-border-strong);
-  flex: none;
+.layer-panel-menu > summary {
+  padding-inline: 6px;
+}
+
+.layer-panel-menu > .ui-menu__list {
+  min-width: 0;
+}
+
+.layer-panel-new {
+  margin: 4px 12px 0;
 }
 
 /* The textarea sits on top of a highlighted <pre>; both share one box model
@@ -2912,23 +2763,6 @@ pre.steps-highlight {
   padding: var(--space-2);
 }
 
-.layer-panel-body {
-  padding: 0 var(--space-2) var(--space-2);
-  max-height: 60vh;
-  overflow: auto;
-  /* Horizontal touch panning is the phone case: a long expression or layer
-   * name scrolls sideways rather than being clipped. `pan-x pan-y` keeps
-   * that gesture off the map behind it. */
-  touch-action: pan-x pan-y;
-  -webkit-overflow-scrolling: touch;
-}
-
-.layer-panel-derived-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-}
-
 .layer-panel-derived-broken .layer-panel-toggle {
   color: var(--color-danger-text);
   cursor: help;
@@ -2937,24 +2771,28 @@ pre.steps-highlight {
 .layer-panel-toggle {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 8px;
   flex: 1;
+  min-width: 0;
   cursor: pointer;
-  white-space: nowrap;
 }
 
+.layer-panel-toggle > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Asked where the thing to be deleted is. */
 .layer-panel-confirm {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-1);
-  font-size: 0.75rem;
+  gap: 4px 6px;
 }
 
 .layer-panel-error {
+  padding: 4px 12px;
   color: var(--color-danger-text);
-  font-size: 0.8rem;
-  margin-bottom: var(--space-1);
-  white-space: normal;
 }
 
 /* The shared derived-item editor (app.js). The range fields are disabled as a
@@ -3511,58 +3349,31 @@ pre.steps-highlight {
   display: none !important;
 }
 
-/* Notes (#587). The viewer's box sits beside the title and its controls,
-   in the room the row of buttons leaves, and drops below them when there
-   is none. Resolved tasks only go grey: anyone who may resolve may reopen,
-   so resolving is a mark, not an end. */
-.viewer-head {
+/* Notes (#587). Resolved tasks only go grey: anyone who may resolve may
+   reopen, so resolving is a mark, not an end. */
+/* In the viewer the feed scrolls and what is written stays below it. */
+.viewer-right > .notes-box {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--space-2) var(--space-4);
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.viewer-head-main {
-  flex: 1 1 32rem;
-  min-width: 0;
+.viewer-right > .notes-box > .notes-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
 }
 
-.notes-box {
-  flex: 0 1 26rem;
-  min-width: min(100%, 18rem);
-  max-width: 100%;
-  box-sizing: border-box;
-  margin-bottom: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  font-size: var(--text-sm);
-}
-
-.notes-box-open {
-  flex-basis: 32rem;
-}
-
-.notes-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-}
-
-.notes-glance {
-  min-width: 0;
-  color: var(--color-text-muted);
-  overflow-wrap: anywhere;
-}
-
-.notes-latest {
-  font-style: italic;
-}
-
-.notes-body {
-  margin-top: var(--space-2);
+/* Something new since this person last looked. */
+.notes-unread::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  vertical-align: 1px;
 }
 
 .notes-box button.notes-action,
@@ -3854,6 +3665,15 @@ pre.steps-highlight {
   cursor: pointer;
 }
 
+/* Text that happens to be pressed, so it wraps as text does. */
+.notes-link,
+.note-quote,
+.notes-place {
+  height: auto;
+  min-height: 0;
+  white-space: normal;
+}
+
 /* Beats `.notes-box button`, which would make it look like a button. */
 .notes-box button.notes-link,
 .notes-dialog button.notes-link {
@@ -4057,53 +3877,10 @@ pre.steps-highlight {
   pointer-events: none !important;
 }
 
-/* On a phone an open box is a sheet over the whole page, as a chat is:
- * the feed scrolls between the bar and the composer, and the page under
- * it does not move. */
-@media (max-width: 40rem) {
-  .notes-box.notes-box-open {
-    position: fixed;
-    inset: 0;
-    z-index: 1300;
-    display: flex;
-    flex-direction: column;
-    margin: 0;
-    border-radius: 0;
-  }
-
-  .notes-box-open .notes-bar {
-    flex-wrap: nowrap;
-    align-items: center;
-  }
-
-  .notes-box-open .notes-glance {
-    flex: 1;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .notes-box-open .notes-body {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  .notes-box-open .notes-list {
-    flex: 1;
-    max-height: none;
-    min-height: 0;
-  }
-
-  .notes-box.notes-box-open button.notes-sheet-close {
-    display: inline-flex;
-    margin-left: auto;
-  }
-
-  html.notes-sheet-open,
-  html.notes-sheet-open body {
-    overflow: hidden;
+@media (max-width: 760px) {
+  .viewer-right > .notes-box > .notes-list {
+    flex: none;
+    max-height: 60svh;
   }
 }
 

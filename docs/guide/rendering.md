@@ -149,7 +149,7 @@ unused, until they are allowed again.
 
 ### Tuning a profile in the viewer
 
-In the viewer, **Display**, then **Edit profile…** opens the profile
+In the viewer, **Edit profile…** under **Display** opens the profile
 editor. It is offered to anyone who may keep profiles of their own, and to
 an `operator`, who may change the project's. It starts from the profile the
 viewer is using, and **Start from** loads another.

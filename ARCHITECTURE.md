@@ -2388,12 +2388,8 @@ to reproduce the Mannerfelt et al. (2026) consensus — is in
 
 ## The layer panel, fills and the expression editor (#209)
 
-The viewer's controls for all of this live in `assets/panel.js`, a small
-`L.Control` subclass rather than `L.control.layers`. The built-in is a flat
-checkbox list that cannot group derived items apart from picked layers, label
-an item "(your picks)", or add one contributor toggle without doubling every
-row — so the subclass is less code than working around it. Panel order is
-draw order.
+The viewer's controls for all of this live in `assets/panel.js`, which fills
+**Layers** in the left side of the viewer. Its order is draw order.
 
 - **Own layers are on by default; derived items are off.** A new expression
   is likelier to be wrong than the layers it is built from, so `show` starts
@@ -2466,19 +2462,6 @@ incoming id that collides with one is refused, and a delete that would orphan
 another item's reference is refused naming the dependent. That is why the
 client never has to fetch or resend the invisible partition, which it cannot
 see by design.
-
-### The panel's disclosure
-
-The panel is a `<details>` closed by default — the same pattern the header
-menu uses, so it opens and closes and takes keyboard focus with no
-JavaScript. Unlike `.site-menu` it deliberately does **not** close on an
-outside click — the close-on-outside handler in `app.js` is bound to
-`details.site-menu`, and the panel is not one — because the map is what is
-being looked at while layers are toggled, and a click there must not fold the
-panel away mid-task. A separate control hides the panel entirely for a viewer
-reading the image, and that choice persists for the session in
-`sessionStorage`; the toggle has its own hover treatment because it is small
-and easy to overlook.
 
 `audience` is a permission control, not a display setting, and the editor
 labels it as publishing every contributor's picks in aggregate ("Visible to

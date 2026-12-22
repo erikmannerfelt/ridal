@@ -2397,12 +2397,13 @@ async fn the_viewer_opens_with_the_picks_drawn_unless_told_otherwise() {
     let (status, html) = page(&app, "/view/line-01").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(viewer_config(&html).unwrap()["showPicks"], true, "{html}");
-    assert!(html.contains("id=\"pick-visibility\""), "{html}");
-    // The button's own label and pressed state are rendered from the same
-    // setting rather than hardcoded, so the markup is never briefly wrong
-    // -- including for a screen reader, and with JavaScript unavailable.
-    assert!(html.contains("aria-pressed=\"true\""), "{html}");
-    assert!(html.contains(">Hide picks</button>"), "{html}");
+    // The button's pressed state is rendered from the same setting rather
+    // than hardcoded, so the markup is never briefly wrong -- including for a
+    // screen reader.
+    assert!(
+        html.contains(r#"id="pick-visibility" aria-pressed="true""#),
+        "{html}"
+    );
 }
 
 #[tokio::test]

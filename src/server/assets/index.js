@@ -81,24 +81,7 @@ for (const img of document.querySelectorAll('.radargram-picture img')) {
   explain();
   drawnOverview = drawn;
 
-  const save = document.getElementById('save-display');
-  save?.addEventListener('click', async () => {
-    const said = document.getElementById('save-display-said');
-    save.disabled = true;
-    try {
-      await RIDAL.fetchJson(RIDAL.apiPath('preferences'), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ render_profile: viewer.value, overview_profile: overview.value }),
-      });
-      said.textContent = 'Saved';
-      setTimeout(() => { said.textContent = ''; }, 2500);
-    } catch (error) {
-      said.textContent = error.message;
-    } finally {
-      save.disabled = false;
-    }
-  });
+  RIDAL.saveDefaults('save-display', () => ({ render_profile: viewer.value, overview_profile: overview.value }));
 
   const KEY = 'ridal.catalog-display';
   const look = { view: 'list', size: 'm', length: false };

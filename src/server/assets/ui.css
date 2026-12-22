@@ -63,6 +63,8 @@
   --ui-text-title: 1.25rem;
 
   /* Heights of what is clicked. Larger where a finger does it, below. */
+  /* How wide the right side of a page is; the viewer lets it be dragged. */
+  --ui-side: 336px;
   --ui-tap: 28px;
   --ui-tap-tool: 32px;
   --ui-radius: 2px;
@@ -472,11 +474,11 @@
 }
 
 .ui-main--right {
-  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-columns: minmax(0, 1fr) var(--ui-side);
 }
 
 .ui-main--both {
-  grid-template-columns: 236px minmax(0, 1fr) 336px;
+  grid-template-columns: 236px minmax(0, 1fr) var(--ui-side);
 }
 
 /* A side closed with a `data-toggle-side` button. */
@@ -490,7 +492,7 @@
 }
 
 .ui-main[data-closed-left] {
-  grid-template-columns: minmax(0, 1fr) 336px;
+  grid-template-columns: minmax(0, 1fr) var(--ui-side);
 }
 
 .ui-main[data-closed-left][data-closed-right] {
@@ -1120,6 +1122,17 @@ details[open] > summary.ui-panel__title::before {
   font-variant-numeric: tabular-nums;
 }
 
+/* A long name is cut short rather than pushed to a line of its own. */
+label.ui-item {
+  flex-wrap: nowrap;
+}
+
+.ui-item > span:not(.ui-swatch) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ui-item input {
   width: 15px;
   height: 15px;
@@ -1460,6 +1473,13 @@ summary.ui-panel__title:active {
 
 .ui-button--main:active:not(:disabled) {
   background: color-mix(in srgb, var(--ui-act) 70%, var(--ui-ink));
+}
+
+/* Parts that share a side panel, chosen with its tabs. */
+@media (min-width: 761px) {
+  .ui [data-pane]:not([data-open]) {
+    display: none !important;
+  }
 }
 
 /* ---------- narrow screens ---------- */

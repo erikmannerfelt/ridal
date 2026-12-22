@@ -128,7 +128,7 @@ async fn a_project_profile_is_offered_and_renders_like_a_built_in() {
     assert_eq!(page.status, StatusCode::OK);
     assert!(page
         .text
-        .contains(r#"<option value="survey" selected data-colormap>"#));
+        .contains(r#"<option value="survey" selected data-colormap "#));
 }
 
 #[tokio::test]
@@ -710,12 +710,17 @@ async fn the_pages_group_profiles_and_offer_the_editor() {
     }
     // Listed under "Mine" without its prefix, and the colormapped project
     // profile marked for the display adjustment.
-    assert!(html.contains(r#"<option value="personal-mine" selected>mine</option>"#));
-    assert!(html.contains(r#"<option value="survey" data-colormap>survey</option>"#));
+    // Each says what draws its overviews.
+    for option in [
+        r#"<option value="personal-mine" selected data-overview="light">mine</option>"#,
+        r#"<option value="survey" data-colormap data-overview="survey">survey</option>"#,
+    ] {
+        assert!(html.contains(option), "{option}: {html}");
+    }
     assert!(html.contains(r#"id="profile-dialog""#));
     assert!(html.contains(r#"data-edit-personal="true""#));
     assert!(html.contains(r#"data-offset-default="-1.7""#));
-    assert!(html.contains("<summary>Display: mine</summary>"));
+    assert!(html.contains(r#"id="display-name">mine<"#));
 
     // A personal name a shared profile also has is told apart.
     let mut seismic = mine(None);
@@ -732,7 +737,7 @@ async fn the_pages_group_profiles_and_offer_the_editor() {
     let html = get(&app, "/view/line-01?profile=personal-seismic")
         .await
         .text;
-    assert!(html.contains("<summary>Display: Personal: seismic</summary>"));
+    assert!(html.contains(r#"id="display-name">Personal: seismic<"#));
     assert!(html.contains("/static/profile_editor.js"));
 
     // The catalog's overviews are never personal, so a personal profile is

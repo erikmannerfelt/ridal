@@ -2114,6 +2114,14 @@ pub async fn viewer_page(
         &super::render_profile_routes::project_default(&state),
     );
     let active_label = profile_display_name(&profile_set, &active_profile);
+    let overview = resolve_overview_profile(&state, &caller, None, &active_profile);
+    let lines = lines_beside(&catalog, entry, &caller);
+    let position = lines.iter().position(|line| line.current).unwrap_or(0);
+    let previous = position
+        .checked_sub(1)
+        .and_then(|i| lines.get(i))
+        .map(|line| line.id.clone());
+    let next = lines.get(position + 1).map(|line| line.id.clone());
     // Who may tune a profile in the editor (#183), and so preview one: as
     // `profile_preview_routes::require_preview` decides.
     let edit_personal = caller.user.is_some() && state.personal_project().is_some();
@@ -2169,6 +2177,10 @@ pub async fn viewer_page(
     let viewer_config = serde_json::json!({
         "radargramId": entry.radargram_id.to_string(),
         "groupId": entry.group_id.as_ref().map(|g| g.to_string()),
+        // What draws the thumbnail of another radargram, or null when it
+        // follows the viewer profile (each option of the select has its own).
+        "overviewProfile": (overview.setting != super::render_profile_routes::AUTO_OVERVIEW)
+            .then_some(overview.drawn),
         "chunkSize": crate::render::grid::CHUNK_SIZE,
         "nCols": grid.n_cols,
         "nRows": grid.n_rows,
@@ -2208,6 +2220,10 @@ pub async fn viewer_page(
             radargram_in_project => state.is_writable(entry),
             has_raw_data => has_raw_data,
             group_name => entry.group_name.as_ref().map(|g| g.to_string()),
+            group_id => entry.group_id.as_ref().map(|g| g.to_string()),
+            lines => lines,
+            previous => previous,
+            next => next,
             // First 7 hex characters, `git`-style, for the collapsed
             // banner row -- the full ID moves to the metadata dialog.
             revision_short => entry.revision_id.to_string().chars().take(7).collect::<String>(),
@@ -2241,6 +2257,43 @@ pub async fn viewer_page(
         })
         .map_err(|e| PageError(ApiError::internal("template_error", e.to_string())))?;
     Ok(Html(html))
+}
+
+/// One radargram in the viewer's list of those beside the one shown.
+#[derive(serde::Serialize)]
+struct ViewerLine {
+    id: String,
+    label: String,
+    antenna_mhz: Option<f64>,
+    unlisted: bool,
+    current: bool,
+}
+
+/// The radargrams of `entry`'s group as the catalog page lists them for
+/// `caller`: the listed ones, then the unlisted ones they may see. `entry`
+/// itself is always among them, since they are looking at it.
+fn lines_beside(
+    catalog: &super::catalog::Catalog,
+    entry: &super::catalog::CatalogEntry,
+    caller: &Caller,
+) -> Vec<ViewerLine> {
+    let is_open =
+        |e: &super::catalog::CatalogEntry| e.radargram_id.as_str() == entry.radargram_id.as_str();
+    let mut lines: Vec<ViewerLine> = catalog
+        .entries
+        .iter()
+        .filter(|e| e.group_id == entry.group_id)
+        .filter(|e| is_open(e) || !e.unlisted || caller.may(crate::project::roles::Role::Operator))
+        .map(|e| ViewerLine {
+            id: e.radargram_id.to_string(),
+            label: e.effective_label().to_string(),
+            antenna_mhz: e.antenna_mhz,
+            unlisted: e.unlisted,
+            current: is_open(e),
+        })
+        .collect();
+    lines.sort_by_key(|line| line.unlisted);
+    lines
 }
 
 /// One option of a render profile select.

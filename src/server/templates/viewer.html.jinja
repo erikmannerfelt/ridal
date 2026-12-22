@@ -1,293 +1,352 @@
 {% extends "base.html.jinja" %}
 {% block title %}{{ effective_label }} - Ridal{% endblock %}
-{% block content %}
-  {#- Carries the active profile back to the catalog, so a round trip
-      viewer -> catalog -> viewer stays in the profile you were browsing
-      in rather than silently resetting to the default. -#}
-  <p><a class="back-link" href="{{ page_base|safe }}/?profile={{ active_profile }}#card-{{ radargram_id }}">
-    <span aria-hidden="true">&larr;</span> Back to catalog</a></p>
-  {#- The title, its facts and the controls on the left; notes on the right
-      (#587), in the room the row of buttons leaves beside it, and below
-      them on a narrow screen. Hidden until notes.js has asked whether this
-      person sees notes here, which is the project's setting. -#}
-  <div class="viewer-head">
-  <div class="viewer-head-main">
-  <h1>{{ effective_label }}{% if group_name %} (Group: {{ group_name }}){% endif %}</h1>
-  <table class="meta">
-    <tr>
-      <th>Radargram ID</th>
-      <td>
-        <code>{{ radargram_id }}</code>
-        (Rev. {{ revision_short }}; processed {{ processing_datetime }})
-      </td>
-    </tr>
-  </table>
+{% block bodyclass %}viewer-page{% endblock %}
 
-  <div class="controls">
-    {#- Everything about how the radargram is drawn, without changing where
-        anything is: the render profile, the horizontal scale, and the
-        contrast and brightness sliders that depend on the profile (they
-        are remembered per profile and switched off for colormapped ones),
-        which is why they share a menu with it. Topographic correction stays
-        in the row: it moves the picks, so it is more than a display
-        setting. The summary names the profile, so the most-used of these
-        is readable without opening the menu.
+{% macro icon(path) %}<svg class="ui-icon" viewBox="0 0 18 18" aria-hidden="true"><path d="{{ path }}"/></svg>{% endmacro %}
 
-        The sliders are the browser's work on the tiles it already has. No
-        request reaches the server, so a room full of people dragging them
-        costs nothing there; the price is that they cannot bring back what
-        the render profile already clipped. A server-side dial that can is
-        #297. Their rows are hidden until viewer.js wires them, so a page
-        without JavaScript does not offer dead controls. -#}
-    <details class="ui-menu display-menu" id="display-menu">
-      <summary>Display: {{ active_label }}</summary>
-      {#- `autocomplete="off"` on the profile, the scale and the topographic
-          correction: what the page opens with is the server's to say, and a
-          browser restores a control's last value on a reload, over it. After
-          an edit to the radargram's horizontal scale the page reloaded at the
-          old one, and the topographic correction came back ticked over an
-          uncorrected view. -#}
-      <ul class="ui-menu__list">
-        <li><label>Render profile
-          <select id="profile-select" autocomplete="off">
-            {% for g in profile_groups %}
-            <optgroup label="{{ g.label }}">
-              {% for p in g.profiles %}
-              <option value="{{ p.name }}"{% if p.name == active_profile %} selected{% endif %}{% if p.colormap %} data-colormap{% endif %}>{{ p.label }}</option>
-              {% endfor %}
-            </optgroup>
-            {% endfor %}
-          </select>
-        </label></li>
-        {#- The profile editor (#183), for whoever may keep a profile of
-            their own or edit the project's. -#}
-        {% if edit_personal or edit_project %}
-        <li><button type="button" id="profile-edit">Edit profile&hellip;</button></li>
+{#- Back to the catalog lands on this radargram's row (index.js reads the
+    anchor), in the profile being looked at. -#}
+{% block catalog_anchor %}#card-{{ radargram_id }}{% endblock %}
+{% block crumb %} / {% if group_id %}<a href="{{ page_base|safe }}/{{ profile_query }}#group-{{ group_id }}">{{ group_name }}</a> / {% endif %}{{ effective_label }}{% endblock %}
+
+{#- The two pick downloads need a signed-in user, because both are downloads
+    of *your own* picks and an anonymous reader has none to name. -#}
+{%- set own_picks = project and current_user -%}
+
+{% block menus %}
+    {% if (project and can_operate) or previous or next %}
+    <details class="ui-menu" id="radargram-menu">
+      <summary>Radargram</summary>
+      <div class="ui-menu__list">
+        {#- The same edits as the catalog's Edit menu (#431), for the
+            radargram on screen, less removing it: that would leave this page
+            showing nothing. Replacing and processing only for a radargram the
+            project owns, since both write its file. -#}
+        {% if project and can_operate %}
+        <button type="button" data-edit-properties="{{ radargram_id }}"
+                data-edit-label="{{ effective_label }}">Edit properties&hellip;</button>
+        {% if radargram_in_project %}
+        {#- Processing on the server (#382). Hidden until process.js has asked
+            whether the project has this radargram's raw data: with it the
+            button processes, without it it attaches some. -#}
+        <button type="button" id="process-open" hidden>Process&hellip;</button>
+        <button type="button" data-replace-radargram="{{ radargram_id }}"
+                data-replace-label="{{ effective_label }}">Replace with a new version&hellip;</button>
         {% endif %}
-        {#- Options come from the server so the project's default always
-            has an entry to select; a hardcoded list here could drift from
-            the one the settings page validates against. -#}
-        <li><label>Horizontal scale
-          <select id="xscale-select" autocomplete="off">
+        {% if previous or next %}<hr>{% endif %}
+        {% endif %}
+        {% if previous %}<a data-keeps-profile href="{{ page_base|safe }}/view/{{ previous }}?profile={{ active_profile }}">Previous in the group</a>{% endif %}
+        {% if next %}<a data-keeps-profile href="{{ page_base|safe }}/view/{{ next }}?profile={{ active_profile }}">Next in the group</a>{% endif %}
+      </div>
+    </details>
+    {% endif %}
+    <details class="ui-menu" id="view-menu">
+      <summary>View</summary>
+      <div class="ui-menu__list">
+        <button type="button" data-view="whole">Whole line</button>
+        <button type="button" data-view="depth">Full depth</button>
+        <button type="button" id="topo-recentre" disabled
+                title="With topographic correction: fit the view to the data over the traces on screen">Recentre on the data</button>
+        <hr>
+        <button type="button" data-view="full">Full screen <kbd>F</kbd></button>
+      </div>
+    </details>
+    {#- Each entry is gated on the caller's download scope, and the menu itself
+        disappears when nothing is left in it. An entry that answers with an
+        error dialog is a worse way to learn about a permission than never
+        having been offered it -- the opposite of the rule the picking tools
+        follow below, and deliberately so: picking is the point of the page, so
+        its absence needs explaining, while a download someone was never
+        granted is not a feature they are missing. -#}
+    {% if (own_picks and (can_download_derived or can_download_picks)) or can_download_derived or can_download_all %}
+    <details class="ui-menu" id="download-menu">
+      <summary>Download</summary>
+      <div class="ui-menu__list">
+        {% if own_picks and can_download_derived %}
+        <button type="button" id="dl-points">Picked layer points&hellip;</button>
+        {% endif %}
+        {% if can_download_derived %}
+        <button type="button" id="dl-derived-points">Derived layer points&hellip;</button>
+        {% endif %}
+        {% if own_picks and can_download_picks %}
+        <button type="button" id="dl-raw">Raw picks (gprinterp)</button>
+        {% endif %}
+        {% if can_download_all %}
+        <button type="button" id="dl-track">Track (GeoJSON)</button>
+        {% endif %}
+        {% if can_download_derived %}
+        <hr>
+        <button type="button" id="dl-figure">Figure&hellip;</button>
+        <button type="button" id="dl-image">Rendered image&hellip;</button>
+        {% endif %}
+        {% if can_download_all %}
+        <hr>
+        <button type="button" id="dl-radargram">Radargram (NetCDF)</button>
+        {% endif %}
+        {#- The files it was processed from (#460), when the project has them;
+            `has_raw_data` is false for anyone without `all`. -#}
+        {% if has_raw_data %}
+        <button type="button" id="dl-raw-data">Raw data (zip)</button>
+        {% endif %}
+      </div>
+    </details>
+    {% endif %}
+{% endblock %}
+{% block help %}
+        <a href="{{ docs_base|safe }}guide/gui.html" target="_blank" rel="noopener">The viewer</a>
+        <a href="{{ docs_base|safe }}guide/interpretation.html" target="_blank" rel="noopener">Picking layers</a>
+{% endblock %}
+
+{% block toolbar %}
+  <div class="ui-toolbar viewer-tools" role="toolbar" aria-label="Tools">
+    {#- Rendered even when nothing can be picked, in which case it says why
+        rather than vanishing: a missing control reads as a missing feature. -#}
+    {% if writable %}
+    <div class="viewer-picking" id="picker-controls">
+      {#- One button for the whole line-drawing gesture (#240). It starts a
+          line, becomes Finish line while one is in progress, and finishing
+          returns to selection. There is no picking mode to enter or leave, so
+          there is nothing for the label to fail to explain. -#}
+      <button id="pick-toggle" type="button" class="ui-button" aria-pressed="false"
+              title="Add a new line. While drawing, Finish line (or a double-click on the last point) completes it.">
+        {{- icon("M2 13l4-6 5 3 5-7") }}<span>Add line</span></button>
+      {#- The swatch repeats what the option text already says, hence
+          `aria-hidden`. -#}
+      <label class="viewer-layer"><span class="ui-swatch" id="pick-layer-swatch" aria-hidden="true"></span>
+        <select id="pick-layer" aria-label="Layer to pick"><option value="">Loading&hellip;</option></select></label>
+      <button id="pick-undo" type="button" class="ui-button" disabled title="Take back the last vertex of the line being drawn (Ctrl+Z)">
+        {{- icon("M7 4L3 8l4 4M3 8h7a4 4 0 010 8H8") }}<span>Undo vertex</span></button>
+      <button id="pick-save" type="button" class="ui-button" disabled title="Save your picks (Ctrl+S)">
+        {{- icon("M3 3h10l2 2v10H3zM6 3v4h6V3M6 15v-5h6v5") }}<span>Save</span></button>
+    </div>
+    <hr>
+    {#- Hiding the interpretations to look at the radargram underneath (#143).
+        It changes what is drawn and nothing else, and picking brings them back
+        by itself, since drawing over lines you cannot see is not a state worth
+        allowing. -#}
+    <button id="pick-visibility" aria-pressed="{% if show_picks %}true{% else %}false{% endif %}" type="button" class="ui-button"
+            title="Show the picked lines over the radargram. Starting to pick shows them again.">
+      {{- icon("M1.5 9S4.500 4 9 4s7.500 5 7.500 5-3 5-7.500 5S1.500 9 1.500 9zM9 7a2 2 0 100 4 2 2 0 000-4") }}<span>Picks</span></button>
+    {% else %}
+    <span class="viewer-cannot ui-muted">
+      {% if not project %}
+        Not a Ridal project, so there is nowhere to save picks.
+        Run <code>ridal project init</code> and restart.
+      {% elif read_only_server %}
+        This server is read-only, so picks cannot be saved.
+      {% elif not current_user %}
+        <a href="/login">Sign in</a> to draw picks of your own.
+      {% else %}
+        Drawing picks needs the picker role. You are a {{ current_role }}.
+      {% endif %}
+    </span>
+    <hr>
+    {% endif %}
+    {#- Disabled until the availability check resolves, with the reason it
+        cannot be offered (if any) as its title -- #168's rule that
+        unavailability must never be silent. -#}
+    <button id="topo-toggle" type="button" class="ui-button" aria-pressed="false" disabled
+            title="Checking availability&hellip;">
+      {{- icon("M1 14l5-8 3 4 2-3 6 7z") }}<span>Topography</span></button>
+    <button id="trace-toggle" type="button" class="ui-button" aria-pressed="false"
+            title="Show one trace beside the radargram. Click the radargram to choose which.">
+      {{- icon("M9 1v3c0 2-4 1-4 3s8 1 8 3-6 1-4 3v4") }}<span>Trace</span></button>
+    <hr>
+    <button type="button" class="ui-button" data-view="out" aria-label="Zoom out" title="Zoom out">{{ icon("M4 9h10") }}</button>
+    <button type="button" class="ui-button" data-view="in" aria-label="Zoom in" title="Zoom in">{{ icon("M4 9h10M9 4v10") }}</button>
+    <button type="button" class="ui-button" data-view="whole" title="Show the whole line">
+      {{- icon("M1 9h16M4 6L1 9l3 3M14 6l3 3-3 3") }}<span>Whole line</span></button>
+    <button type="button" class="ui-button" id="full-screen" data-view="full" aria-pressed="false"
+            title="Give the radargram the whole screen (F)">
+      {{- icon("M2 6V2h4M12 2h4v4M16 12v4h-4M6 16H2v-4") }}<span>Full screen</span></button>
+    <span class="ui-push ui-wide"></span>
+    <button type="button" class="ui-button ui-wide" data-toggle-side="left" data-toggle-key="viewer" aria-pressed="true"
+            aria-label="Left panel" title="Left panel: layers, display and lines">{{ icon("M2 3h14v12H2zM7 3v12") }}</button>
+    <button type="button" class="ui-button ui-wide" data-toggle-side="right" data-toggle-key="viewer" aria-pressed="true"
+            aria-label="Right panel" title="Right panel: map, notes and metadata">{{ icon("M2 3h14v12H2zM11 3v12") }}</button>
+  </div>
+{% endblock %}
+
+{% block page %}
+  <div class="ui-main ui-main--both viewer" id="viewer-layout">
+    <aside class="ui-dock viewer-left">
+      {#- Filled by panel.js: the picked layers, the derived ones, and what
+          else can be drawn over the radargram. -#}
+      <details class="ui-panel" id="layer-panel" open data-fold="layers" data-tab="layers">
+        <summary class="ui-panel__title">Layers <small id="layer-panel-count"></small></summary>
+        <div id="layer-panel-body"></div>
+        {% if project %}
+        <p class="viewer-more"><a class="ui-link" href="{{ page_base|safe }}/layers{{ profile_query }}">All layers</a></p>
+        {% endif %}
+      </details>
+      {#- Everything about how the radargram is drawn, without changing where
+          anything is. Topographic correction is in the toolbar: it moves the
+          picks, so it is more than a display setting.
+
+          The sliders are the browser's work on the tiles it already has. No
+          request reaches the server, so a room full of people dragging them
+          costs nothing there; the price is that they cannot bring back what
+          the render profile already clipped. A server-side dial that can is
+          #297.
+
+          `autocomplete="off"`: what the page opens with is the server's to
+          say, and a browser restores a control's last value on a reload, over
+          it. After an edit to the radargram's horizontal scale the page
+          reloaded at the old one. -#}
+      <details class="ui-panel" id="display-menu" open data-fold="display" data-tab="display">
+        <summary class="ui-panel__title">Display <small id="display-name">{{ active_label }}</small></summary>
+        <div class="ui-panel__body ui-pairs">
+          <div class="ui-field ui-pairs__wide">
+            <label for="profile-select">Viewer profile</label>
+            <select id="profile-select" autocomplete="off">
+              {% for g in profile_groups %}
+              <optgroup label="{{ g.label }}">
+                {% for p in g.profiles %}
+                <option value="{{ p.name }}"{% if p.name == active_profile %} selected{% endif %}{% if p.colormap %} data-colormap{% endif %} data-overview="{{ p.overview }}">{{ p.label }}</option>
+                {% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+          </div>
+          {#- Options come from the server so the project's default always has an
+              entry to select; a hardcoded list here could drift from the one
+              the settings page validates against. -#}
+          <label for="xscale-select">Width</label>
+          <select id="xscale-select" autocomplete="off" title="Horizontal scale">
             {% for s in x_scales %}
             <option value="{{ s.text }}" {% if s.value == active_x_scale %}selected{% endif %}>{{ s.label }}</option>
             {% endfor %}
           </select>
-        </label></li>
-        <li class="display-adjust" hidden><label>Contrast
-          <input type="range" id="display-contrast" min="-2" max="2" step="0.05" value="0">
-          <output id="display-contrast-value" for="display-contrast">1.00</output>
-        </label></li>
-        <li class="display-adjust" hidden><label>Brightness
-          <input type="range" id="display-brightness" min="-2" max="2" step="0.05" value="0">
-          <output id="display-brightness-value" for="display-brightness">1.00</output>
-        </label></li>
-        <li class="display-adjust" hidden><button type="button" id="display-reset">Reset contrast and brightness</button></li>
-        <li class="display-adjust hint" id="display-note" hidden>Contrast and brightness only change what is drawn here: downloads use the render profile as it is.</li>
-        <li class="display-smoothing" hidden><label>
-          <input type="checkbox" id="display-smoothing" checked>
-          Smooth when zoomed in
-        </label></li>
-        {#- Hide the radargram image, leaving the picks, derived layers and
-            fills over the empty map (#230). A pick in a colour close to the
-            reflector it follows is hard to see against it, and this is the
-            cheapest way to check one. A display setting like the rest of
-            this menu (#439); `autocomplete="off"` because it is not
-            remembered, so a reload must not restore it unticked. -#}
-        <li class="display-radargram" hidden><label>
-          <input type="checkbox" id="radargram-visible" checked autocomplete="off">
-          Show radargram
-        </label></li>
-      </ul>
-    </details>
-    {#- Disabled until the on-load availability check resolves, with the
-        reason it cannot be offered (if any) as its title -- #168's rule
-        that unavailability must never be silent. -#}
-    <label class="checkbox" id="topo-toggle-row">
-      <input type="checkbox" id="topo-toggle" autocomplete="off" disabled title="Checking availability&hellip;">
-      Topographic correction
-    </label>
-    <button id="topo-recentre" type="button" hidden
-            title="Fit the view to the data over the traces currently on screen -- the way back if a pan has drifted into empty space above or below the corrected surface.">
-      Recentre
-    </button>
-    <button id="metadata-button" type="button">Metadata</button>
-    {#- The trace view (#181). A plain toggle button for now: the
-        interaction (click the radargram to choose the trace) is the part
-        that was decided, while how the panel should present itself is
-        explicitly a prototype to refine. Hidden until viewer.js wires it,
-        so a page without JavaScript does not offer a dead control. -#}
-    <button id="trace-toggle" type="button" aria-pressed="false" hidden
-            title="Show a single trace beside the radargram. Click the radargram to choose which trace.">Trace view</button>
-    {#- A menu rather than a button: there are five things to download and
-        they are not variations of one another. Lives in this row, not the
-        picking toolbar, because a radargram, its track and an image are
-        downloadable from a read-only catalog with no project at all.
+          <label for="display-contrast">Contrast</label>
+          <span class="ui-range">
+            <input type="range" id="display-contrast" min="-2" max="2" step="0.05" value="0" autocomplete="off">
+            <output id="display-contrast-value" for="display-contrast">1.00</output>
+          </span>
+          <label for="display-brightness">Brightness</label>
+          <span class="ui-range">
+            <input type="range" id="display-brightness" min="-2" max="2" step="0.05" value="0" autocomplete="off">
+            <output id="display-brightness-value" for="display-brightness">1.00</output>
+          </span>
+          <p class="ui-hint ui-pairs__wide" id="display-note" hidden>Contrast and brightness cannot be changed for a profile with a colour scale.</p>
+          <label class="ui-check ui-pairs__wide"><input type="checkbox" id="display-smoothing" checked> Smooth when zoomed in</label>
+          {#- Hide the radargram image, leaving the picks, derived layers and
+              fills (#230). Not remembered, so a reload must not restore it
+              unticked. -#}
+          <label class="ui-check ui-pairs__wide"><input type="checkbox" id="radargram-visible" checked autocomplete="off"> Show the radargram</label>
+          <p class="ui-pairs__wide viewer-more">
+            <button type="button" class="ui-link" id="display-reset">Reset</button>
+            {#- The profile editor (#183), for whoever may keep a profile of
+                their own or edit the project's. -#}
+            {% if edit_personal or edit_project %}
+            <button type="button" class="ui-link" id="profile-edit">Edit profile&hellip;</button>
+            {% endif %}
+            {% if project and current_user %}
+            <button type="button" class="ui-link" id="save-display" title="Open every radargram with this profile and width">Save as my defaults</button>
+            <span class="ui-hint" id="save-display-said" role="status"></span>
+            {% endif %}
+          </p>
+        </div>
+      </details>
+      {% if lines | length > 1 %}
+      <details class="ui-panel" open data-fold="lines" data-tab="lines">
+        <summary class="ui-panel__title">{% if group_id %}{{ group_name }}{% else %}Ungrouped{% endif %} <small>{{ lines | length }}</small></summary>
+        <nav aria-label="Radargrams in the same group" id="viewer-lines">
+          {% for line in lines %}
+          <a class="ui-item" data-keeps-profile href="{{ page_base|safe }}/view/{{ line.id }}?profile={{ active_profile }}"
+             title="{{ line.label }}"{% if line.current %} aria-current="page"{% endif %}><span>{{ line.label }}</span>
+            <small>{% if line.unlisted %}unlisted{% elif line.antenna_mhz is not none %}{{ "%.1f"|format(line.antenna_mhz)|replace(".0", "") }} MHz{% endif %}</small></a>
+          {% endfor %}
+        </nav>
+      </details>
+      {% endif %}
+    </aside>
 
-        Each entry is gated on the caller's download scope, and the menu
-        itself disappears when nothing is left in it. An entry that answers
-        with an error dialog is a worse way to learn about a permission
-        than never having been offered it -- the opposite of the rule the
-        picking toolbar follows below, and deliberately so: picking is the
-        point of the page, so its absence needs explaining, while a
-        download someone was never granted is not a feature they are
-        missing.
+    <main class="viewer-middle">
+      <h1 class="visually-hidden">{{ effective_label }}</h1>
+      <div class="viewer-messages">
+        {% if in_project and may_process %}
+        <div id="batch-banner" class="batch-banner" role="status" hidden></div>
+        {% endif %}
+        {#- Where a failed download explains itself, rather than the browser
+            leaving this page to render the error envelope as a document. -#}
+        <div id="download-error"></div>
+        {#- Someone is processing this radargram (#382): advisory, so that two
+            people do not process the same one, not a lock. app.js fills it in
+            for everyone, as the catalog's badge does. -#}
+        {% if project %}
+        <p id="processing-activity" class="processing-activity" role="status"
+           data-radargram="{{ radargram_id }}" hidden></p>
+        {% endif %}
+        {#- What carrying these picks onto this revision cost (#148). A banner
+            rather than the toast: the toast is for something that just happened
+            and goes away, and this is a standing condition of what is on
+            screen. It stays until the picks shown are the picks as drawn. -#}
+        <div class="carry-banner" id="carry-banner" role="status" aria-live="polite" hidden>
+          <strong id="carry-tier"></strong>
+          <span id="carry-headline"></span>
+          <details id="carry-detail" hidden>
+            <summary>What moved</summary>
+            <div id="carry-detail-body"></div>
+          </details>
+        </div>
+      </div>
+      <div class="radar-region" id="radar-region">
+        <div id="map"></div>
+        <div class="viewer-handle" id="trace-resizer" role="separator" aria-orientation="vertical"
+             aria-label="Width of the trace" tabindex="0" hidden></div>
+        <div id="trace-view" hidden>
+          <div class="trace-header">
+            <span id="trace-label">Trace</span>
+            <button type="button" id="trace-zoom-out" aria-label="Narrower trace"
+                    title="Narrower trace (smaller amplitude)">&minus;</button>
+            <button type="button" id="trace-zoom-in" aria-label="Wider trace"
+                    title="Wider trace (larger amplitude)">+</button>
+          </div>
+          <canvas id="trace-canvas"></canvas>
+          <p class="trace-hint" id="trace-hint">Click the radargram to choose a trace.</p>
+        </div>
+      </div>
+      <div class="viewer-handle ui-wide" id="split-resizer" role="separator" aria-orientation="vertical"
+           aria-label="Width of the right panel" tabindex="0"></div>
+    </main>
 
-        The two pick downloads additionally need a signed-in user, because
-        both are downloads of *your own* picks and an anonymous reader has
-        none to name. -#}
-    {%- set own_picks = project and current_user -%}
-    {%- set show_download = (own_picks and (can_download_derived or can_download_picks))
-                            or can_download_derived or can_download_all -%}
-    {% if show_download %}
-    <details class="ui-menu download-menu" id="download-menu">
-      <summary>Download</summary>
-      <ul class="ui-menu__list">
-        {% if own_picks and can_download_derived %}
-          <li><button type="button" id="dl-points">Picked layer points</button></li>
-        {% endif %}
-        {% if can_download_derived %}
-          <li><button type="button" id="dl-derived-points">Derived layer points</button></li>
-        {% endif %}
-        {% if own_picks and can_download_picks %}
-          <li><button type="button" id="dl-raw">Raw picks (gprinterp)</button></li>
-        {% endif %}
-        {% if can_download_all %}
-          <li><button type="button" id="dl-track">Track (GeoJSON)</button></li>
-        {% endif %}
-        {% if can_download_derived %}
-          <li><button type="button" id="dl-image">Rendered image</button></li>
-          <li><button type="button" id="dl-figure">Figure&hellip;</button></li>
-        {% endif %}
-        {% if can_download_all %}
-          <li><button type="button" id="dl-radargram">Radargram (NetCDF)</button></li>
-        {% endif %}
-        {#- The files it was processed from (#460), when the project has
-            them; `has_raw_data` is false for anyone without `all`. -#}
-        {% if has_raw_data %}
-          <li><button type="button" id="dl-raw-data">Raw data (zip)</button></li>
-        {% endif %}
-      </ul>
-    </details>
-    {% endif %}
-    {#- The same edits as a catalog card's Edit menu (#431), for the
-        radargram on screen, less removing it: that would leave this page
-        showing nothing. For an operator, as there; replacing and processing
-        only for a radargram the project owns, since both write its file. -#}
-    {% if project and can_operate %}
-    <details class="ui-menu edit-menu" id="edit-menu">
-      <summary>Edit</summary>
-      <ul class="ui-menu__list">
-        <li>
-          <button type="button"
-                  data-edit-properties="{{ radargram_id }}"
-                  data-edit-label="{{ effective_label }}">Edit properties</button>
-        </li>
-        {% if radargram_in_project %}
-        <li>
-          <button type="button"
-                  data-replace-radargram="{{ radargram_id }}"
-                  data-replace-label="{{ effective_label }}">Replace with a new version&hellip;</button>
-        </li>
-        {#- Processing on the server (#382). Hidden until process.js has
-            asked whether the project has this radargram's raw data: with
-            it the button processes, without it it attaches some. -#}
-        <li>
-          <button type="button" id="process-open" hidden>Process&hellip;</button>
-        </li>
-        {% endif %}
-      </ul>
-    </details>
-    {% endif %}
-    <a class="docs-help" href="{{ docs_base|safe }}guide/gui.html"
-       target="_blank" rel="noopener" title="The viewer in the documentation">?</a>
-    <span id="cursor-readout"></span>
-  </div>
-  </div>
-  {% if project and current_user %}
-  <aside class="notes-box" id="notes-box" data-notes-thread="radargram:{{ radargram_id }}"
-         aria-label="Notes on this radargram" hidden></aside>
-  {% endif %}
-  </div>
+    <nav class="ui-tabs ui-narrow" role="tablist" aria-label="Panels" data-tabs>
+      <button type="button" role="tab" value="display">Display</button>
+      <button type="button" role="tab" value="layers">Layers</button>
+      <button type="button" role="tab" value="map">Map</button>
+      <button type="button" role="tab" value="notes" hidden>Notes</button>
+      <button type="button" role="tab" value="metadata">Metadata</button>
+      {% if lines | length > 1 %}<button type="button" role="tab" value="lines">Lines</button>{% endif %}
+    </nav>
 
-  {#- Where a failed download explains itself, rather than the browser
-      leaving this page to render the error envelope as a document. -#}
-  <div id="download-error"></div>
-
-  {#- Someone is processing this radargram (#382): advisory, so that two
-      people do not process the same one, not a lock. app.js fills it in
-      for everyone, as the catalog's badge does. -#}
-  {% if project %}
-  <p id="processing-activity" class="processing-activity" role="status"
-     data-radargram="{{ radargram_id }}" hidden></p>
-  {% endif %}
-
-  {#- The picking toolbar. Rendered even when the catalog is not a writable
-      project, in which case it explains why rather than vanishing: a missing
-      control reads as a missing feature. -#}
-  <div class="controls picker-controls" id="picker-controls">
-    {% if writable %}
-      {#- The swatch sits inside the label so it groups with the select
-          rather than with the button after it. `aria-hidden` because the
-          colour repeats what the option text already says -- it is a
-          reminder, not information of its own. -#}
-      <label>Layer:
-        <span class="layer-swatch layer-swatch-inline" id="pick-layer-swatch"
-              aria-hidden="true"></span>
-        <select id="pick-layer"><option value="">Loading&hellip;</option></select>
-      </label>
-      {#- Hiding the interpretations to look at the radargram underneath
-          (#143). A toggle rather than a mode: it changes what is drawn and
-          nothing else, and picking brings them back by itself, since
-          drawing over lines you cannot see is not a state worth allowing.
-
-          Inside the writable branch because this is where picks are drawn
-          at all -- a reader who is not signed in has none on screen to
-          hide. `aria-pressed` carries the state for a screen reader; the
-          label says what pressing it will do. -#}
-      <button id="pick-visibility" type="button"
-              aria-pressed="{% if show_picks %}true{% else %}false{% endif %}"
-              title="Show or hide the picked lines over the radargram. Starting to pick shows them again."
-        >{% if show_picks %}Hide picks{% else %}Show picks{% endif %}</button>
-      {#- One button for the whole line-drawing gesture (#240). It starts a
-          line, becomes Finish line while one is in progress, and finishing
-          returns to selection. There is no picking mode to enter or leave,
-          so there is nothing for the label to fail to explain. Double-click
-          the last point is the second way to finish, hence the title. -#}
-      <button id="pick-toggle" type="button" aria-pressed="false"
-              title="Add a new line. While drawing, Finish line (or a double-click on the last point) completes it.">Add line</button>
-      <button id="pick-undo" type="button" disabled>Undo vertex</button>
-      <button id="pick-save" type="button" disabled>Save</button>
-      <span id="pick-status" class="pick-status"></span>
-    {% else %}
-      <span class="pick-status">
-        {% if not project %}
-          Not a Ridal project, so there is nowhere to save picks.
-          Run <code>ridal project init</code> and restart.
-        {% elif read_only_server %}
-          This server is read-only, so picks cannot be saved.
-        {% elif not current_user %}
-          <a href="/login">Sign in</a> to draw picks of your own. Everyone
-          else's are shown either way.
-        {% else %}
-          Drawing picks needs the <code>picker</code> role, and
-          <code>{{ current_user }}</code> is a {{ current_role }}.
-        {% endif %}
-      </span>
-    {% endif %}
-  </div>
-
-  {#- What carrying these picks onto this revision cost (#148).
-      A banner rather than the toast: the toast is for something that just
-      happened and goes away, and this is a standing condition of what is
-      on screen. It stays until the picks shown are the picks as drawn. -#}
-  <div class="carry-banner" id="carry-banner" role="status" aria-live="polite" hidden>
-    <strong id="carry-tier"></strong>
-    <span id="carry-headline"></span>
-    <details id="carry-detail" hidden>
-      <summary>What moved</summary>
-      <div id="carry-detail-body"></div>
-    </details>
+    <aside class="ui-dock viewer-right">
+      <div id="overview-map" data-tab="map"></div>
+      <nav class="ui-tabs ui-wide" role="tablist" aria-label="About this radargram" data-panes="viewer">
+        <button type="button" role="tab" value="notes" hidden>Notes</button>
+        <button type="button" role="tab" value="metadata">Metadata</button>
+      </nav>
+      {#- Filled by notes.js for whoever sees notes here, which is the
+          project's setting (#587); the tabs above it are hidden until then. -#}
+      {% if project and current_user %}
+      <section class="notes-box" id="notes-box" data-notes-thread="radargram:{{ radargram_id }}"
+               aria-label="Notes on this radargram" data-tab="notes" data-pane="notes"></section>
+      {% endif %}
+      <section class="viewer-metadata" id="metadata" aria-label="Metadata" data-tab="metadata" data-pane="metadata">
+        <dl class="ui-facts" id="metadata-facts"></dl>
+        <details class="ui-more" id="processing-details" hidden>
+          <summary>Processing steps</summary>
+          <ol id="processing-steps-list"></ol>
+        </details>
+        <details class="ui-more" id="processing-log-details" hidden>
+          <summary>Processing log</summary>
+          <pre id="processing-log"></pre>
+        </details>
+        <details class="ui-more" id="filepaths-details" hidden>
+          <summary>Original files</summary>
+          <ul id="filepaths-list"></ul>
+        </details>
+      </section>
+    </aside>
   </div>
 
   {#- Appears when a stored line is clicked. A sibling of the toolbar rather
@@ -708,38 +767,6 @@
     </p>
   </dialog>
 
-  {#- The radargram and the trace panel share one flex box (#181), so the
-      trace can sit beside the radargram on a wide screen and drop below it
-      when there is no room. The split resizer stays between this box and
-      the overview map, so it still means "radargram area vs map" and the
-      trace's presence does not disturb the wrap bookkeeping the #199 clamp
-      relies on. -#}
-  <div class="layout" id="viewer-layout">
-    <div class="radar-region" id="radar-region">
-      <div id="map"></div>
-      <div id="trace-resizer" role="separator" aria-orientation="vertical"
-           aria-label="Resize radargram and trace panels"
-           aria-valuemin="0" aria-valuemax="100" aria-valuenow="60" tabindex="0" hidden></div>
-      <div id="trace-view" hidden>
-        <div class="trace-header">
-          <span id="trace-label">trace: &ndash;</span>
-          <span class="trace-zoom">
-            <button type="button" id="trace-zoom-out"
-                    title="Narrower trace (smaller amplitude)">&minus;</button>
-            <button type="button" id="trace-zoom-in"
-                    title="Wider trace (larger amplitude)">+</button>
-          </span>
-        </div>
-        <canvas id="trace-canvas"></canvas>
-        <p class="trace-hint" id="trace-hint">Click the radargram to choose a trace.</p>
-      </div>
-    </div>
-    <div id="split-resizer" role="separator" aria-orientation="vertical"
-         aria-label="Resize radargram and map panels"
-         aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0"></div>
-    <div id="overview-map"></div>
-  </div>
-
   {#- The derived-item editor is built by `RIDAL.derivedEditor` (app.js) so the
       /layers page uses the same dialog and save path. It is appended to the
       body on first open rather than templated here. -#}
@@ -751,20 +778,23 @@
   {% endif %}
   {% endif %}
 
-  <dialog id="metadata-dialog">
-    <h2>Metadata</h2>
-    <table id="metadata-table"><tbody></tbody></table>
-    <details class="meta-details" id="processing-details">
-      <summary>Processing steps &amp; log</summary>
-      <ol id="processing-steps-list"></ol>
-      <pre id="processing-log"></pre>
-    </details>
-    <details class="meta-details" id="filepaths-details">
-      <summary>Original filepaths</summary>
-      <ul id="filepaths-list"></ul>
-    </details>
-    <p><button type="button" id="metadata-close">Close</button></p>
-  </dialog>
+{% endblock %}
+{% block bar %}
+  {#- Always one line tall, whatever is in it: what is under the cursor changes
+      all the time, and the radargram must not move with it. -#}
+  <footer class="ui-status viewer-status">
+    <span id="cursor-readout">
+      <span>Trace <b data-readout="trace"></b></span>
+      <span>Distance <b data-readout="distance"></b></span>
+      <span>Travel time <b data-readout="twtt"></b></span>
+      <span>Depth <b data-readout="depth"></b></span>
+      <span>Elevation <b data-readout="elevation"></b></span>
+      <span>Sample <b data-readout="sample"></b></span>
+      <span id="readout-attributes"></span>
+    </span>
+    <span class="ui-push"></span>
+    {% if writable %}<span id="pick-status" class="pick-status" role="status"></span>{% endif %}
+  </footer>
 {% endblock %}
 {% block extrascript %}
 {#- Server-side values the static viewer.js cannot know, as JSON built by

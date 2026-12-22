@@ -282,7 +282,7 @@ The elevation of a sample is then the surface `elevation` minus its `depth`.
 There are two ways to get a topographic correction:
 
 In the viewer and `ridal render`
-: The **Topographic correction** checkbox in the viewer, `ridal render
+: The **Topography** button in the viewer, `ridal render
   --topo`, and figures with `"view": "topo"` all correct the radargram while
   drawing it, from its `elevation` and `depth`. Nothing is stored, and picks
   are always drawn and saved in the uncorrected radargram's trace and sample

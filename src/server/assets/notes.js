@@ -1,8 +1,8 @@
 /* Notes and tasks on radargrams, groups and the project (#587).
  *
  * One script for both pages that show notes. On the viewer it fills the
- * notes box beside the title (`#notes-box`); on the catalog it fills the
- * badges on cards and group headings (`[data-notes-badge]`) and opens a
+ * notes at the right of the radargram (`#notes-box`); on the catalog it fills
+ * the badges on rows and group headings (`[data-notes-badge]`) and opens a
  * dialog for a group's or the project's thread (`[data-notes-open]`).
  *
  * Everything starts hidden in the templates and stays hidden for someone
@@ -19,7 +19,6 @@
    * again. Notes arrive at human speed, so this is about not missing a
    * reply in the next minute, not about being live. */
   const POLL_MS = 30000;
-  const OPEN_KEY = "ridal-notes-open";
 
   // Fields rather than `dateStyle`/`timeStyle`, which refuse to be
   // combined with `timeZoneName`, and the zone is the point.
@@ -863,39 +862,11 @@
     return { load, markSeen, jump, get data() { return data; } };
   }
 
-  /* The one-line view of a thread: counts and the latest thing said. */
-  function glance(data) {
-    const said = data.entries.filter((entry) => entry.kind !== "event" && !entry.deleted);
-    const open = said.filter((entry) => entry.kind === "task" && !entry.resolved);
-    const unread = said.some((entry) => entry.id > data.seen && entry.by !== data.you);
-    const parts = [];
-    if (!said.length) parts.push(data.may.read ? "No notes yet" : "Nothing flagged");
-    else parts.push(`${said.length} ${said.length === 1 ? "note" : "notes"}`);
-    if (open.length) parts.push(`${open.length} open ${open.length === 1 ? "task" : "tasks"}`);
-    const box = el("span");
-    box.append(parts.join(" · "));
-    if (unread) box.append(" ", el("span", "note-tag note-tag-new", "New"));
-    const latest = said[said.length - 1];
-    if (latest) box.append(el("span", "notes-latest", ` — ${latest.by}: ${snippet(latest.text, 60)}`));
-    return box;
-  }
-
-  /* The viewer's box, beside the title. */
+  /* The viewer's notes: beside the radargram on a wide screen, under it on a
+   * narrow one, behind a tab on both. The tab says how many there are, and is
+   * there only for someone who sees notes here. */
   async function mountBox(box) {
     const key = box.dataset.notesThread;
-    const toggle = el("button", "notes-toggle", "Notes");
-    toggle.type = "button";
-    toggle.setAttribute("aria-expanded", "false");
-    const line = el("span", "notes-glance");
-    // On a phone the open box is a sheet over the page, like a chat: the
-    // feed scrolls on its own and the page under it stays put.
-    const close = iconButton("close", "Close the notes", () => setOpen(false), "notes-sheet-close");
-    const bar = el("div", "notes-bar");
-    bar.append(toggle, line, close);
-    const body = el("div", "notes-body");
-    body.hidden = true;
-    box.replaceChildren(bar, body);
-
     let first;
     try {
       first = await RIDAL.fetchJson(threadUrl(key));
@@ -906,75 +877,83 @@
       throw error;
     }
     if (!first.may.read && !first.may.blind) return;
-    toggle.textContent = first.may.read ? "Notes" : "Flag a problem";
 
-    const phone = window.matchMedia("(max-width: 40rem)");
+    const tabs = document.querySelectorAll('nav [role="tab"][value="notes"]');
+    const showTab = () => RIDAL.showTab("notes");
+    /* "Notes 3", with a dot when someone else said something since. */
+    function count(data) {
+      const said = data.entries.filter((entry) => entry.kind !== "event" && !entry.deleted);
+      const open = said.filter((entry) => entry.kind === "task" && !entry.resolved).length;
+      const unread = said.some((entry) => entry.id > data.seen && entry.by !== data.you);
+      for (const tab of tabs) {
+        tab.textContent = data.may.read ? `Notes${said.length ? ` ${said.length}` : ""}` : "Flag a problem";
+        tab.classList.toggle("notes-unread", unread);
+        tab.title = [open ? `${open} open ${open === 1 ? "task" : "tasks"}` : "", unread ? "Something new since you last looked" : ""]
+          .filter(Boolean)
+          .join(". ");
+      }
+    }
+
+    const phone = window.matchMedia("(max-width: 760px)");
     const places = window.RIDAL_PLACES;
-    /* Run `task` with the radargram in sight: on a phone the open box covers
-     * it, so it closes first, and opens again after when `reopen`. */
+    /* Run `task` with the radargram in sight: on a phone the notes are under
+     * it, so the page scrolls up to it, and back after when `reopen`. */
     async function withMap(task, reopen = true) {
-      const covers = phone.matches && !body.hidden;
-      if (covers) await setOpen(false);
+      if (!phone.matches) return task();
+      document.getElementById("map").scrollIntoView({ block: "nearest" });
       const result = await task();
-      if (covers && reopen) await setOpen(true);
+      if (reopen) box.scrollIntoView({ block: "end" });
       return result;
     }
     const onLoad = (data) => places && places.setEntries(data.entries, openAt);
-    const thread = Thread(body, key, {
-      onChange: (data) => line.replaceChildren(glance(data)),
-      onLoad,
-      places,
-      withMap,
-    });
-    line.replaceChildren(glance(first));
-    box.hidden = false;
+    const thread = Thread(box, key, { onChange: count, onLoad, places, withMap });
 
-    /* Open the box at one entry, as a pin or a link does. */
+    /* Show the notes at one entry, as a pin or a link does. */
     async function openAt(id) {
-      if (body.hidden) await setOpen(true);
+      showTab();
+      if (!thread.data) await refresh();
       thread.jump(id);
     }
-    let timer = null;
     async function refresh() {
       const data = await thread.load();
       if (data) {
-        line.replaceChildren(glance(data));
+        count(data);
         await thread.markSeen();
       }
     }
-    async function setOpen(open) {
-      body.hidden = !open;
-      toggle.setAttribute("aria-expanded", String(open));
-      box.classList.toggle("notes-box-open", open);
-      document.documentElement.classList.toggle("notes-sheet-open", open);
-      if (!phone.matches) remember(OPEN_KEY, open ? "1" : "");
+
+    count(first);
+    onLoad(first);
+    for (const tab of tabs) tab.hidden = false;
+    const chosen = RIDAL.remembered("ridal.pane.viewer");
+    const linked = /^#note-(\d+)$/.exec(window.location.hash);
+    // First in the side panel unless this person chose otherwise. On a phone
+    // it would take the place of the display settings, so only when asked.
+    if (linked || window.location.hash === "#notes" || (!phone.matches && chosen !== "metadata")) showTab();
+
+    // Read, and marked as read, only while in view.
+    let timer = null;
+    RIDAL.whileShown(box, (shown) => {
       clearInterval(timer);
-      timer = null;
-      if (!open) return;
-      await refresh();
+      if (!shown) return;
+      refresh();
       timer = setInterval(() => {
         if (!document.hidden) refresh();
       }, POLL_MS);
-    }
-    toggle.addEventListener("click", () => setOpen(body.hidden));
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && !body.hidden) refresh();
     });
-    // Remembered open only where it sits beside the radargram: on a phone
-    // it would cover it on every visit.
-    const linked = /^#note-(\d+)$/.exec(window.location.hash);
-    onLoad(first);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && box.offsetParent) refresh();
+    });
+
     if (linked) {
       const id = Number(linked[1]);
       await openAt(id);
-      box.scrollIntoView({ block: "nearest" });
       const entry = first.entries.find((e) => e.id === id);
       if (places && entry && entry.place && !places.whyNot(entry.place)) {
         await withMap(() => places.show(id), false);
       }
-    } else if (window.location.hash === "#notes" || (!phone.matches && recall(OPEN_KEY) === "1")) {
-      await setOpen(true);
-      if (window.location.hash === "#notes") box.scrollIntoView({ block: "nearest" });
+    } else if (window.location.hash === "#notes") {
+      box.scrollIntoView({ block: "nearest" });
     }
   }
 

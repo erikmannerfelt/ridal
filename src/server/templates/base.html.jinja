@@ -54,7 +54,7 @@
         which was clicked by mistake when it was there (#373). -#}
     <a class="ui-brand" href="{{ page_base|safe }}/{{ profile_query }}" title="{% if in_project %}Radargram catalog{% else %}Projects{% endif %}"><img src="/static/images/logo.svg" alt="Ridal"></a>
     <span class="ui-crumb">
-      {%- if in_project %}<a href="{{ page_base|safe }}/{{ profile_query }}">{{ project_title or "Radargrams" }}</a>
+      {%- if in_project %}<a href="{{ page_base|safe }}/{{ profile_query }}{% block catalog_anchor %}{% endblock %}">{{ project_title or "Radargrams" }}</a>
       {%- elif site_name %}<a href="{{ page_base|safe }}/">{{ site_name }}</a>
       {%- else %}Ridal{% endif %}
       {%- block crumb %}{% endblock -%}

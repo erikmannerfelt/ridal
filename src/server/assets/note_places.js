@@ -74,12 +74,11 @@
   }
 
   /* The window a view was taken from: level, as `extentBetween` read it at
-   * the middle trace, where the outline follows the surface. Shrunk by a
-   * hair, or rounding would open it one zoom level further out. */
+   * the middle trace, where the outline follows the surface. */
   function windowOf({ traces: [t0, t1], samples }) {
     const [top, bottom] = samples.map((s) => window.RIDAL_TO_LATLNG((t0 + t1) / 2, s).lat);
     const [left, right] = [t0, t1].map((t) => window.RIDAL_TO_LATLNG(t, samples[0]).lng);
-    return L.latLngBounds([top, left], [bottom, right]).pad(-0.01);
+    return L.latLngBounds([top, left], [bottom, right]);
   }
 
   function drawEntry(entry, isShown) {
@@ -199,7 +198,7 @@
     forget();
     if (!was) return;
     if (was.display) await applyDisplay(was.display);
-    map.setView(was.center, was.zoom, { animate: false });
+    window.RIDAL_EXACTLY(() => map.setView(was.center, was.zoom, { animate: false }));
   }
 
   async function show(id) {
@@ -215,9 +214,11 @@
     shown = id;
     const problems = view ? await applyDisplay(view) : [];
     if (entry.place.shape === "point") {
-      map.setView(window.RIDAL_TO_LATLNG(at.traces[0], at.samples[0]), map.getZoom(), { animate: false });
+      const point = window.RIDAL_TO_LATLNG(at.traces[0], at.samples[0]);
+      window.RIDAL_EXACTLY(() => map.setView(point, map.getZoom(), { animate: false }));
     } else {
-      map.fitBounds(view ? windowOf(at) : L.latLngBounds(outline(at)).pad(0.15), { animate: false });
+      const bounds = view ? windowOf(at) : L.latLngBounds(outline(at)).pad(0.15);
+      window.RIDAL_EXACTLY(() => map.fitBounds(bounds, { animate: false }));
     }
     redraw();
     const words = [`${describe(entry.place)}, by ${entry.by || "someone"}.`, at.message, ...problems];

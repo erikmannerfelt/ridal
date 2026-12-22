@@ -335,6 +335,7 @@
     const up = (event) => finish(event.latlng);
     const key = (event) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         start = null;
         finish(null);
       }
@@ -831,8 +832,6 @@
   }
 
   opener.addEventListener('click', () => {
-    const menu = opener.closest('details');
-    if (menu) menu.open = false;
     open();
   });
   form.addEventListener('submit', (event) => event.preventDefault());

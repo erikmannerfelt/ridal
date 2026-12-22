@@ -33,8 +33,9 @@ removes the selected line, and the **Layer** menu beside it moves the line to
 another layer. **Editing help** repeats these instructions and can turn off
 the tooltips on vertices.
 
-**Hide picks** hides the lines to show the radargram underneath, and the
-layer panel at the right toggles each layer and each derived layer.
+**Picks** hides the lines to show the radargram underneath and brings them
+back, and **Layers** at the left turns each layer and each derived layer on
+and off.
 
 Picks are stored in the radargram's own trace and sample numbers rather than
 as depths or coordinates, a whole number being the centre of that trace's and
@@ -55,7 +56,7 @@ is saved as the user `default`. On a server with accounts, each person picks
 under their own name, and a `picker` only sees their own picks, so that each
 interpretation stays independent of the others. An `operator` or `admin`
 with the `picks` download scope can also show everyone else's picks with the
-contributor toggle in the layer panel.
+**Everyone's picks** under **Layers** in the viewer.
 
 ## Layers
 
@@ -159,11 +160,11 @@ Derived attribute
   but its value under the cursor is shown in the viewer's readout, and it is
   exported in its own unit beside the derived layers.
 
-Derived items are made and edited in the viewer's layer panel, where the
+Derived items are made and edited under **Layers** in the viewer, where the
 expression is previewed on the radargram while it is typed, and on the
 **Layers** page. A project-wide item needs the `operator` role, while anyone
 who can pick can keep private items of their own. An item can be **shown**
-or not when the viewer opens, and **listed** or not in the layer panel,
+or not when the viewer opens, and **listed** or not under **Layers**,
 which keeps intermediate items out of the way. A derived layer can also be
 filled toward another to shade the range between two lines.
 

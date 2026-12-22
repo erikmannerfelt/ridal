@@ -1940,17 +1940,13 @@ async fn hiding_the_interpretations_is_remembered_per_person() {
 
     let page = get(&app, &viewer_uri, Some(&student)).await;
     assert!(!viewer_flag(&page.text, "showPicks"), "{}", page.text);
-    // The button arrives saying what pressing it will do, rather than
-    // announcing the opposite until the script catches up.
-    assert!(page.text.contains(">Show picks</button>"), "{}", page.text);
-    assert!(
-        page.text.contains("aria-pressed=\"false\""),
-        "{}",
-        page.text
-    );
+    // The button arrives as it is, rather than announcing the opposite until
+    // the script catches up.
+    let button = |pressed: bool| format!(r#"id="pick-visibility" aria-pressed="{pressed}""#);
+    assert!(page.text.contains(&button(false)), "{}", page.text);
     let page = get(&app, &viewer_uri, Some(&erik)).await;
     assert!(viewer_flag(&page.text, "showPicks"), "{}", page.text);
-    assert!(page.text.contains(">Hide picks</button>"), "{}", page.text);
+    assert!(page.text.contains(&button(true)), "{}", page.text);
 
     // Ticking it again stores nothing, so the shown default keeps applying
     // rather than being frozen in.
@@ -3029,6 +3025,17 @@ async fn an_unlisted_radargram_is_absent_from_a_pickers_listing_and_present_for_
     // which is exactly what "unlisted" claims and all it claims.
     let response = get(&app, "/api/v1/datasets/line-02", Some(&student)).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.text);
+
+    // The viewer lists what is beside the open radargram, by the same rule.
+    for (user, uri, other, told) in [
+        (&student, "/view/line-01", "line-02", false),
+        (&erik, "/view/line-01", "line-02", true),
+        (&student, "/view/line-02", "line-01", true),
+    ] {
+        let page = get(&app, uri, Some(user)).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+        assert_eq!(page.text.contains(other), told, "{uri}: {}", page.text);
+    }
 }
 
 #[tokio::test]
@@ -3939,7 +3946,7 @@ async fn a_radargram_from_an_external_root_says_it_is_not_in_the_project() {
 #[tokio::test]
 #[serial_test::serial(netcdf)]
 async fn the_viewer_offers_a_radargrams_edits_to_an_operator() {
-    // #431: the catalog card's Edit menu, in the viewer, without removal.
+    // #431: the catalog's Edit menu, in the viewer, without removal.
     // Replacing and processing write the file, so as on the card they are
     // only for a radargram the project owns.
     let hash = password_hash();
@@ -3953,7 +3960,6 @@ async fn the_viewer_offers_a_radargrams_edits_to_an_operator() {
     let ours = get(&app, "/view/ours", Some(&erik)).await;
     assert_eq!(ours.status, StatusCode::OK, "{}", ours.text);
     for needle in [
-        r#"id="edit-menu""#,
         r#"data-edit-properties="ours""#,
         r#"id="properties-dialog""#,
         r#"data-replace-radargram="ours""#,
@@ -3992,7 +3998,7 @@ async fn the_viewer_offers_a_radargrams_edits_to_an_operator() {
 
     let read_only = get(&app, "/view/ours", Some(&vera)).await;
     assert_eq!(read_only.status, StatusCode::OK, "{}", read_only.text);
-    for needle in [r#"id="edit-menu""#, r#"id="properties-dialog""#] {
+    for needle in ["data-edit-properties", r#"id="properties-dialog""#] {
         assert!(
             !read_only.text.contains(needle),
             "{needle}: {}",

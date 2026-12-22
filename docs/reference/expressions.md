@@ -229,7 +229,7 @@ a limited nesting depth.
 An expression is checked when it is saved, and the editor's preview
 evaluates it before anything is stored. An item can still break after it was
 saved, for example when a layer it names is deleted. It then shows as invalid
-in the viewer's layer panel and its error is shown as its kind on the Layers
+under **Layers** in the viewer and its error is shown as its kind on the Layers
 page. It is left out of downloads and exports, and every other item keeps
 working. The most common errors are:
 

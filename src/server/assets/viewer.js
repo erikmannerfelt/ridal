@@ -144,6 +144,13 @@ function currentProfile() {
   return document.getElementById('profile-select').value;
 }
 
+/* What draws the thumbnail of another radargram: the overview profile, which
+ * by default follows the viewer profile. */
+function overviewProfile() {
+  const select = document.getElementById('profile-select');
+  return CFG.overviewProfile || select.selectedOptions[0]?.dataset.overview;
+}
+
 function chunkUrl(x, y, profile) {
   const base = RIDAL.apiPath("datasets", RADARGRAM_ID, "views", G.view, "chunks", profile, x, y);
   // The corrected view's geometry fingerprint, as a cache-busting query
@@ -346,7 +353,8 @@ function loadChunks(map, profile, scale) {
   addChunksInView(profile, scale);
 }
 
-const map = L.map('map', { crs: L.CRS.Simple, minZoom: -6, attributionControl: false });
+// The zoom buttons are in the toolbar.
+const map = L.map('map', { crs: L.CRS.Simple, minZoom: -6, attributionControl: false, zoomControl: false });
 // Published for picker.js, which draws onto this same map and needs the
 // current horizontal stretch to convert clicks to trace indices. Plain
 // globals rather than exports: these are classic scripts with no module
@@ -365,6 +373,19 @@ map.createPane("radargram-fills").style.zIndex = 401;
  * touching anything drawn over it. */
 map.createPane("radargram-image").style.zIndex = 400;
 map.createPane("radargram-lines").style.zIndex = 402;
+/* Run `move` with the map free to stop between whole zoom levels, which
+ * Leaflet otherwise rounds to: so that what is fitted fills the view, up to
+ * twice the size, and a view that is moved or restored keeps its zoom.
+ * Zooming on from there goes to whole levels again. */
+window.RIDAL_EXACTLY = function (move) {
+  map.options.zoomSnap = 0;
+  move();
+  map.options.zoomSnap = 1;
+};
+function fitExactly(bounds) {
+  window.RIDAL_EXACTLY(() => map.fitBounds(bounds, { animate: false }));
+}
+
 /* Open on the start of the radargram at full depth, not on the whole thing.
  *
  * Fitting the entire length put every chunk in the viewport at once, which
@@ -381,14 +402,14 @@ map.createPane("radargram-lines").style.zIndex = 402;
 function fitToScale(scale) {
   const fullWidth = G.rasterWidth * scale;
   if (CFG.openZoomedOut) {
-    map.fitBounds([[-G.rasterHeight, 0], [0, fullWidth]]);
+    fitExactly([[-G.rasterHeight, 0], [0, fullWidth]]);
     return;
   }
   const size = map.getSize();
   // Viewer px that span the container once the full sample range fits it.
   const widthAtFullHeight = size.y > 0 ? (G.rasterHeight * size.x) / size.y : fullWidth;
   const width = Math.min(fullWidth, widthAtFullHeight);
-  map.fitBounds([[-G.rasterHeight, 0], [0, width]]);
+  fitExactly([[-G.rasterHeight, 0], [0, width]]);
 }
 fitToScale(xScale);
 loadChunks(map, currentProfile(), xScale);
@@ -396,6 +417,12 @@ map.on('moveend zoomend', () => addChunksInView(currentProfile(), xScale));
 
 document.getElementById('profile-select').addEventListener('change', () => {
   loadChunks(map, currentProfile(), xScale);
+  // The way on to another radargram, or back, keeps the profile.
+  for (const link of document.querySelectorAll('a[data-keeps-profile], .ui-crumb a, .ui-brand')) {
+    const url = new URL(link.href);
+    url.searchParams.set('profile', currentProfile());
+    link.href = url.href;
+  }
 });
 
 document.getElementById('xscale-select').addEventListener('change', (event) => {
@@ -412,10 +439,8 @@ document.getElementById('xscale-select').addEventListener('change', (event) => {
   window.RIDAL_XSCALE = newScale;
   loadChunks(map, currentProfile(), xScale);
   redrawOverlays();
-  map.setView(
-    [center.lat, center.lng * (newScale / oldScale)],
-    map.getZoom(),
-    { animate: false },
+  window.RIDAL_EXACTLY(() =>
+    map.setView([center.lat, center.lng * (newScale / oldScale)], map.getZoom(), { animate: false }),
   );
 });
 
@@ -424,263 +449,41 @@ document.getElementById('xscale-select').addEventListener('change', (event) => {
 // that follows the viewer cursor (#121's cursor-sync feature). ---
 const overviewMap = RIDAL.basemap(L.map('overview-map'), 'overview-map');
 
-// --- The viewer's two drag handles ----------------------------------------
-//
-// `#split-resizer` sizes the radargram region against the overview map, and
-// `#trace-resizer` (inside the region) sizes the radargram against the trace
-// panel. Both are plain pointer-drag handles with keyboard and double-click
-// support.
-//
-// `.layout` is `flex-wrap: nowrap` and stacks only through the narrow-screen
-// media query, so a handle can never be hidden by the state its own drag
-// created -- the feedback loop that made #199 unrecoverable, including after
-// a browser zoom out.
+RIDAL.followSize(map);
+RIDAL.followSize(overviewMap);
 
-// Leaflet does not re-lay its tiles when its container is resized by
-// something other than a window resize event it listens for itself -- it
-// has to be told. Throttled to one call per frame since pointermove fires
-// far more often than the browser can usefully repaint.
-let invalidateQueued = false;
-function scheduleInvalidate() {
-  if (invalidateQueued) return;
-  invalidateQueued = true;
-  requestAnimationFrame(() => {
-    invalidateQueued = false;
-    // `pan: false` is load-bearing on a phone. The default re-centres the
-    // map to keep the previous centre visible, which reads as the viewer
-    // jumping -- and it fires exactly when a first tap collapses the
-    // browser's address bar and changes the 70vh map height. The picks
-    // stay put either way; only the view was moving.
-    map.invalidateSize({ pan: false });
-    overviewMap.invalidateSize({ pan: false });
-  });
-}
-
-const splitResizer = (function setupSplitResizer() {
+// --- The viewer's two drag handles: the width of the right panel, and of the
+// trace beside the radargram. The most either may take leaves the radargram
+// `MAP_MIN_PX`. ---
+const MAP_MIN_PX = 240;
+(function setupRightPanelWidth() {
   const layout = document.getElementById('viewer-layout');
-  const resizer = document.getElementById('split-resizer');
-  // The resizer sizes the whole radargram region (radargram + optional
-  // trace panel, #181) against the overview map, not `#map` alone -- so
-  // toggling the trace panel never changes what the drag means.
-  const radarEl = document.getElementById('radar-region');
-  const overviewEl = document.getElementById('overview-map');
-  // The two panes' `min-width`s in app.css.
-  const MAP_MIN_PX = 200;
-  const OVERVIEW_MIN_PX = 80;
-  const KEYBOARD_STEP_PX = 24;
-  // The last width a drag set, so a layout resize (a browser zoom, a
-  // window resize) can re-clamp it instead of leaving it overflowing.
-  let draggedPx = null;
-
-  // Read the real gutter rather than assuming `--space-4`: the clamp has
-  // to leave room for both gaps on the side-by-side line.
-  function layoutGapPx() {
-    const gap = parseFloat(getComputedStyle(layout).columnGap);
-    return Number.isFinite(gap) ? gap : 16;
-  }
-
-  // The region's own minimum, from CSS: 200px of radargram, or the sum of
-  // radargram, trace handle, trace panel and gutters when the trace is
-  // open. Reading it back is what keeps the drag from shrinking the region
-  // past the point where the trace would be pushed onto its own row.
-  function radarMinPx() {
-    const min = parseFloat(getComputedStyle(radarEl).minWidth);
-    return Number.isFinite(min) ? min : MAP_MIN_PX;
-  }
-
-  function setMapBasisPx(px) {
-    const layoutWidth = layout.getBoundingClientRect().width;
-    const resizerWidth = resizer.getBoundingClientRect().width;
-    const minPx = radarMinPx();
-    // What the drag may leave for the radargram region: everything except
-    // the resizer, the overview pane's minimum, and the two gutters that
-    // separate the three items. The overview's *outer* minimum is used,
-    // not its `min-width`: with the default `box-sizing: content-box` its
-    // 1px border sits outside the flex-basis, and that unaccounted 2px was
-    // exactly enough to push a full-right drag across the old wrap
-    // threshold (#199's bug). The trailing `- 1` is a sub-pixel guard.
-    const overviewOuter =
-      OVERVIEW_MIN_PX + Math.max(0, overviewEl.offsetWidth - overviewEl.clientWidth);
-    const maxPx = Math.max(
-      minPx,
-      layoutWidth - resizerWidth - overviewOuter - 2 * layoutGapPx() - 1,
-    );
-    const clamped = Math.min(Math.max(px, minPx), maxPx);
-    draggedPx = clamped;
-    // `0 0 <px>` (not just flex-basis) zeroes out grow/shrink on this
-    // pane specifically, so the drag result is exactly what was set --
-    // the overview pane's own flex:1 absorbs whatever space is left.
-    radarEl.style.flex = `0 0 ${clamped}px`;
-    resizer.setAttribute(
-      'aria-valuenow',
-      Math.round((clamped / (layoutWidth - resizerWidth)) * 100),
-    );
-    scheduleInvalidate();
-  }
-
-  let dragging = false;
-  resizer.addEventListener('pointerdown', (event) => {
-    dragging = true;
-    resizer.setPointerCapture(event.pointerId);
-  });
-  resizer.addEventListener('pointermove', (event) => {
-    if (!dragging) return;
-    setMapBasisPx(event.clientX - layout.getBoundingClientRect().left);
-  });
-  resizer.addEventListener('pointerup', (event) => {
-    dragging = false;
-    resizer.releasePointerCapture(event.pointerId);
-  });
-
-  resizer.addEventListener('keydown', (event) => {
-    const currentPx = radarEl.getBoundingClientRect().width;
-    if (event.key === 'ArrowLeft') {
-      setMapBasisPx(currentPx - KEYBOARD_STEP_PX);
-      event.preventDefault();
-    } else if (event.key === 'ArrowRight') {
-      setMapBasisPx(currentPx + KEYBOARD_STEP_PX);
-      event.preventDefault();
-    }
-  });
-
-  // The way back to the default split.
-  resizer.addEventListener('dblclick', () => {
-    draggedPx = null;
-    radarEl.style.flex = '';
-    scheduleInvalidate();
-  });
-
-  // When the layout stacks (narrow screen), a fixed region width would
-  // overflow; drop it and restore it if the layout widens again.
-  const narrowQuery = window.matchMedia('(max-width: 40rem)');
-  function applyNarrowState() {
-    if (narrowQuery.matches) {
-      radarEl.style.flex = '';
-    } else if (draggedPx !== null) {
-      setMapBasisPx(draggedPx);
-    }
-  }
-  narrowQuery.addEventListener('change', applyNarrowState);
-
-  new ResizeObserver(() => {
-    applyNarrowState();
-    scheduleInvalidate();
-  }).observe(layout);
-
-  return {
-    // Re-clamp the stored width after the region's own minimum changed
-    // (the trace panel opening or closing), so the drag state and the
-    // rendered width agree.
-    reclamp() {
-      if (draggedPx !== null) setMapBasisPx(draggedPx);
+  const panel = document.querySelector('.viewer-right');
+  const middle = document.querySelector('.viewer-middle');
+  const fit = RIDAL.widthHandle(document.getElementById('split-resizer'), 'ridal.viewer.side', {
+    limits: () => [240, Math.max(240, middle.clientWidth + panel.clientWidth - MAP_MIN_PX)],
+    width: () => panel.offsetWidth,
+    apply: (px) => {
+      if (px === null) layout.style.removeProperty('--ui-side');
+      else layout.style.setProperty('--ui-side', `${Math.round(px)}px`);
     },
-  };
+  });
+  window.addEventListener('resize', fit);
 })();
 
-// The handle between the radargram and the trace panel. It keeps its 8px in
-// the flex line when hidden (`.is-hidden` uses `visibility`), so hiding it
-// cannot change whether the trace panel wraps below the radargram.
-const traceResizer = (function setupTraceResizer() {
+const fitTraceWidth = (function setupTraceWidth() {
   const region = document.getElementById('radar-region');
-  const resizer = document.getElementById('trace-resizer');
-  const mapEl = document.getElementById('map');
-  const traceEl = document.getElementById('trace-view');
-  const MAP_MIN_PX = 200;
-  const TRACE_MIN_PX = 160;
-  const KEYBOARD_STEP_PX = 24;
-  let draggedPx = null;
-
-  function gapPx() {
-    const gap = parseFloat(getComputedStyle(region).columnGap);
-    return Number.isFinite(gap) ? gap : 16;
-  }
-
-  // True when the region is too narrow for map and trace side by side, so
-  // the trace has dropped below and a horizontal handle makes no sense.
-  function wrapped() {
-    return mapEl.offsetTop !== traceEl.offsetTop;
-  }
-
-  function refresh() {
-    resizer.classList.toggle('is-hidden', traceEl.hidden || wrapped());
-  }
-
-  function setMapPx(px) {
-    const regionWidth = region.getBoundingClientRect().width;
-    const resizerWidth = resizer.getBoundingClientRect().width;
-    // Both panes' *outer* minima: each has a 1px border that
-    // `box-sizing: content-box` keeps outside the flex-basis, so the line
-    // is 2px wider on each side than the basis suggests. Missing that was
-    // what wrapped the trace below the radargram at the drag's limit.
-    const traceOuter =
-      TRACE_MIN_PX + Math.max(0, traceEl.offsetWidth - traceEl.clientWidth);
-    const mapOuter = Math.max(0, mapEl.offsetWidth - mapEl.clientWidth);
-    const maxPx = Math.max(
-      MAP_MIN_PX,
-      regionWidth - resizerWidth - traceOuter - mapOuter - 2 * gapPx() - 1,
-    );
-    const clamped = Math.min(Math.max(px, MAP_MIN_PX), maxPx);
-    draggedPx = clamped;
-    mapEl.style.flex = `0 0 ${clamped}px`;
-    resizer.setAttribute(
-      'aria-valuenow',
-      Math.round((clamped / Math.max(1, regionWidth - resizerWidth)) * 100),
-    );
-    scheduleInvalidate();
-  }
-
-  let dragging = false;
-  resizer.addEventListener('pointerdown', (event) => {
-    dragging = true;
-    resizer.setPointerCapture(event.pointerId);
-  });
-  resizer.addEventListener('pointermove', (event) => {
-    if (!dragging) return;
-    setMapPx(event.clientX - region.getBoundingClientRect().left);
-  });
-  resizer.addEventListener('pointerup', (event) => {
-    dragging = false;
-    resizer.releasePointerCapture(event.pointerId);
-  });
-
-  resizer.addEventListener('keydown', (event) => {
-    const currentPx = mapEl.getBoundingClientRect().width;
-    if (event.key === 'ArrowLeft') {
-      setMapPx(currentPx - KEYBOARD_STEP_PX);
-      event.preventDefault();
-    } else if (event.key === 'ArrowRight') {
-      setMapPx(currentPx + KEYBOARD_STEP_PX);
-      event.preventDefault();
-    }
-  });
-
-  resizer.addEventListener('dblclick', () => {
-    draggedPx = null;
-    mapEl.style.flex = '';
-    scheduleInvalidate();
-  });
-
-  new ResizeObserver(() => {
-    if (draggedPx !== null && !wrapped()) setMapPx(draggedPx);
-    refresh();
-    scheduleInvalidate();
-  }).observe(region);
-  refresh();
-
-  return {
-    // Called by the trace panel's own toggle, which is the only thing that
-    // decides whether there is a trace to resize against.
-    setEnabled(on) {
-      resizer.hidden = !on;
-      refresh();
+  const panel = document.getElementById('trace-view');
+  const fit = RIDAL.widthHandle(document.getElementById('trace-resizer'), 'ridal.viewer.trace', {
+    limits: () => [90, Math.max(90, region.clientWidth - MAP_MIN_PX)],
+    width: () => panel.offsetWidth,
+    apply: (px) => {
+      panel.style.width = px === null ? '' : `${Math.round(px)}px`;
     },
-  };
+  });
+  new ResizeObserver(fit).observe(region);
+  return fit;
 })();
-
-// The radargram's own size can change without the region's (a phone's
-// address bar hiding changes its height, not the region's width), and
-// Leaflet has to be told about any of it.
-new ResizeObserver(() => scheduleInvalidate()).observe(document.getElementById('map'));
 
 let ownTrack = null;
 const cursorMarker = L.circleMarker([0, 0], {
@@ -696,6 +499,8 @@ function fitOverviewToTrack(track) {
   const points = lines.flat();
   if (points.length > 0) {
     overviewMap.fitBounds(points);
+    // Behind a tab it has no size to fit them to until it is shown.
+    if (!overviewMap.getSize().x) overviewMap.once('resize', () => fitOverviewToTrack(track));
   } else {
     overviewMap.setView([0, 0], 2);
   }
@@ -746,7 +551,7 @@ if (GROUP) {
             // radargram without reloading, so the popup has to be built
             // when it opens rather than when the track is drawn.
             .bindPopup(() =>
-              RIDAL.popupContent(siblingId, info.effective_label, currentProfile()),
+              RIDAL.popupContent(siblingId, info.effective_label, currentProfile(), overviewProfile()),
             )
             .addTo(overviewMap);
           const visible = L.polyline(latlngs, {
@@ -847,7 +652,7 @@ const traceView = (() => {
   const zoomIn = document.getElementById('trace-zoom-in');
   const zoomOut = document.getElementById('trace-zoom-out');
   const mapEl = document.getElementById('map');
-  const regionEl = document.getElementById('radar-region');
+  const handle = document.getElementById('trace-resizer');
   const ctx = canvas.getContext('2d');
 
   // Trace index -> column. Bounded so a long session clicking across a
@@ -879,8 +684,6 @@ const traceView = (() => {
   let cursorQueued = false;
   let drawQueued = false;
   let animationRaf = 0;
-
-  toggle.hidden = false;
 
   // A vertical marker on the radargram at the selected trace, so it is
   // obvious where the trace panel is reading from. It lives in a pane of
@@ -922,18 +725,13 @@ const traceView = (() => {
   function setOn(value) {
     on = value;
     panel.hidden = !on;
-    // The region's own minimum changes with the trace panel: without the
-    // class, the split resizer could shrink the region to the radargram's
-    // minimum alone and push the trace onto its own row.
-    regionEl.classList.toggle('has-trace', on);
-    splitResizer.reclamp();
+    handle.hidden = !on;
     toggle.setAttribute('aria-pressed', String(on));
-    toggle.textContent = on ? 'Hide trace view' : 'Trace view';
-    traceResizer.setEnabled(on);
+    fitTraceWidth();
     updateTraceLine();
     // The radargram's width changes when the panel appears and Leaflet has
-    // to be told. The region's observer would catch it a frame later, which
-    // can leave a gutter of stale tiles.
+    // to be told. Its own observer would catch it a frame later, which can
+    // leave a gutter of stale tiles.
     map.invalidateSize({ pan: false });
     if (on) draw();
   }
@@ -1028,7 +826,7 @@ const traceView = (() => {
     cursorRow = null;
     hint.hidden = true;
     clearError();
-    label.textContent = `trace: ${selected}`;
+    label.textContent = `Trace ${selected}`;
     updateTraceLine();
     const token = ++pending;
     columnFor(selected)
@@ -1132,9 +930,7 @@ const traceView = (() => {
     const xOf = (amplitude) => width / 2 + (amplitude / columnPeak) * half;
     const yOf = (sample) => ((sample - sampleTop) / span) * height;
 
-    const accent =
-      getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim() ||
-      '#1f6f8b';
+    const accent = getComputedStyle(canvas).color;
 
     ctx.save();
     ctx.beginPath();
@@ -1226,23 +1022,23 @@ const traceView = (() => {
   return { setCursorRow };
 })();
 
-const readout = document.getElementById('cursor-readout');
-// Seeded, and never blanked below, so the readout always occupies exactly
-// one line. An empty readout used to take no width, sit on the controls
-// row, and then wrap to a row of its own the moment it was populated --
-// growing the whole controls block and shifting the radargram down by a
-// line. On a phone that happens on every tap: moving a finger from the map
-// to a button fires `mouseout` (blank, shift up), tapping the map fires
-// `mousemove` (populate, shift down). It made the first tap on any control
-// land on whatever had just moved out from under it, and put a placed
-// vertex a line higher than where it was tapped.
-readout.textContent = `trace - / ${SOURCE_WIDTH} · sample - / ${SOURCE_HEIGHT}`;
-map.on('mousemove', (event) => {
+// Each value has its own place in the bar at the bottom, wide enough for it,
+// so nothing there moves while the cursor does. The last reading stays when
+// the cursor leaves: on a touch screen it is only readable *after* the finger
+// lifts.
+const readout = {};
+for (const node of document.querySelectorAll('[data-readout]')) {
+  readout[node.dataset.readout] = (text) => {
+    node.textContent = text ?? '–';
+  };
+  readout[node.dataset.readout](null);
+}
+const readoutAttributes = document.getElementById('readout-attributes');
+map.on('mousemove', (event) => {map.on('mousemove', (event) => {
   const viewerX = event.latlng.lng / xScale;
   const viewerY = -event.latlng.lat;
   if (viewerX < 0 || viewerX > G.rasterWidth || viewerY < 0 || viewerY > G.rasterHeight) {
     cursorMarker.setStyle({ opacity: 0 });
-    readout.textContent = '';
     return;
   }
   // Distance/TWTT/depth are all indexed by *source* sample, so a raster
@@ -1254,42 +1050,29 @@ map.on('mousemove', (event) => {
   // sample: the panel re-applies its own trace's shift (#181).
   traceView.setCursorRow(viewerY);
 
-  let text = `trace ${Math.round(traceIndex)} / ${SOURCE_WIDTH}`;
+  readout.trace(String(Math.round(traceIndex)));
   // In the corrected view the raster is taller than a trace, so a row
   // above or below this trace's own samples has no sample (#542).
   const sample = Math.round(sampleIndex);
-  const sampleText = sample >= 0 && sample < SOURCE_HEIGHT ? sample : '-';
-  text += ` · sample ${sampleText} / ${SOURCE_HEIGHT}`;
-  if (axes) {
-    const distance = axisValue(axes.distance, traceIndex);
-    const twtt = axisValue(axes.twtt, sampleIndex);
-    const depth = axisValue(axes.depth, sampleIndex);
-    // Labelled like every other term: distance and depth are both in
-    // metres, so an unlabelled one next to `depth` is two numbers in the
-    // same unit with nothing saying which is which. Abbreviated to match
-    // `elev.` and keep the line from wrapping on a phone.
-    if (distance !== null) text += ` · dist. ${distance.toFixed(1)} m`;
-    if (twtt !== null) text += ` · TWTT ${twtt.toFixed(1)} ns`;
-    if (depth !== null) text += ` · depth ${depth.toFixed(1)} m`;
-    // Point elevation = this trace's own surface elevation minus this
-    // sample's depth -- shown in every view, not only the corrected one,
-    // since the point of it is to let someone read off a radargram's raw
-    // `elevation` values (spikes included) well enough to set a trusted
-    // range for the corrected view in the catalog's properties dialog.
-    // `axes.elevation` is per-*trace*, so it is looked up by trace index
-    // even though `axisValue` is the same helper the per-sample axes use.
-    const surfaceElevation = axisValue(axes.elevation, traceIndex);
-    if (surfaceElevation !== null && depth !== null) {
-      text += ` · elev. ${(surfaceElevation - depth).toFixed(1)} m`;
-    }
-  }
+  readout.sample(sample >= 0 && sample < SOURCE_HEIGHT ? String(sample) : null);
+  const withUnit = (value, unit) => (value === null ? null : `${value.toFixed(1)} ${unit}`);
+  const depth = axisValue(axes?.depth, sampleIndex);
+  readout.distance(withUnit(axisValue(axes?.distance, traceIndex), 'm'));
+  readout.twtt(withUnit(axisValue(axes?.twtt, sampleIndex), 'ns'));
+  readout.depth(withUnit(depth, 'm'));
+  // Point elevation = this trace's own surface elevation minus this
+  // sample's depth -- shown in every view, not only the corrected one,
+  // since the point of it is to let someone read off a radargram's raw
+  // `elevation` values (spikes included) well enough to set a trusted
+  // range for the corrected view in the properties dialog. `axes.elevation`
+  // is per-*trace*, so it is looked up by trace index even though
+  // `axisValue` is the same helper the per-sample axes use.
+  const surface = axisValue(axes?.elevation, traceIndex);
+  readout.elevation(withUnit(surface === null || depth === null ? null : surface - depth, 'm'));
   // Listed derived attributes at this trace (#280), from panel.js's cache.
-  if (window.RIDAL_ATTRIBUTE_READOUT) {
-    for (const term of window.RIDAL_ATTRIBUTE_READOUT(traceIndex)) {
-      text += ` · ${term}`;
-    }
-  }
-  readout.textContent = text;
+  readoutAttributes.textContent = window.RIDAL_ATTRIBUTE_READOUT
+    ? window.RIDAL_ATTRIBUTE_READOUT(traceIndex).join('   ')
+    : '';
 
   if (ownTrack) {
     const pos = locateTrace(ownTrack, traceIndex);
@@ -1301,78 +1084,75 @@ map.on('mousemove', (event) => {
 });
 map.on('mouseout', () => {
   cursorMarker.setStyle({ opacity: 0 });
+});
   // The last reading deliberately stays. Blanking it resized the controls
   // block (see the seed above), and keeping it is better anyway: on a touch
   // screen the value is only readable *after* the finger lifts.
 });
 
-// --- Metadata dialog: a button opening a <dialog> with the server's
-// curated, human-readable attribute view (prettified labels, merged
-// units, rounded floats -- see routes.rs::build_metadata_entries),
-// plus the processing steps/log in their own <details>. ---
-const dialog = document.getElementById('metadata-dialog');
-document.getElementById('metadata-button').addEventListener('click', () => {
-  RIDAL.fetchJson(RIDAL.apiPath("datasets", RADARGRAM_ID, "attributes"))
-    .then((data) => {
-      const tbody = document.querySelector('#metadata-table tbody');
-      tbody.innerHTML = '';
-      data.entries.forEach(({ label, value }) => {
-        const row = document.createElement('tr');
-        const keyCell = document.createElement('th');
-        keyCell.textContent = label;
-        const valCell = document.createElement('td');
-        valCell.textContent = value;
-        row.append(keyCell, valCell);
-        tbody.appendChild(row);
-      });
+// --- Metadata: the server's curated, human-readable attribute view
+// (prettified labels, merged units, rounded floats -- see
+// routes.rs::build_metadata_entries), then the processing steps, the log and
+// the files. Asked for when it first comes into view. ---
+(function setupMetadata() {
+  const panel = document.getElementById('metadata');
+  const facts = document.getElementById('metadata-facts');
+  let asked = false;
 
-      const stepsList = document.getElementById('processing-steps-list');
-      stepsList.innerHTML = '';
-      data.processing_steps.forEach((step) => {
+  function listed(id, items) {
+    document.getElementById(id).replaceChildren(
+      ...items.map((item) => {
         const li = document.createElement('li');
-        li.textContent = step;
-        stepsList.appendChild(li);
-      });
+        li.textContent = item;
+        return li;
+      }),
+    );
+  }
 
-      // The log is `step (duration: Xs):\tdetail\n...` -- split on
-      // newlines, then turn each step's embedded tab into its own
-      // indented line, so it renders as one line per step detail
-      // instead of collapsing into an unreadable run-on paragraph.
-      const logLines = data.processing_log
-        .split('\n')
-        .map((line) => line.replace(/\t/g, '\n  '));
-      document.getElementById('processing-log').textContent = logLines.join('\n');
+  async function load() {
+    let data;
+    try {
+      data = await RIDAL.fetchJson(RIDAL.apiPath("datasets", RADARGRAM_ID, "attributes"));
+    } catch (error) {
+      asked = false;
+      const said = document.createElement('dd');
+      said.className = 'ui-error';
+      said.textContent = `Could not load the metadata: ${error.message}`;
+      facts.replaceChildren(said);
+      return;
+    }
+    facts.replaceChildren(
+      ...data.entries.flatMap(({ label, value }) => {
+        const name = document.createElement('dt');
+        name.textContent = label;
+        const said = document.createElement('dd');
+        said.textContent = value;
+        return [name, said];
+      }),
+    );
+    listed('processing-steps-list', data.processing_steps);
+    // The log is `step (duration: Xs):\tdetail\n...` -- split on newlines,
+    // then turn each step's embedded tab into its own indented line, so it
+    // renders as one line per step detail instead of collapsing into an
+    // unreadable run-on paragraph.
+    document.getElementById('processing-log').textContent = data.processing_log
+      .split('\n')
+      .map((line) => line.replace(/\t/g, '\n  '))
+      .join('\n');
+    // An acquisition that merged many inputs can have an arbitrarily long
+    // list of arbitrarily long paths, hence its own fold.
+    listed('filepaths-list', data.original_filepaths);
+    document.getElementById('processing-details').hidden = !data.processing_steps.length;
+    document.getElementById('processing-log-details').hidden = !data.processing_log;
+    document.getElementById('filepaths-details').hidden = !data.original_filepaths.length;
+  }
 
-      // Its own <details>, not a metadata-table row: an acquisition
-      // that merged many inputs can have an arbitrarily long list of
-      // arbitrarily long paths.
-      const filepathsList = document.getElementById('filepaths-list');
-      filepathsList.innerHTML = '';
-      data.original_filepaths.forEach((path) => {
-        const li = document.createElement('li');
-        li.textContent = path;
-        filepathsList.appendChild(li);
-      });
-
-      dialog.showModal();
-    })
-    .catch((error) => {
-      // The button did nothing visible on failure before; now the
-      // dialog opens and says why, which is the whole point of having a
-      // structured error envelope.
-      const tbody = document.querySelector('#metadata-table tbody');
-      tbody.innerHTML = '';
-      const row = document.createElement('tr');
-      const cell = document.createElement('td');
-      cell.colSpan = 2;
-      cell.className = 'error-text';
-      cell.textContent = `Could not load metadata: ${error.message}`;
-      row.appendChild(cell);
-      tbody.appendChild(row);
-      dialog.showModal();
-    });
-});
-document.getElementById('metadata-close').addEventListener('click', () => dialog.close());
+  RIDAL.whileShown(panel, (shown) => {
+    if (!shown || asked) return;
+    asked = true;
+    load();
+  });
+})();
 
 /* --- Downloads -----------------------------------------------------------
  *
@@ -1395,7 +1175,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
    * rather than throwing the viewer away to render the error envelope as
    * a document. `dl-radargram` is the exception and says why. */
   const go = (url) => {
-    menu.open = false;
     return RIDAL.download(url, 'download-error');
   };
 
@@ -1409,8 +1188,7 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
         'Save your picks first -- a download is built from the saved ' +
           'interpretation, not from what is on screen.',
       );
-      menu.open = false;
-      return true;
+        return true;
     }
     return false;
   }
@@ -1426,13 +1204,11 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
    * fetching into a blob here would undo. It also has no failure a person
    * can act on: the permission cases never reach the menu. */
   bind('dl-radargram', () => {
-    menu.open = false;
     window.location.href = `${datasetUrl}/download`;
   });
   /* A navigation for the same reason: raw data runs to several GB and is
    * streamed as the zip is written (#460). */
   bind('dl-raw-data', () => {
-    menu.open = false;
     window.location.href = `${RIDAL.apiPath("sources", RADARGRAM_ID)}/raw.zip`;
   });
   bind('dl-raw', () => {
@@ -1443,7 +1219,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
   const pointsDialog = document.getElementById('download-dialog');
   bind('dl-points', () => {
     if (picksAreStale()) return;
-    menu.open = false;
     pointsDialog.showModal();
   });
   document
@@ -1470,7 +1245,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
   // --- Derived layer points ---
   const derivedDialog = document.getElementById('derived-download-dialog');
   bind('dl-derived-points', () => {
-    menu.open = false;
     derivedDialog.showModal();
   });
   document
@@ -1586,7 +1360,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
   });
 
   bind('dl-image', () => {
-    menu.open = false;
     // Re-offered and re-estimated on open, not only on width/format
     // change: the corrected view can have been toggled since the dialog
     // last recomputed, which changes the height and so the largest width.
@@ -1626,15 +1399,11 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
  * Deliberately not persisted: this is a momentary "let me see my lines"
  * action, and a viewer that opened with no radargram and no explanation
  * would read as a broken render.
- *
- * A checkbox in the Display menu since #439, revealed here so a page
- * without JavaScript does not offer a dead control.
  */
 (function setupRadargramToggle() {
   const toggle = document.getElementById('radargram-visible');
   if (!toggle) return;
 
-  toggle.closest('li').hidden = false;
   toggle.addEventListener('change', () => {
     // `radargramVisible` is the one copy of this state, because
     // `addChunksInView` reads it too; a second flag here could disagree
@@ -1660,8 +1429,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
  * `seismic` it would change the hues that encode sign, not just the level.
  */
 (function setupDisplayAdjustment() {
-  const menu = document.getElementById('display-menu');
-  if (!menu) return;
   const pane = map.getPane('radargram-image');
   const select = document.getElementById('profile-select');
   const contrast = document.getElementById('display-contrast');
@@ -1671,7 +1438,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
   const note = document.getElementById('display-note');
   const reset = document.getElementById('display-reset');
   const STORAGE_KEY = 'ridal.display.v1';
-  const DEFAULT_NOTE = note.textContent;
 
   // Storage can be absent or throw (private windows, blocked site data),
   // and the adjustment is a convenience: it then simply is not remembered.
@@ -1703,11 +1469,11 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
     brightnessValue.textContent = b.toFixed(2);
     const adjusted = !(c === 1 && b === 1) && !isColormapped();
     pane.style.filter = adjusted ? `contrast(${c}) brightness(${b})` : '';
-    // The summary names the profile, and says so while an adjustment is in
+    // The heading names the profile, and says so while an adjustment is in
     // effect, so a radargram that looks off is not mistaken for a bad
     // render.
-    menu.querySelector('summary').textContent =
-      `Display: ${profileDisplayName()}${adjusted ? ' (adjusted)' : ''}`;
+    document.getElementById('display-name').textContent =
+      `${profileDisplayName()}${adjusted ? ', adjusted' : ''}`;
   }
 
   /* A personal profile by its name without the prefix, as the select lists
@@ -1749,7 +1515,7 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
     contrast.disabled = off;
     brightness.disabled = off;
     reset.disabled = off;
-    note.textContent = off ? 'Not available for colormapped profiles, where it would change the colours.' : DEFAULT_NOTE;
+    note.hidden = !off;
     apply();
   }
 
@@ -1785,9 +1551,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
     },
   };
 
-  menu.querySelectorAll('.display-adjust').forEach((row) => {
-    row.hidden = false;
-  });
   restore();
 })();
 
@@ -1839,7 +1602,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
   map.on('zoomend', apply);
   document.getElementById('xscale-select').addEventListener('change', apply);
 
-  toggle.closest('li').hidden = false;
   apply();
 })();
 
@@ -1847,20 +1609,19 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
  *
  * A render-time-only vertical shear of the existing `data` array -- see
  * `src/render/topo.rs`'s module docs for the geometry. Nothing here is
- * precomputed or stored; toggling the checkbox changes which view the
+ * precomputed or stored; the button changes which view the
  * viewer requests chunks/overviews from and updates the shared
  * `window.RIDAL_GEOMETRY` picker.js reads for placing and drawing picks.
  */
 (function setupTopoView() {
   const toggle = document.getElementById('topo-toggle');
-  const row = document.getElementById('topo-toggle-row');
   const recentreButton = document.getElementById('topo-recentre');
-  if (!toggle) return;
+  const press = (on) => toggle.setAttribute('aria-pressed', String(on));
 
   const geometryUrl = RIDAL.apiPath("datasets", RADARGRAM_ID, "views", "topo", "geometry");
 
   /* Fetch and validate the geometry. Returns the parsed body on success;
-   * on failure, disables the checkbox with the reason as its `title` and
+   * on failure, disables the button with the reason as its `title` and
    * returns null -- the rule that unavailability must never be silent.
    *
    * How loudly depends on what can fix it, which the server says in the
@@ -1869,22 +1630,18 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
    * - `topo_window_invalid` -- the project's configured floor/cap is what
    *   excludes the data. Somebody set that, it is wrong, and editing it
    *   fixes it, so it gets a visible warning naming the reason. A
-   *   checkbox that merely refuses to enable is how this was reported:
+   *   button that merely refuses to enable is how this was reported:
    *   the cause was real, actionable, and only in a tooltip.
    * - anything else -- the radargram itself cannot support the view (no
    *   `elevation`, no `depth`). Nothing to act on, so the disabled
-   *   checkbox explaining itself on hover is the whole story; a banner on
+   *   button explaining itself on hover is the whole story; a banner on
    *   every such file would be noise.
    */
   const WARNING_HOST = 'download-error';
 
-  /* Explain the control's state on both halves of it. Leaving the reason
-   * only on the label meant the checkbox itself kept whatever the template
-   * rendered ("Checking availability…") forever, so hovering the thing you
-   * just failed to tick explained nothing. */
+  const TITLE = 'Draw each trace at the elevation of the surface it was recorded on';
   function setReason(reason) {
-    row.title = reason;
-    toggle.title = reason;
+    toggle.title = reason || TITLE;
   }
 
   async function fetchGeometry() {
@@ -1895,10 +1652,9 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
         const reason =
           failure?.error?.message || RIDAL.upstreamMessage(response.status);
         const recoverable = failure?.error?.code === 'topo_window_invalid';
-        toggle.checked = false;
-        // A bad window stays *enabled*: the fix is in the catalog's
+        // A bad window stays *enabled*: the fix is in the
         // properties dialog, the geometry is re-fetched on every toggle,
-        // and so ticking the box again is how you find out you fixed it.
+        // and so pressing it again is how you find out you fixed it.
         // Disabling it would leave the one recoverable failure with no way
         // to retry short of a reload. An unsupported file has nothing to
         // retry and stays disabled.
@@ -1916,7 +1672,6 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
       toggle.disabled = false;
       return await response.json();
     } catch (error) {
-      toggle.checked = false;
       // A transport failure is recoverable too -- the server may simply
       // have been restarting -- so the control stays usable.
       toggle.disabled = false;
@@ -1966,7 +1721,7 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
     RIDAL.reportProblem(
       WARNING_HOST,
       `Topographic correction: ${notes.join('; ')}. ` +
-        "The catalog page's properties dialog sets the floor and surface cap.",
+        "The properties dialog sets the floor and surface cap.",
       'note',
     );
   }
@@ -2009,10 +1764,10 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
       G.fingerprint = null;
       mapEl.classList.remove('map-topo');
     }
-    recentreButton.hidden = G.view !== "topo";
+    recentreButton.disabled = G.view !== "topo";
 
     const newLat = -indexToRaster(trace, sourceSample)[1];
-    map.setView([newLat, center.lng], map.getZoom(), { animate: false });
+    window.RIDAL_EXACTLY(() => map.setView([newLat, center.lng], map.getZoom(), { animate: false }));
 
     loadChunks(map, currentProfile(), xScale);
     redrawOverlays();
@@ -2045,13 +1800,10 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
     const bandTop = Math.max(0, lo);
     const bandBottom = Math.min(hi + G.sourceHeight, G.rasterHeight);
     if (bandBottom <= bandTop) return;
-    map.fitBounds(
-      [
-        [-bandBottom, bounds.getWest()],
-        [-bandTop, bounds.getEast()],
-      ],
-      { animate: false },
-    );
+    fitExactly([
+      [-bandBottom, bounds.getWest()],
+      [-bandTop, bounds.getEast()],
+    ]);
   }
 
   async function setTopo(on) {
@@ -2061,16 +1813,15 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
     // take effect the next time this view is turned on.
     const geometry = on ? await fetchGeometry() : null;
     if (on && !geometry) {
-      toggle.checked = false;
       toggle.disabled = false;
       return;
     }
-    toggle.checked = on;
+    press(on);
     applyView(on, geometry);
     toggle.disabled = false;
   }
 
-  toggle.addEventListener('change', () => setTopo(toggle.checked));
+  toggle.addEventListener('click', () => setTopo(G.view !== 'topo'));
 
   /* Switch the view from a script (#593). Resolves to whether it is now as
    * asked. */
@@ -2081,8 +1832,65 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
 
   recentreButton.addEventListener('click', recentreToData);
 
-  // Availability check on load, so the checkbox starts in its correct
+  // Availability check on load, so the button starts in its correct
   // state (disabled with a reason, or enabled) rather than offering a
   // view that will only fail on the first toggle.
   fetchGeometry();
 })();
+
+/* --- The view: zoom, the whole line, full screen --------------------------- */
+(function setupView() {
+  const main = document.getElementById('viewer-layout');
+  const button = document.getElementById('full-screen');
+  const root = document.documentElement;
+  const isFull = () => document.body.classList.contains('viewer-full');
+
+  /* The radargram takes the whole page at once, and the browser is then asked
+   * for the whole screen. Where it refuses (an iPhone, some embeds), the page
+   * is it. The sides come back as they were: they are only hidden. */
+  function setFull(on) {
+    document.body.classList.toggle('viewer-full', on);
+    button.setAttribute('aria-pressed', String(on));
+    button.querySelector('span').textContent = on ? 'Exit full screen' : 'Full screen';
+    main.scrollIntoView({ block: 'nearest' });
+    map.invalidateSize({ pan: false });
+  }
+  function toggleFull() {
+    const on = !isFull();
+    setFull(on);
+    if (on) root.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && isFull()) setFull(false);
+  });
+  // On the window, so whatever else Escape is for has had it first and said
+  // so with `preventDefault`.
+  window.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.target.closest?.('input, select, textarea, dialog')) return;
+    if (event.key === 'f' || event.key === 'F') toggleFull();
+    if (event.key === 'Escape' && isFull()) toggleFull();
+  });
+
+  const views = {
+    in: () => map.zoomIn(),
+    out: () => map.zoomOut(),
+    whole: () => fitExactly([[-G.rasterHeight, 0], [0, G.rasterWidth * xScale]]),
+    // The height of the radargram, where along it the view already is.
+    depth: () => {
+      const at = map.getCenter().lng;
+      fitExactly([[-G.rasterHeight, at], [0, at + 1]]);
+    },
+    full: toggleFull,
+  };
+  for (const node of document.querySelectorAll('[data-view]')) {
+    node.addEventListener('click', () => views[node.dataset.view]());
+  }
+
+  document.querySelector('#viewer-lines [aria-current]')?.scrollIntoView({ block: 'nearest' });
+  document.querySelector('.viewer-left').scrollTop = 0;
+})();
+
+/* --- Save how it is displayed as this person's defaults -------------------- */
+RIDAL.saveDefaults('save-display', () => ({ render_profile: currentProfile(), x_scale: xScale }));

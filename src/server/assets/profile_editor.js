@@ -707,8 +707,6 @@
   }
 
   opener.addEventListener('click', () => {
-    const menu = opener.closest('details');
-    if (menu) menu.open = false;
     open();
   });
   $('pe-form').addEventListener('submit', (event) => event.preventDefault());

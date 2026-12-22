@@ -92,23 +92,34 @@ on from where it stopped, for up to a day.
 
 ## The viewer
 
-The viewer shows one radargram with a map of where it was recorded below it.
-Scrolling or pinching zooms, and dragging pans.
+The viewer shows one radargram. Left of it are the **Layers** drawn over it,
+its **Display** settings, and the other radargrams of its group, each a click
+away. Right of it are the map, the **Notes** and the **Metadata**. The two
+buttons at the end of the toolbar close and open the sides, and the edge of
+the right one can be dragged. On a phone these are tabs under the radargram.
 
-The line under the controls reports what is under the cursor: the trace
-number, the distance along the profile, the two-way travel time, the depth,
-and the elevation of that point (i.e. the surface elevation of the trace
-minus the depth). The values of listed derived attributes are added to the
-same line.
+Scrolling or pinching zooms, and dragging pans. **Whole line** shows all of the
+radargram at once, and **View → Full depth** its full height where you are.
+**Full screen**, or the **F** key, gives the radargram the whole screen, with
+only the tools and the line at the bottom; **F** or Escape goes back. A
+browser that does not let a page fill the screen shows it over the whole page
+instead.
 
-The display controls only change how the radargram is drawn:
+The line at the bottom reports what is under the cursor: the trace number,
+the distance along the profile, the two-way travel time, the depth, the
+elevation of that point (i.e. the surface elevation of the trace minus the
+depth), and the sample number. The values of listed derived attributes are
+added to the same line.
 
-Render profile
-: As in the catalog (see {doc}`rendering`), listed as built-in, the
-  project's and your own. **Edit profile…** opens the profile editor (see
+**Display** only changes how the radargram is drawn:
+
+Viewer profile
+: The render profile the radargram is drawn with (see {doc}`rendering`),
+  listed as built-in, the project's and your own. **Edit profile…** opens the
+  profile editor (see
   [tuning a profile in the viewer](rendering.md#tuning-a-profile-in-the-viewer)).
 
-Horizontal scale
+Width
 : Stretches or squeezes the radargram horizontally, from 0.25× to 8×.
 
 Contrast, Brightness
@@ -120,20 +131,22 @@ Smooth when zoomed in
   When it is off, each sample is drawn as a block, which shows whether an
   edge in the image comes from the data or from the drawing.
 
-Show radargram
+Show the radargram
 : Unticked, only the picks and derived layers are drawn, which helps to see
   a pick in a colour close to the reflector it follows. It is ticked again
   whenever the page loads.
 
-Topographic correction
-: Draws each trace at its elevation, so that the surface follows the terrain
-  (see {doc}`coordinates`). **Recentre** fits the view to the traces on
-  screen again if a pan has drifted into the empty space above or below.
+**Save as my defaults** opens every radargram with this profile and width from
+then on, unless a radargram has a width of its own.
 
-**Metadata** shows the file's attributes, including the processing steps and
-their log (see {doc}`processing`). The layer panel at the right of the
-radargram lists the layers and toggles each of them, as well as other
-contributors' picks (see {doc}`interpretation`).
+**Topography**, in the toolbar, draws each trace at its elevation, so that the
+surface follows the terrain (see {doc}`coordinates`). **View → Recentre on the
+data** fits the view to the traces on screen again if a pan has drifted into
+the empty space above or below.
+
+**Metadata** has the file's attributes, the processing steps and their log
+(see {doc}`processing`). **Layers** turns each layer on and off, as well as
+other contributors' picks (see {doc}`interpretation`).
 
 ### The map
 
@@ -141,14 +154,13 @@ The map follows the cursor, with a marker showing where on the ground the
 trace under the cursor was recorded. It shows the radargram's track and the
 other radargrams of its group, on satellite imagery or on a project's own
 basemaps, together with any overlays the project defines (see
-{doc}`../reference/project-files`). The bars between the radargram, the map
-and the trace view can be dragged to resize them.
+{doc}`../reference/project-files`).
 
 ### The trace view
 
-**Trace view** opens a panel beside the radargram with one trace drawn as a
-wiggle, at the same height as the radargram. Clicking the radargram chooses
-the trace, and **+** and **−** change how wide the wiggle is drawn.
+**Trace** shows one trace beside the radargram, drawn as a wiggle at the same
+height. Clicking the radargram chooses the trace, and **+** and **−** change
+how wide the wiggle is drawn. The bar between them can be dragged.
 
 ### Downloads
 
@@ -169,16 +181,18 @@ The viewer's **Download** menu has:
 What each account may download is decided by its download scope (see
 {doc}`../deploy/accounts`).
 
-### Edit
+### The Radargram menu
 
-**Edit properties** is the same dialog as in the catalog. For an `operator`,
+**Edit properties…** is the same dialog as in the catalog. For an `operator`,
 **Replace with a new version…** uploads a reprocessed file for the
 radargram, and **Process…** processes it again from its raw data (see
-{doc}`processing`). Picks follow to the new version in both cases.
+{doc}`processing`). Picks follow to the new version in both cases. **Previous
+in the group** and **Next in the group** go to the radargrams beside this one
+in the catalog.
 
 ### Notes
 
-The **Notes** box beside the title holds what the team has said about the
+**Notes**, at the right, has what the team has said about the
 radargram, as one feed in the order it happened: notes, tasks such as "this
 needs more gain", and each new revision of the radargram. **Post** adds a
 note and **Create task** a task that someone can resolve with its tick,
@@ -189,13 +203,12 @@ drops it. Edit, delete and making a note a task or back are under each
 entry's **⋯**. Each change to a task is written into the feed, with a link
 to the task. A note written before a reprocessing is marked as being about
 an earlier revision. Several reprocessings in a row with nothing
-said between them are shown as one line, which opens to list them. On a
-phone the notes open over the whole page.
+said between them are shown as one line, which opens to list them.
 
 Text is Markdown. **Ctrl+Enter** posts, and what you are writing is kept if
-you leave the page. A thread is read again every 30 seconds while the box is
-open, and a **New** label marks what someone else wrote since you last
-looked.
+you leave the page. A thread is read again every 30 seconds while it is in view.
+The tab says how many notes there are, with a dot for something new, and a
+**New** label marks what someone else wrote since you last looked.
 
 The pin beside **Create task** attaches a place on the radargram to what you
 are writing: a **point**, a **box** you drag, or **this view**, which is what
@@ -207,8 +220,7 @@ view that uses a render profile you do not have keeps yours, and says so. The
 place can be changed or taken away when you edit the entry.
 
 Where notes are is not drawn unless you ask, so that it does not steer
-someone who has not picked yet: **Show note positions**, in the **Layers**
-panel, shows a pin for each, and is off again the next time you open the
+someone who has not picked yet: **Where the notes are**, under **Layers**, shows a pin for each, and is off again the next time you open the
 radargram. Pressing a pin opens its note. When a radargram is reprocessed the
 places move with the data, as picks do. One that falls partly outside the
 new revision is cut at its edge, and one that cannot be placed there says why;

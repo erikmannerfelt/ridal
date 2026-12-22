@@ -5,13 +5,7 @@
  * scope, and a top-level `const CFG` here would collide with viewer.js's own
  * and kill this whole file silently.
  *
- * Built as a small `L.Control` subclass rather than `L.control.layers`. The
- * built-in is a flat checkbox list with no way to (a) group derived items
- * apart from the picked layers, (b) label an item "(your picks)" when the
- * caller is seeing their own data under a project-wide definition, or (c)
- * add the single "show all contributors" toggle the design asks for without
- * doubling every layer's row. `L.control.layers` was tried first; the
- * subclass is less code than working around it.
+ * It fills "Layers" at the left of the viewer.
  *
  * It owns:
  *   - the layer list, one checkbox per vocabulary layer (on by default);
@@ -537,17 +531,13 @@
     return terms;
   };
 
-  // --- The panel control ---------------------------------------------------
-  //
-  // A `<details>` disclosure, closed by default. `<details>` opens and closes
-  // with no JavaScript and is keyboard-accessible for free -- the same pattern
-  // the header menu uses, including folding away on a click outside it (see
-  // the listener below). Folding is the only way the panel gets out of the
-  // way: there is deliberately no second control that hides it outright.
+  // --- The list of layers --------------------------------------------------
+
+  const panelBody = document.getElementById("layer-panel-body");
 
   function checkbox(container, { checked, label, title, onChange, swatch = true }) {
     const row = document.createElement("label");
-    row.className = "layer-panel-row";
+    row.className = "ui-item";
     const input = document.createElement("input");
     input.type = "checkbox";
     input.checked = checked;
@@ -558,7 +548,7 @@
     // swatch; an empty box beside it reads as a colour that failed to load.
     if (swatch) {
       const chip = document.createElement("span");
-      chip.className = "layer-panel-swatch";
+      chip.className = "ui-swatch";
       if (label.color) chip.style.background = label.color;
       row.appendChild(chip);
     }
@@ -568,62 +558,6 @@
     container.appendChild(row);
     return input;
   }
-
-  const LayerPanel = L.Control.extend({
-    options: { position: "topright" },
-    onAdd() {
-      const details = L.DomUtil.create("details", "leaflet-bar layer-panel");
-      details.id = "layer-panel";
-      const summary = document.createElement("summary");
-      summary.id = "layer-panel-summary";
-      summary.textContent = "Layers";
-      const body = document.createElement("div");
-      body.className = "layer-panel-body";
-      details.append(summary, body);
-      L.DomEvent.disableClickPropagation(details);
-      L.DomEvent.disableScrollPropagation(details);
-      this._container = details;
-      this._body = body;
-      return details;
-    },
-  });
-  const panelControl = new LayerPanel();
-  map.addControl(panelControl);
-
-  /* Cap the body to the map's height, not the viewport's.
-   *
-   * On a phone in portrait the layout stacks the overview map below, so the
-   * map pane is shorter than `60vh`: a viewport-relative cap let the panel
-   * run past the bottom of the map, where the map clipped it and the hidden
-   * part could not be scrolled to. In landscape the map is shorter still but
-   * `60vh` happened to fit, which is why only portrait looked broken. */
-  function fitPanelToMap() {
-    const body = panelControl._body;
-    if (!body) return;
-    const height = map.getSize().y;
-    body.style.maxHeight = `${Math.max(120, height - 96)}px`;
-  }
-  map.on("resize", fitPanelToMap);
-  fitPanelToMap();
-
-  /* Close the disclosure on a click anywhere else.
-   *
-   * Phase 3 deliberately did the opposite, so that a map click would not fold
-   * the panel mid-task; Erik has since asked for the menu to close on any
-   * click in the viewer, which is the usual menu behaviour and keeps a long
-   * panel from sitting over the radargram. A capture-phase listener is used
-   * because `L.DomEvent.disableClickPropagation` stops clicks from inside the
-   * panel reaching the document, and `contains` is still correct there. */
-  document.addEventListener(
-    "click",
-    (event) => {
-      const container = panelControl._container;
-      if (container && container.open && !container.contains(event.target)) {
-        container.open = false;
-      }
-    },
-    true,
-  );
 
   function derivedLabel(item) {
     // The label says when a project-wide definition is being read as a
@@ -646,7 +580,7 @@
   function derivedRow(item, container) {
     const broken = derivedBroken(item);
     const row = document.createElement("div");
-    row.className = "layer-panel-row layer-panel-derived-row";
+    row.className = "ui-item layer-panel-derived";
     if (broken) row.classList.add("layer-panel-derived-broken");
     row.dataset.derivedId = item.id;
 
@@ -666,7 +600,7 @@
       refreshDerivedLines().then(refreshFills);
     });
     const swatch = document.createElement("span");
-    swatch.className = "layer-panel-swatch";
+    swatch.className = "ui-swatch";
     if (item.color) swatch.style.background = item.color;
     const text = document.createElement("span");
     text.textContent = derivedLabel(item) + (broken ? " (invalid)" : "");
@@ -674,38 +608,39 @@
     row.appendChild(label);
 
     if (state.canAuthor) {
-      const actions = document.createElement("span");
-      // `.row-actions` is the shared table-row button style, so Edit and
-      // Delete read as one set here and on the /layers page.
-      actions.className = "row-actions layer-panel-actions";
+      const name = item.name || item.id;
+      const menu = document.createElement("details");
+      menu.className = "ui-menu layer-panel-menu";
+      const summary = document.createElement("summary");
+      summary.textContent = "…";
+      summary.setAttribute("aria-label", `Edit or delete '${name}'`);
+      const list = document.createElement("div");
+      list.className = "ui-menu__list ui-menu__list--end";
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "layer-panel-edit";
-      edit.textContent = "Edit";
-      edit.title = `Edit '${item.name || item.id}'`;
+      edit.textContent = "Edit…";
       edit.addEventListener("click", () => openEditor(item));
       const remove = document.createElement("button");
       remove.type = "button";
-      // `.danger` is the shared row-action style, so Edit and Delete match
-      // the /layers page (and differ only in colour).
       remove.className = "danger";
-      remove.textContent = "Delete";
-      remove.title = `Delete '${item.name || item.id}'`;
-      remove.addEventListener("click", () => confirmDelete(item, actions));
-      actions.append(edit, remove);
-      row.appendChild(actions);
+      remove.textContent = "Delete…";
+      remove.addEventListener("click", () => confirmDelete(item, row));
+      list.append(edit, remove);
+      menu.append(summary, list);
+      row.appendChild(menu);
     }
     container.appendChild(row);
   }
 
-  /** Inline delete confirmation. Names the item, and does not use
-   * `window.confirm`, which blocks the Chromium harness and reads as a
+  /** Delete confirmation in the item's own row. Names the item, and does not
+   * use `window.confirm`, which blocks the Chromium harness and reads as a
    * browser dialog rather than part of the panel. */
-  function confirmDelete(item, actions) {
-    actions.replaceChildren();
-    const prompt = document.createElement("span");
+  function confirmDelete(item, row) {
+    const prompt = document.createElement("div");
     prompt.className = "layer-panel-confirm";
-    prompt.textContent = `Delete '${item.name || item.id}'?`;
+    const question = document.createElement("span");
+    question.textContent = `Delete '${item.name || item.id}'?`;
     const yes = document.createElement("button");
     yes.type = "button";
     yes.className = "danger";
@@ -715,13 +650,13 @@
     no.type = "button";
     no.textContent = "Cancel";
     no.addEventListener("click", renderPanel);
-    prompt.append(yes, no);
-    actions.appendChild(prompt);
+    prompt.append(question, yes, no);
+    row.replaceChildren(prompt);
+    no.focus();
   }
 
   function renderPanel() {
-    const body = panelControl._body;
-    if (!body) return;
+    const body = panelBody;
     body.replaceChildren();
 
     const error = document.createElement("div");
@@ -767,7 +702,8 @@
         const add = document.createElement("button");
         add.type = "button";
         add.id = "derived-new";
-        add.textContent = "New expression";
+        add.className = "ui-link layer-panel-new";
+        add.textContent = "New derived layer…";
         add.addEventListener("click", () => openEditor(null));
         body.appendChild(add);
       }
@@ -776,11 +712,11 @@
     if (state.canSeeOthers) {
       const contributors = document.createElement("div");
       contributors.className = "layer-panel-heading";
-      contributors.textContent = "Contributors";
+      contributors.textContent = "Also show";
       body.appendChild(contributors);
       checkbox(body, {
         checked: state.showContributors,
-        label: { text: `Show all contributors (n=${contributorCount()})` },
+        label: { text: `Everyone's picks (${contributorCount()})` },
         // No colour of its own: no swatch.
         swatch: false,
         onChange: (visible) => {
@@ -795,13 +731,15 @@
     // there is one to show to this person.
     const places = window.RIDAL_PLACES;
     if (places && places.count) {
-      const heading = document.createElement("div");
-      heading.className = "layer-panel-heading";
-      heading.textContent = "Notes";
-      body.appendChild(heading);
+      if (!state.canSeeOthers) {
+        const heading = document.createElement("div");
+        heading.className = "layer-panel-heading";
+        heading.textContent = "Also show";
+        body.appendChild(heading);
+      }
       checkbox(body, {
         checked: places.pins,
-        label: { text: `Show note positions (n=${places.count})` },
+        label: { text: `Where the notes are (${places.count})` },
         swatch: false,
         onChange: (visible) => {
           places.pins = visible;
@@ -809,13 +747,11 @@
       });
     }
 
-    const summary = document.getElementById("layer-panel-summary");
-    if (summary) {
-      // Exactly the number of layer rows the panel shows: picked layers plus
-      // listed derived layers. The contributor toggle is not a layer.
-      const total = state.layers.length + derivedLayers.length;
-      summary.textContent = `Layers (${total})`;
-    }
+    // Exactly the number of layer rows the panel shows: picked layers plus
+    // listed derived layers. The contributor toggle is not a layer.
+    document.getElementById("layer-panel-count").textContent = String(
+      state.layers.length + derivedLayers.length,
+    );
   }
 
   // --- The shared expression editor ----------------------------------------

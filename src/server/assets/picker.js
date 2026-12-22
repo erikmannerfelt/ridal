@@ -1829,7 +1829,8 @@
         carriedReport.severity !== "current" &&
         carriedReport.severity !== "refused";
       saveButton.disabled = !dirty && !adoptable;
-      saveButton.textContent = adoptable && !dirty ? "Adopt to this version…" : "Save";
+      saveButton.querySelector("span").textContent =
+        adoptable && !dirty ? "Adopt to this version…" : "Save";
       undoButton.disabled = !draft || draft.length === 0;
       // Read by the download menu in viewer.js, which owns downloading now:
       // a level 2 export is derived from what is *saved*, so offering one
@@ -1840,7 +1841,7 @@
       // a line part-way through. Naming the count ties it to that line, which
       // "Finish line" on its own does not.
       const drawing = draft !== null;
-      toggleButton.textContent = drawing
+      toggleButton.querySelector("span").textContent = drawing
         ? draft.length
           ? `Finish line (${draft.length})`
           : "Finish line"
@@ -1862,7 +1863,6 @@
     /** Draw the stored lines, or stop drawing them (#143). */
     function setPicksVisible(visible) {
       picksVisible = visible;
-      visibilityButton.textContent = visible ? "Hide picks" : "Show picks";
       visibilityButton.setAttribute("aria-pressed", String(visible));
       if (!visible) {
         // A selection you cannot see is a delete button pointed at
@@ -2060,6 +2060,8 @@
       if (event.key === "Escape") {
         // Escape abandons the draft rather than finishing it: a draft that
         // cannot be finished because it overlaps must still be escapable.
+        // Says it was used, so it does not also leave the full screen view.
+        if (draft || selected !== null) event.preventDefault();
         if (draft) discardDraft();
         else deselect();
       }
@@ -2162,19 +2164,18 @@
      * closed on a narrow one, where it would wrap to several lines and cover
      * the map. `open` is a property, not a style, so the breakpoint is read
      * here rather than expressed in CSS. Kept in step with the stylesheet's
-     * `40rem` so the layout and this agree on what "narrow" means. */
-    const NARROW_SCREEN = window.matchMedia("(max-width: 40rem)");
+     * `760px` so the layout and this agree on what "narrow" means. */
+    const NARROW_SCREEN = window.matchMedia("(max-width: 760px)");
     const syncSelectionHelp = () => {
       selectionHelp.open = !NARROW_SCREEN.matches;
     };
     NARROW_SCREEN.addEventListener("change", syncSelectionHelp);
     syncSelectionHelp();
 
-    // The template renders the label and `aria-pressed` from the same
+    // The template renders `aria-pressed` from the same
     // setting this reads, so the page is never briefly wrong -- including
     // with JavaScript disabled. Re-applied here anyway, because that
     // agreement is an invariant rather than a coincidence.
-    visibilityButton.textContent = picksVisible ? "Hide picks" : "Show picks";
     visibilityButton.setAttribute("aria-pressed", String(picksVisible));
     visibilityButton.addEventListener("click", () => setPicksVisible(!picksVisible));
 
