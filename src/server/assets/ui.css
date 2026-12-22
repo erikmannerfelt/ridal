@@ -1069,7 +1069,7 @@ details[open] > summary.ui-panel__title::before {
 /* Names and values that are read, not changed. */
 .ui-facts {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   gap: 5px 14px;
   margin: 0;
 }
@@ -1081,6 +1081,10 @@ details[open] > summary.ui-panel__title::before {
 .ui-facts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.ui-facts dd small {
+  display: block;
 }
 
 /* ---------- lists ---------- */
@@ -1336,6 +1340,11 @@ label.ui-item {
 
 .ui-item[data-unsaved]::after {
   margin: 0 0 0 auto;
+}
+
+/* The number is already at the far end. */
+.ui-item[data-unsaved]:has(> small)::after {
+  margin-left: 0;
 }
 
 /* ---------- messages ---------- */

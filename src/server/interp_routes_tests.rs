@@ -2511,7 +2511,7 @@ async fn the_layers_page_renders_for_a_project_and_for_a_bare_catalog() {
         true,
         "{html}"
     );
-    assert!(html.contains("Add a layer"));
+    assert!(html.contains("Add layer"));
 
     // A catalog with no project still answers, explaining why rather than
     // 404ing on "show me the layers".
@@ -2532,7 +2532,7 @@ async fn the_layers_page_renders_for_a_project_and_for_a_bare_catalog() {
     let html = String::from_utf8(bytes.to_vec()).unwrap();
     assert!(html.contains("ridal project init"), "{html}");
     assert!(
-        !html.contains("Add a layer"),
+        !html.contains("Add layer"),
         "read-only page must not offer a form"
     );
 }

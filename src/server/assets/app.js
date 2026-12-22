@@ -1580,11 +1580,11 @@ const RIDAL = Object.freeze({
     }
   },
 
-  /** The derived-item editor, shared by the viewer panel and the /layers page.
+  /** The derived-item editor, shared by the viewer and the /layers page.
    *
-   * Built once, lazily, and appended to `<body>`, so both pages use the same
-   * dialog and the same save path. Two editors that drift apart is a worse
-   * outcome than one that is slightly awkward in both places.
+   * One form, which is a dialog in the viewer (`open`) and a part of the page
+   * on /layers (`mount`). Two editors that drift apart is a worse outcome
+   * than one that is slightly awkward in both places.
    *
    * The one thing that cannot be shared is the live preview, which needs a
    * radargram: the caller passes `preview`, and when it is absent the hint
@@ -1632,93 +1632,92 @@ const RIDAL = Object.freeze({
     // failed), so a slower in-flight preview cannot overwrite a save error.
     let previewGeneration = 0;
 
-    function build() {
-      dialog = document.createElement("dialog");
-      dialog.id = "derived-editor";
-      dialog.className = "ui-dialog ui-dialog--small";
-      dialog.setAttribute("aria-labelledby", "derived-editor-title");
-      // Static markup only; every value that comes from a document is set
-      // through `.value`/`.textContent` below, never interpolated here.
-      dialog.innerHTML = `
-        <div class="ui-dialog__head"><h2 id="derived-editor-title">New derived item</h2></div>
-        <div class="ui-dialog__body">
-        <p class="hint" id="derived-editor-hint"></p>
-        <div class="add-layer-fields">
-          <label>Name <input id="derived-name" type="text" autocomplete="off"></label>
-          <label>ID (from the name) <input id="derived-id" type="text" autocomplete="off" spellcheck="false"></label>
-          <label>Unit <select id="derived-unit">${UNITS.map(
+    /* The form itself, in the dialog or in a panel of the page. Static markup
+     * only; every value that comes from a document is set through
+     * `.value`/`.textContent` below, never interpolated here. */
+    function buildForm(host) {
+      host.innerHTML = `
+      <div class="derived-form">
+        <p class="ui-hint" id="derived-editor-hint"></p>
+        <label class="ui-field"><span class="ui-label">Name</span>
+          <input id="derived-name" type="text" autocomplete="off"></label>
+        <label class="ui-field"><span class="ui-label">ID</span>
+          <input id="derived-id" type="text" autocomplete="off" spellcheck="false"></label>
+        <div class="derived-form__wide">
+          <label class="ui-label" for="derived-expression">Expression</label>
+          <div class="editor-input">
+            <pre id="derived-highlight" aria-hidden="true"></pre>
+            <textarea id="derived-expression" rows="4" spellcheck="false"
+                      list="derived-suggestions" autocomplete="off"></textarea>
+            <datalist id="derived-suggestions"></datalist>
+          </div>
+          <p class="editor-status" id="derived-status" role="status" aria-live="polite"></p>
+          <p class="ui-hint">
+            <span class="tok-reduce">Highlighted functions</span> combine every
+            contributor into one number; the rest work on each contributor
+            separately. <a href="${RIDAL.docsBase}reference/expressions.html"
+               target="_blank" rel="noopener">All functions</a>
+          </p>
+          <p class="ui-message ui-message--warning" id="derived-unusable" hidden></p>
+        </div>
+        <label class="ui-field"><span class="ui-label">Unit</span>
+          <select id="derived-unit">${UNITS.map(
             ([value, label]) => `<option value="${value}">${label}</option>`,
           ).join("")}</select></label>
-          <label class="checkbox"><input id="derived-listed" type="checkbox" checked> Show in the viewer's layer list</label>
-          <label class="checkbox"><input id="derived-show" type="checkbox"> Draw it when the viewer opens</label>
+        <div class="ui-field">
+          <span class="ui-label">Colour</span>
+          <span class="derived-form__color">
+            <input id="derived-color-picker" type="color" value="#ffcc00" aria-label="Colour">
+            <input id="derived-color" type="text" placeholder="#rrggbb" autocomplete="off" aria-label="Colour as #rrggbb">
+          </span>
+          <label class="ui-check"><input id="derived-no-color" type="checkbox"> No colour</label>
         </div>
-        <div class="editor-input">
-          <pre id="derived-highlight" aria-hidden="true"></pre>
-          <textarea id="derived-expression" rows="4" spellcheck="false"
-                    list="derived-suggestions" autocomplete="off"></textarea>
-          <datalist id="derived-suggestions"></datalist>
+        <div class="derived-form__wide">
+          <label class="ui-check"><input id="derived-listed" type="checkbox" checked> Show in the viewer's layer list</label>
+          <label class="ui-check"><input id="derived-show" type="checkbox"> Draw it when the viewer opens</label>
+          <label class="ui-check"><input id="derived-range" type="checkbox"> Fill the space to another item</label>
         </div>
-        <p class="editor-legend">
-          <span class="tok-reduce">Highlighted functions</span> combine every
-          contributor into one number; the rest work on each contributor
-          separately.
-          <a class="docs-help" href="${RIDAL.docsBase}reference/expressions.html"
-             target="_blank" rel="noopener"
-             title="The derived item expression reference">?</a>
-        </p>
-        <p class="editor-status" id="derived-status" role="status" aria-live="polite"></p>
-        <p class="editor-warning" id="derived-unusable" hidden></p>
-        <div class="add-layer-fields">
-          <label>Colour <input id="derived-color" type="text" placeholder="#rrggbb" autocomplete="off"></label>
-          <label>Pick <input id="derived-color-picker" type="color" value="#ffcc00"></label>
-          <label class="checkbox"><input id="derived-no-color" type="checkbox"> No colour</label>
-        </div>
-        <fieldset id="derived-range-fields">
-          <label class="checkbox"><input id="derived-range" type="checkbox"> Range fill</label>
-          <div class="add-layer-fields">
-            <label>Target <select id="derived-range-target"></select></label>
-            <label>Colour <input id="derived-range-color" type="text" placeholder="optional" autocomplete="off"></label>
-            <label>Pick <input id="derived-range-picker" type="color" value="#888888"></label>
-            <label>Opacity <input id="derived-range-opacity" type="number" min="0" max="1" step="0.05" value="0.25"></label>
+        <fieldset class="derived-form__wide derived-form" id="derived-range-fields">
+          <label class="ui-field"><span class="ui-label">Fill to</span>
+            <select id="derived-range-target"></select></label>
+          <label class="ui-field"><span class="ui-label">Opacity</span>
+            <input id="derived-range-opacity" type="number" min="0" max="1" step="0.05" value="0.25"></label>
+          <div class="ui-field">
+            <span class="ui-label">Fill colour</span>
+            <span class="derived-form__color">
+              <input id="derived-range-picker" type="color" value="#888888" aria-label="Fill colour">
+              <input id="derived-range-color" type="text" placeholder="as the line" autocomplete="off" aria-label="Fill colour as #rrggbb">
+            </span>
           </div>
         </fieldset>
-        <label class="checkbox" id="derived-audience-row" hidden>
+        <label class="ui-check derived-form__wide" id="derived-audience-row" hidden>
           <input id="derived-release" type="checkbox">
-          Visible to everyone (publishes every contributor's picks in aggregate)
+          <span>Visible to everyone (publishes every contributor's picks in aggregate)</span>
         </label>
-        </div>
-        <div class="ui-dialog__foot">
-          <span class="ui-push"></span>
-          <button id="derived-cancel" class="ui-button" type="button">Cancel</button>
-          <button id="derived-save" class="ui-button ui-button--main" type="button">Save</button>
-        </div>`;
-      document.body.appendChild(dialog);
+      </div>`;
       fields = {
-        title: dialog.querySelector("#derived-editor-title"),
-        hint: dialog.querySelector("#derived-editor-hint"),
-        name: dialog.querySelector("#derived-name"),
-        id: dialog.querySelector("#derived-id"),
-        unit: dialog.querySelector("#derived-unit"),
-        show: dialog.querySelector("#derived-show"),
-        listed: dialog.querySelector("#derived-listed"),
-        expression: dialog.querySelector("#derived-expression"),
-        highlight: dialog.querySelector("#derived-highlight"),
-        status: dialog.querySelector("#derived-status"),
-        unusable: dialog.querySelector("#derived-unusable"),
-        suggestions: dialog.querySelector("#derived-suggestions"),
-        color: dialog.querySelector("#derived-color"),
-        colorPicker: dialog.querySelector("#derived-color-picker"),
-        noColor: dialog.querySelector("#derived-no-color"),
-        range: dialog.querySelector("#derived-range"),
-        rangeFields: dialog.querySelector("#derived-range-fields"),
-        rangeTarget: dialog.querySelector("#derived-range-target"),
-        rangeColor: dialog.querySelector("#derived-range-color"),
-        rangePicker: dialog.querySelector("#derived-range-picker"),
-        rangeOpacity: dialog.querySelector("#derived-range-opacity"),
-        audienceRow: dialog.querySelector("#derived-audience-row"),
-        release: dialog.querySelector("#derived-release"),
-        save: dialog.querySelector("#derived-save"),
-        cancel: dialog.querySelector("#derived-cancel"),
+        hint: host.querySelector("#derived-editor-hint"),
+        name: host.querySelector("#derived-name"),
+        id: host.querySelector("#derived-id"),
+        unit: host.querySelector("#derived-unit"),
+        show: host.querySelector("#derived-show"),
+        listed: host.querySelector("#derived-listed"),
+        expression: host.querySelector("#derived-expression"),
+        highlight: host.querySelector("#derived-highlight"),
+        status: host.querySelector("#derived-status"),
+        unusable: host.querySelector("#derived-unusable"),
+        suggestions: host.querySelector("#derived-suggestions"),
+        color: host.querySelector("#derived-color"),
+        colorPicker: host.querySelector("#derived-color-picker"),
+        noColor: host.querySelector("#derived-no-color"),
+        range: host.querySelector("#derived-range"),
+        rangeFields: host.querySelector("#derived-range-fields"),
+        rangeTarget: host.querySelector("#derived-range-target"),
+        rangeColor: host.querySelector("#derived-range-color"),
+        rangePicker: host.querySelector("#derived-range-picker"),
+        rangeOpacity: host.querySelector("#derived-range-opacity"),
+        audienceRow: host.querySelector("#derived-audience-row"),
+        release: host.querySelector("#derived-release"),
       };
 
       fields.name.addEventListener("input", () => {
@@ -1744,11 +1743,27 @@ const RIDAL = Object.freeze({
       });
       fields.expression.addEventListener("scroll", syncHighlight);
       fields.unit.addEventListener("change", schedulePreview);
-      fields.save.addEventListener("click", save);
-      fields.cancel.addEventListener("click", close);
+    }
+
+    function buildDialog() {
+      dialog = document.createElement("dialog");
+      dialog.id = "derived-editor";
+      dialog.className = "ui-dialog ui-dialog--small";
+      dialog.setAttribute("aria-labelledby", "derived-editor-title");
+      dialog.innerHTML = `
+        <div class="ui-dialog__head"><h2 id="derived-editor-title"></h2></div>
+        <div class="ui-dialog__body"></div>
+        <div class="ui-dialog__foot">
+          <span class="ui-push"></span>
+          <button id="derived-cancel" class="ui-button" type="button">Cancel</button>
+          <button id="derived-save" class="ui-button ui-button--main" type="button">Save</button>
+        </div>`;
+      document.body.appendChild(dialog);
+      buildForm(dialog.querySelector(".ui-dialog__body"));
+      dialog.querySelector("#derived-save").addEventListener("click", save);
+      dialog.querySelector("#derived-cancel").addEventListener("click", close);
       // Native Escape close; make sure the preview line goes with it.
       dialog.addEventListener("close", clearPreview);
-      return dialog;
     }
 
     /* Enable or disable the colour inputs to match the "No colour" box.
@@ -1774,7 +1789,7 @@ const RIDAL = Object.freeze({
 
     function syncRangeEnabled() {
       const on = fields.range.checked;
-      fields.rangeFields.classList.toggle("is-disabled", !on);
+      fields.rangeFields.hidden = !on;
       fields.rangeTarget.disabled = !on;
       fields.rangeColor.disabled = !on;
       fields.rangePicker.disabled = !on;
@@ -1926,24 +1941,22 @@ const RIDAL = Object.freeze({
       );
     }
 
-    function open(newOptions) {
-      if (!dialog) build();
+    /* Fill the form in. `isNew` is for an item that is not stored yet, whose
+     * id still follows its name. */
+    function fill(newOptions) {
       options = newOptions;
       const item = newOptions.item;
-      editingId = item ? item.id : null;
+      editingId = item && !newOptions.isNew ? item.id : null;
       originalAudience = item ? item.audience : "own_picks";
       originalScope = item ? item.scope : "project";
 
-      fields.title.textContent = item
-        ? `Edit '${item.name || item.id}'`
-        : "New derived item";
       fields.hint.textContent = newOptions.preview
         ? "An expression over this project's layers and derived items, such as median(bed). It is previewed on the radargram as you type, without saving."
-        : "An expression over this project's layers and derived items, such as median(bed). The result is a new item you can name, style, list and export.";
+        : "An expression over this project's layers and derived items, such as median(bed). It is checked when you save. The viewer previews one while you write it.";
       fields.name.value = item ? item.name : "";
       fields.id.value = item ? item.id : "";
       // Ids are immutable (#206): shown but not editable when editing.
-      fields.id.readOnly = Boolean(item);
+      fields.id.readOnly = Boolean(editingId);
       fields.unit.value = item ? item.unit : "meters";
       fields.show.checked = item ? Boolean(item.show) : false;
       fields.listed.checked = item ? item.listed !== false : true;
@@ -1978,6 +1991,27 @@ const RIDAL = Object.freeze({
       fields.status.classList.remove("editor-error");
       buildSuggestions();
       syncHighlight();
+    }
+
+    /* The form in `host`, a panel of the page, whose own Save stores what is
+     * in it: `onChange` gets the item after every change. */
+    function mount(host, newOptions) {
+      if (!fields || !host.contains(fields.name)) {
+        buildForm(host);
+        const changed = () => options.onChange(editorItem());
+        host.addEventListener("input", changed);
+        host.addEventListener("change", changed);
+      }
+      fill(newOptions);
+    }
+
+    function open(newOptions) {
+      if (!dialog) buildDialog();
+      fill(newOptions);
+      const item = newOptions.item;
+      dialog.querySelector("#derived-editor-title").textContent = item
+        ? `Edit '${item.name || item.id}'`
+        : "New derived item";
       if (typeof dialog.showModal === "function") dialog.showModal();
       else dialog.setAttribute("open", "");
       if (newOptions.preview) schedulePreview();
@@ -2082,7 +2116,7 @@ const RIDAL = Object.freeze({
     // `highlight` is exposed so the /layers derived list can render the same
     // token colours as the editor, rather than a second tokenizer drifting
     // from it. It returns sanitised HTML (every token escaped).
-    return { open, close, highlight };
+    return { open, mount, close, highlight };
   })(),
 
   /** Step help in a steps box (#423): the steps coloured as they are

@@ -9409,12 +9409,12 @@ async fn the_pick_manager_is_on_the_layers_page_for_anyone_who_can_pick() {
     let vera = sign_in(&app, "vera").await;
     let page = get(&app, "/layers", Some(&vera)).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(!page.text.contains("picks-section"), "{}", page.text);
+    assert!(!page.text.contains("href=\"#picks\""), "{}", page.text);
 
     let pia = sign_in(&app, "pia").await;
     let page = get(&app, "/layers", Some(&pia)).await;
     assert_eq!(page.status, StatusCode::OK);
-    assert!(page.text.contains("id=\"picks-section\""));
+    assert!(page.text.contains("href=\"#picks\""));
     assert_eq!(
         super::interp_routes_tests::page_config(&page.text, "layers-config").unwrap()
             ["currentUser"],

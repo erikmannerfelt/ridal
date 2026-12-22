@@ -1423,174 +1423,61 @@
   gap: var(--space-2);
 }
 
-/* Exclusivity groups (#208, #247). One card per group: a name and id field
- * row, the member chips, then the add-layer dropdown and the delete action.
- * The section is sized to membership rather than to the number of layers a
- * project defines, so it reads the same with 300 layers as with 5 -- which
- * is why it is chips and a dropdown, not a grid. */
-#groups-section {
-  margin-top: var(--space-6);
+/* --- The layers page ------------------------------------------------------ */
+
+.layers-intro {
+  padding: 10px var(--ui-pad);
+  border-bottom: 1px solid var(--ui-line);
 }
 
-.group-card {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  padding: var(--space-3);
-  margin-bottom: var(--space-3);
+.layers-after {
+  padding: 0 var(--ui-pad) 16px;
 }
 
-.group-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin: var(--space-3) 0;
-}
-
-.group-chip {
+.layers-named {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-surface-sunken);
-  font-size: var(--text-sm);
+  gap: 7px;
 }
 
-/* The chip's own colour dot is smaller than a table swatch. */
-.group-chip .layer-swatch {
-  width: 0.75rem;
-  height: 0.75rem;
-}
-
-.group-chip-unknown {
-  color: var(--color-warning-text);
-}
-
-button.group-chip:hover,
-.group-chip-active {
-  border-color: var(--color-accent);
-}
-
-.group-chip-active {
-  box-shadow: inset 0 0 0 1px var(--color-accent);
-}
-
-.picks-filters {
+.layers-members {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: end;
-  margin: var(--space-3) 0 0;
-  font-size: var(--text-sm);
+  gap: 2px 14px;
 }
 
-.picks-filters label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--color-text-muted);
+.layers-page .ui-table th button {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  font-weight: inherit;
 }
 
-/* A date or a percentage broken over two lines reads as two values. */
-.picks-nowrap {
-  white-space: nowrap;
-}
-
-.picks-table th[aria-sort="ascending"] button::after {
+.layers-page th[aria-sort="ascending"] button::after {
   content: " \25B2";
 }
 
-.picks-table th[aria-sort="descending"] button::after {
+.layers-page th[aria-sort="descending"] button::after {
   content: " \25BC";
 }
 
-.picks-layer-chips {
+.chosen-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: 4px 16px;
+  margin: 0;
 }
 
-.picks-layer-chips .group-chip {
-  padding: 0 var(--space-2);
-}
-
-.coverage-bar {
-  display: inline-block;
-  width: 4rem;
-  height: 0.5rem;
-  margin-right: var(--space-2);
-  border-radius: 999px;
-  background: var(--color-surface-sunken);
-  overflow: hidden;
-  vertical-align: middle;
-}
-
-.coverage-bar span {
-  display: block;
-  height: 100%;
-  background: var(--color-accent);
-}
-
-.picks-coverage-basis {
-  color: var(--color-warning-text);
-  font-size: var(--text-sm);
-}
-
-.picks-state {
-  font-size: var(--text-sm);
+.coverage {
   white-space: nowrap;
 }
 
-.picks-state-stale,
-.picks-state-ignored,
-.picks-state-orphaned {
-  color: var(--color-warning-text);
-}
-
-.picks-state-archived {
-  color: var(--color-text-muted);
-}
-
-.group-chip-remove {
-  border: none;
-  background: transparent;
-  color: var(--color-text-muted);
-  font: inherit;
-  font-size: var(--text-base);
-  line-height: 1;
-  padding: 0 var(--space-1);
-  cursor: pointer;
-}
-
-.group-chip-remove:hover {
-  color: var(--color-warning-text);
-}
-
-.group-warning {
-  color: var(--color-warning-text);
-  font-size: var(--text-sm);
-  margin: var(--space-1) 0;
-}
-
-.group-note {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-  margin: var(--space-1) 0;
-}
-
-.group-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-}
-
-#groups-actions {
-  margin-top: var(--space-3);
+.coverage .ui-meter {
+  display: inline-block;
+  width: 56px;
+  margin-right: 8px;
+  vertical-align: middle;
 }
 
 /* Per-row confirmation that a select applied. These save on change, so
@@ -2593,6 +2480,7 @@ pre.steps-highlight {
 
 #derived-expression,
 textarea.steps-input {
+  display: block;
   position: relative;
   z-index: 1;
   resize: vertical;
@@ -2703,12 +2591,6 @@ pre.steps-highlight {
   color: var(--color-danger-text);
 }
 
-.editor-legend {
-  font-size: 0.8rem;
-  color: var(--color-text-muted);
-  margin: var(--space-1) 0 0;
-}
-
 .editor-status {
   font-size: 0.85rem;
   color: var(--color-text-muted);
@@ -2718,15 +2600,6 @@ pre.steps-highlight {
 
 .editor-status.editor-error {
   color: var(--color-danger-text);
-}
-
-.editor-warning {
-  font-size: 0.85rem;
-  background: var(--color-warning-bg);
-  border: 1px solid var(--color-warning-border);
-  color: var(--color-warning-text);
-  border-radius: var(--radius, 4px);
-  padding: var(--space-2);
 }
 
 .layer-panel-derived-broken .layer-panel-toggle {
@@ -2761,24 +2634,36 @@ pre.steps-highlight {
   color: var(--color-danger-text);
 }
 
-/* The shared derived-item editor (app.js). The range fields are disabled as a
- * group until the checkbox is on, so the control reads as one choice. */
-/* `min(...)`: the id selector would otherwise beat `dialog`'s own
- * `max-width: 90vw`, and the dialog would be 42rem wide -- wider than a
- * phone -- on a narrow screen (#295). */
-#derived-editor {
-  max-width: min(42rem, 90vw);
+/* The form of a derived item (app.js): two columns in the viewer's dialog, one
+ * at the side of the layers page. */
+.derived-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 11px 16px;
 }
 
-#derived-range-fields {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius, 4px);
-  padding: var(--space-2);
-  margin: var(--space-2) 0;
+.derived-form > :is(label, div).ui-field {
+  align-content: start;
+  margin: 0;
 }
 
-#derived-range-fields.is-disabled .add-layer-fields {
-  opacity: 0.5;
+.derived-form > .ui-hint,
+.derived-form__wide {
+  grid-column: 1 / -1;
+}
+
+#derived-audience-row > span {
+  flex: 1;
+}
+
+.derived-form__color {
+  display: flex;
+  gap: 6px;
+}
+
+.derived-form__color > input[type="text"] {
+  flex: 1;
+  min-width: 0;
 }
 
 /* API tokens on the site settings page (#341). The secret is one long

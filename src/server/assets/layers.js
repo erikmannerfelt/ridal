@@ -1,42 +1,74 @@
-/* Layer definition management (the /layers page).
+/* Layers, their exclusivity groups, derived items and the pick manager (the
+ * /layers page).
  *
  * First-party, embedded via assets.rs and loaded after app.js, so `RIDAL`
  * exists. Deliberately NOT under assets/vendor/ -- scripts/vendor_leaflet.sh
  * does `rm -rf` on that directory.
  *
- * The whole vocabulary is one document, so every edit is a full PUT of the
- * layer list carrying the ETag the page last read. That is why `etag` is
- * tracked here rather than being recomputed: it is what stops this page from
- * silently discarding a change made in another tab between load and save.
+ * One section shows at a time: its rows in the middle, and the chosen row at
+ * the right, where it is changed. Changes are kept here until Save, which
+ * stores two documents: the layers with their groups, and the derived items.
+ * Each is written whole. The layers carry the ETag this page last read, which
+ * is what stops it from silently discarding a change made in another tab
+ * between load and save. What is done to stored picks applies at once.
  */
 
 // Server-side values, as JSON the template puts in an attribute (#517).
 window.RIDAL_LAYERS = JSON.parse(document.getElementById("layers-config").dataset.config);
 const WRITABLE = window.RIDAL_LAYERS.writable;
+const MANAGES_PICKS = document.querySelector('[data-section-link="picks"]') !== null;
 
-const table = document.querySelector("#layers-table tbody");
-const emptyNote = document.getElementById("layers-empty");
-const errorBox = document.getElementById("layers-error");
+const byId = (id) => document.getElementById(id);
+const errorBox = byId("page-error");
+const saveBar = byId("save-bar");
 
-const groupsList = document.getElementById("groups-list");
-const groupsEmpty = document.getElementById("groups-empty");
-const groupsActions = document.getElementById("groups-actions");
+/** An element with a class and a text. Text goes in via textContent, never
+ * innerHTML: names and descriptions are free text that someone typed. */
+function make(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+function button(label, onClick, className = "") {
+  const node = make("button", className, label);
+  node.type = "button";
+  node.addEventListener("click", onClick);
+  return node;
+}
+
+function swatch(color) {
+  const node = make("span", "ui-swatch");
+  node.style.setProperty("--swatch", color || "#888888");
+  return node;
+}
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 let layers = [];
-// Mutually exclusive layer groups (#208). Membership is the union of a
-// group's own `members` and every layer that lists the group in `layer.groups`
-// -- a hand-edited file can express it either way, and the UI must show both.
+// Mutually exclusive layer groups (#208).
 let groups = [];
-// The in-progress new group, if the user clicked "Add group". Kept out of
-// `groups` until it has a name, because its id is generated from that name
-// and is immutable afterwards.
-let draftGroup = null;
+let derivedItems = [];
+let derivedUnusable = [];
+let derivedCanAuthor = false;
+let derivedCanRelease = false;
 let etag = null;
 let usage = { counts: {}, undefined: {} };
+
+/** How many items that this person may not see use each derived item. The
+ * server counts them, and without them its refusal to delete the item would
+ * look arbitrary. */
+const usedUnseen = new Map();
+
+/** Rows that are not stored yet, whose id can still be chosen. `idEdited`
+ * says that it was, so that it no longer follows the name. */
+const added = new WeakMap();
 
 function showError(message) {
   RIDAL.setMessage(errorBox, message);
   errorBox.hidden = false;
+  errorBox.scrollIntoView({ block: "nearest" });
 }
 
 function clearError() {
@@ -44,564 +76,224 @@ function clearError() {
   errorBox.textContent = "";
 }
 
-function layerById(id) {
-  return layers.find((layer) => layer.id === id);
-}
+const layerById = (id) => layers.find((layer) => layer.id === id);
 
-/** Every layer in a group, from both representations (#208).
+// ---------------------------------------------------------------------------
+// What is stored, and what is not saved yet
+
+/** One relation has two forms in the file (#208): a group's `members`, and
+ * every layer that lists the group in `layer.groups`. A hand-edited file may
+ * use either, so both are read, into `members`, which is what is written.
  *
- * `group.members` and `layer.groups` are two views of one relation, and a
- * hand-edited file may use either. Reading the union is what stops a layer
- * set from the layer side looking absent from a group it is in. */
-function membersOf(group) {
-  const members = [...(group.members || [])];
-  for (const layer of layers) {
-    if ((layer.groups || []).includes(group.id) && !members.includes(layer.id)) {
-      members.push(layer.id);
-    }
-  }
-  return members;
-}
-
-/** How many groups a layer is in, counting both representations. */
-function groupCount(layer) {
-  const ids = new Set(layer.groups || []);
-  for (const group of groups) {
-    if (membersOf(group).includes(layer.id)) ids.add(group.id);
-  }
-  return ids.size;
-}
-
-function addMember(group, layerId) {
-  const members = membersOf(group);
-  if (!members.includes(layerId)) {
-    group.members = [...members, layerId];
-  }
-  render();
-  save();
-}
-
-/** Remove a member from a group, clearing both representations.
- *
- * Clearing only `group.members` would leave `layer.groups` behind, and the
- * union read would put the chip straight back -- the `×` would silently do
- * nothing on a hand-edited file. */
-function removeMember(group, layerId) {
-  group.members = membersOf(group).filter((id) => id !== layerId);
-  for (const layer of layers) {
-    if (layer.groups) {
-      layer.groups = layer.groups.filter((id) => id !== group.id);
-      if (layer.groups.length === 0) delete layer.groups;
-    }
-  }
-  render();
-  save();
-}
-
-function addGroup() {
-  draftGroup = { name: "", id: "", idEdited: false };
-  renderGroups();
-  const input = groupsList.querySelector(".group-draft input");
-  if (input) input.focus();
-}
-
-function commitDraft() {
-  const name = draftGroup.name.trim();
-  if (name === "") {
-    cancelDraft();
-    return;
-  }
-  const taken = groups.map((group) => group.id);
-  // The id autofills from the name but is hand-editable; sanitise it either
-  // way so a stray capital or space cannot produce an awkward identifier.
-  const typed = draftGroup.id.trim();
-  const id = RIDAL.sanitizeIdentifier(typed === "" ? name : typed, taken);
-  groups.push({ id, name, members: [] });
-  draftGroup = null;
-  render();
-  save();
-}
-
-function cancelDraft() {
-  draftGroup = null;
-  renderGroups();
-}
-
-function confirmDeleteGroup(group, actionCell) {
-  actionCell.replaceChildren();
-  const prompt = document.createElement("span");
-  prompt.className = "layer-panel-confirm";
-  prompt.textContent = `Delete '${group.name || group.id}'?`;
-  const yes = document.createElement("button");
-  yes.type = "button";
-  yes.className = "danger";
-  yes.textContent = "Delete";
-  yes.addEventListener("click", () => deleteGroup(group));
-  const no = document.createElement("button");
-  no.type = "button";
-  no.textContent = "Cancel";
-  no.addEventListener("click", renderGroups);
-  prompt.append(yes, no);
-  actionCell.appendChild(prompt);
-}
-
-function deleteGroup(group) {
-  groups = groups.filter((existing) => existing.id !== group.id);
-  // Drop the id from every layer that referenced it, or the group would live
-  // on as a dangling `layer.groups` entry that still creates conflicts.
-  for (const layer of layers) {
-    if (layer.groups) {
-      layer.groups = layer.groups.filter((id) => id !== group.id);
-      if (layer.groups.length === 0) delete layer.groups;
-    }
-  }
-  render();
-  save();
-}
-
-function renderChip(group, memberId) {
-  const chip = document.createElement("span");
-  chip.className = "group-chip";
-  const layer = layerById(memberId);
-  if (layer) {
-    const dot = document.createElement("span");
-    dot.className = "layer-swatch";
-    dot.style.background = layer.color || "#888888";
-    chip.appendChild(dot);
-    const label = document.createElement("span");
-    label.textContent = layer.name || layer.id;
-    chip.appendChild(label);
-  } else {
-    // A group is a statement about layers that may be added later, so a
-    // member with no definition is reported, not dropped.
-    const unknown = document.createElement("span");
-    unknown.className = "group-chip-unknown";
-    unknown.textContent = `⚠ ${memberId}`;
-    chip.appendChild(unknown);
-  }
-  if (WRITABLE) {
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "group-chip-remove";
-    remove.setAttribute(
-      "aria-label",
-      `Remove ${layer ? layer.name : memberId} from ${group.name || group.id}`,
-    );
-    remove.textContent = "×";
-    remove.addEventListener("click", () => removeMember(group, memberId));
-    chip.appendChild(remove);
-  }
-  return chip;
-}
-
-function addLayerControl(group) {
-  const select = document.createElement("select");
-  select.className = "group-add";
-  select.setAttribute("aria-label", `Add a layer to ${group.name || group.id}`);
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = "Add layer";
-  placeholder.disabled = true;
-  placeholder.selected = true;
-  select.appendChild(placeholder);
-  const members = membersOf(group);
-  const available = layers.filter((layer) => !members.includes(layer.id));
-  for (const layer of available) {
-    const option = document.createElement("option");
-    option.value = layer.id;
-    option.textContent = layer.name || layer.id;
-    select.appendChild(option);
-  }
-  select.disabled = !WRITABLE || available.length === 0;
-  select.addEventListener("change", () => {
-    if (select.value) addMember(group, select.value);
-  });
-  return select;
-}
-
-/** One labelled field in a group card, matching the add-layer form's row. */
-function groupField(labelText, input) {
-  const label = document.createElement("label");
-  label.append(labelText);
-  label.appendChild(input);
-  return label;
-}
-
-function renderGroup(group) {
-  const card = document.createElement("div");
-  card.className = "group-card";
-
-  const fields = document.createElement("div");
-  fields.className = "add-layer-fields";
-
-  const nameInput = document.createElement("input");
-  nameInput.type = "text";
-  nameInput.value = group.name || "";
-  nameInput.setAttribute("aria-label", `Name for ${group.id}`);
-  nameInput.addEventListener("change", () => {
-    const value = nameInput.value.trim();
-    if (value !== "" && value !== group.name) {
-      group.name = value;
-      save();
-    } else {
-      nameInput.value = group.name || "";
-    }
-  });
-  fields.appendChild(groupField("Name", nameInput));
-
-  // Read-only, not disabled: it is shown and copyable, but the id is what
-  // `layer.groups` refers to, so it does not move once the group exists.
-  const idInput = document.createElement("input");
-  idInput.type = "text";
-  idInput.value = group.id;
-  idInput.readOnly = true;
-  idInput.setAttribute("aria-label", `ID for ${group.id}`);
-  fields.appendChild(groupField("ID", idInput));
-
-  card.appendChild(fields);
-
-  const members = membersOf(group);
-  const chips = document.createElement("div");
-  chips.className = "group-chips";
-  for (const memberId of members) chips.appendChild(renderChip(group, memberId));
-  card.appendChild(chips);
-
-  const definedCount = members.filter((id) => layerById(id)).length;
-  if (definedCount !== members.length) {
-    const warning = document.createElement("p");
-    warning.className = "group-warning";
-    warning.textContent = "⚠ This group names a layer that is not defined.";
-    card.appendChild(warning);
-  }
-  if (definedCount < 2) {
-    const note = document.createElement("p");
-    note.className = "group-note";
-    note.textContent = "A group needs at least two layers to mean anything.";
-    card.appendChild(note);
-  }
-
-  const footer = document.createElement("div");
-  footer.className = "group-footer";
-  footer.appendChild(addLayerControl(group));
-  if (WRITABLE) {
-    const actions = document.createElement("span");
-    actions.className = "row-actions";
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "danger";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => confirmDeleteGroup(group, actions));
-    actions.appendChild(remove);
-    footer.appendChild(actions);
-  }
-  card.appendChild(footer);
-  return card;
-}
-
-function renderDraft() {
-  const card = document.createElement("div");
-  card.className = "group-card group-draft";
-
-  const fields = document.createElement("div");
-  fields.className = "add-layer-fields";
-
-  const nameInput = document.createElement("input");
-  nameInput.type = "text";
-  nameInput.placeholder = "Group name";
-  nameInput.value = draftGroup.name;
-  nameInput.setAttribute("aria-label", "Name for the new exclusivity group");
-
-  const idInput = document.createElement("input");
-  idInput.type = "text";
-  idInput.placeholder = "group_id";
-  idInput.value = draftGroup.id;
-  idInput.setAttribute("aria-label", "ID for the new exclusivity group");
-
-  // The id follows the name until it is edited by hand, the same way a new
-  // derived item's id does.
-  nameInput.addEventListener("input", () => {
-    draftGroup.name = nameInput.value;
-    if (!draftGroup.idEdited) {
-      draftGroup.id = RIDAL.sanitizeIdentifier(
-        draftGroup.name,
-        groups.map((group) => group.id),
-      );
-      idInput.value = draftGroup.id;
-    }
-  });
-  idInput.addEventListener("input", () => {
-    draftGroup.idEdited = true;
-    draftGroup.id = idInput.value;
-  });
-  const onKey = (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      commitDraft();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      cancelDraft();
-    }
-  };
-  nameInput.addEventListener("keydown", onKey);
-  idInput.addEventListener("keydown", onKey);
-
-  fields.append(groupField("Name", nameInput), groupField("ID", idInput));
-  card.appendChild(fields);
-
-  const footer = document.createElement("div");
-  footer.className = "group-footer";
-  const create = document.createElement("button");
-  create.type = "button";
-  create.id = "group-draft-create";
-  create.textContent = "Add group";
-  create.addEventListener("click", commitDraft);
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.id = "group-draft-cancel";
-  cancel.textContent = "Cancel";
-  cancel.addEventListener("click", cancelDraft);
-  footer.append(create, cancel);
-  card.appendChild(footer);
-  return card;
-}
-
-function renderGroups() {
-  if (!groupsList) return;
-  const cards = groups.map(renderGroup);
-  if (draftGroup) cards.push(renderDraft());
-  groupsList.replaceChildren(...cards);
-  groupsEmpty.hidden = groups.length > 0 || draftGroup !== null;
-  groupsActions.replaceChildren();
-  if (WRITABLE) {
-    const add = document.createElement("button");
-    add.type = "button";
-    add.id = "group-new";
-    add.textContent = "Add group";
-    add.addEventListener("click", addGroup);
-    groupsActions.appendChild(add);
-  }
-}
-
-/** Membership moved onto `group.members`, which is the canonical form.
- *
- * A reference to a group id with no group object is kept rather than dropped:
- * it is a relation the file expressed deliberately, and erasing it would
- * change which layers conflict. */
-function normalizedLayers() {
+ * A reference to a group that is not defined is kept rather than dropped: it
+ * is a relation the file expressed deliberately, and erasing it would change
+ * which layers conflict. */
+function gatherMembers() {
   const defined = new Set(groups.map((group) => group.id));
-  return layers.map((layer) => {
-    const copy = { ...layer };
-    const dangling = (layer.groups || []).filter((id) => !defined.has(id));
-    if (dangling.length > 0) {
-      copy.groups = dangling;
-    } else {
-      delete copy.groups;
+  for (const group of groups) {
+    group.members = [...(group.members || [])];
+    for (const layer of layers) {
+      if ((layer.groups || []).includes(group.id) && !group.members.includes(layer.id)) {
+        group.members.push(layer.id);
+      }
     }
-    return copy;
-  });
-}
-
-function normalizedGroups() {
-  return groups.map((group) => ({ ...group, members: membersOf(group) }));
-}
-
-/** Build one row. Text goes in via textContent, never innerHTML: layer
- * names and descriptions are free-text fields a user typed. */
-function renderRow(layer, index) {
-  const row = document.createElement("tr");
-
-  const swatchCell = document.createElement("td");
-  if (WRITABLE) {
-    const picker = document.createElement("input");
-    picker.type = "color";
-    picker.value = layer.color || "#888888";
-    picker.setAttribute("aria-label", `Colour for ${layer.id}`);
-    picker.addEventListener("change", () => {
-      layers[index].color = picker.value;
-      save();
-    });
-    swatchCell.appendChild(picker);
-  } else {
-    const swatch = document.createElement("span");
-    swatch.className = "layer-swatch";
-    swatch.style.background = layer.color || "#888888";
-    swatchCell.appendChild(swatch);
   }
-  row.appendChild(swatchCell);
-
-  const idCell = document.createElement("td");
-  const code = document.createElement("code");
-  // Immutable by design: every stored pick refers to a layer by this
-  // string, so changing it here would orphan them all silently.
-  code.textContent = layer.id;
-  idCell.appendChild(code);
-  row.appendChild(idCell);
-
-  row.appendChild(editableCell(layer, index, "name", "Name"));
-  row.appendChild(editableCell(layer, index, "description", "Description"));
-
-  const overhangCell = document.createElement("td");
-  const toggle = document.createElement("input");
-  toggle.type = "checkbox";
-  toggle.checked = Boolean(layer.allow_overhangs);
-  toggle.disabled = !WRITABLE;
-  toggle.setAttribute("aria-label", `Allow overhangs in ${layer.id}`);
-  toggle.addEventListener("change", () => {
-    layers[index].allow_overhangs = toggle.checked;
-    save();
-  });
-  overhangCell.appendChild(toggle);
-  row.appendChild(overhangCell);
-
-  // Static text, deliberately: naming the groups here would push the column
-  // past the section directly below it, which already lists every member.
-  const groupsCell = document.createElement("td");
-  const groupTotal = groupCount(layer);
-  groupsCell.textContent =
-    groupTotal === 0 ? "—" : groupTotal === 1 ? "1 group" : `${groupTotal} groups`;
-  row.appendChild(groupsCell);
-
-  const usageCell = document.createElement("td");
-  const count = usage.counts[layer.id] || 0;
-  usageCell.textContent = count === 1 ? "1 feature" : `${count} features`;
-  row.appendChild(usageCell);
-
-  const actionCell = document.createElement("td");
-  if (WRITABLE) {
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "danger";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => deleteLayer(index));
-    actionCell.appendChild(remove);
+  for (const layer of layers) {
+    if (!layer.groups) continue;
+    layer.groups = layer.groups.filter((id) => !defined.has(id));
+    if (layer.groups.length === 0) delete layer.groups;
   }
-  row.appendChild(actionCell);
-
-  return row;
 }
 
-/** A cell that becomes the field's value on blur. Name and description are
- * cosmetic, so editing them in place needs no confirmation. */
-function editableCell(layer, index, field, label) {
-  const cell = document.createElement("td");
-  if (!WRITABLE) {
-    cell.textContent = layer[field] || "";
-    return cell;
-  }
-  const input = document.createElement("input");
-  input.type = "text";
-  input.value = layer[field] || "";
-  input.setAttribute("aria-label", `${label} for ${layer.id}`);
-  input.addEventListener("change", () => {
-    const value = input.value.trim();
-    layers[index][field] = value === "" ? undefined : value;
-    save();
-  });
-  cell.appendChild(input);
-  return cell;
+/** The members of a derived item that are stored, without what the server
+ * works out for each. */
+const storedDerived = (item) => ({
+  id: item.id,
+  name: item.name,
+  expression: item.expression,
+  unit: item.unit,
+  color: item.color,
+  show: item.show,
+  listed: item.listed,
+  fill_to: item.fill_to,
+  scope: item.scope,
+  audience: item.audience,
+});
+
+/** What is compared to tell whether a row was changed. */
+const CONTENT = {
+  layers: (l) => [l.id, l.name || "", l.color || "", l.description || "", Boolean(l.allow_overhangs)],
+  groups: (g) => [g.id, g.name || "", g.members],
+  derived: (d) => Object.values(storedDerived(d)).map((value) => value ?? null),
+};
+const listOf = (name) => ({ layers, groups, derived: derivedItems })[name];
+const stored = { layers: new Map(), groups: new Map(), derived: new Map() };
+
+const content = (name, row) => JSON.stringify(CONTENT[name](row));
+
+function remember(name) {
+  stored[name] = new Map(listOf(name).map((row) => [row.id, content(name, row)]));
 }
 
-function render() {
-  table.replaceChildren(...layers.map(renderRow));
-  emptyNote.hidden = layers.length > 0;
-  renderGroups();
-
-  const undefinedNames = Object.keys(usage.undefined);
-  const section = document.getElementById("undefined-labels");
-  const list = document.getElementById("undefined-list");
-  section.hidden = undefinedNames.length === 0;
-  list.replaceChildren(
-    ...undefinedNames.map((name) => {
-      const item = document.createElement("li");
-      const code = document.createElement("code");
-      code.textContent = name;
-      item.appendChild(code);
-      const count = usage.undefined[name];
-      item.appendChild(
-        document.createTextNode(
-          count === 1 ? " - 1 feature" : ` - ${count} features`,
-        ),
-      );
-      return item;
-    }),
+/** How many rows of a section were changed, added or deleted. */
+function changesIn(name) {
+  if (!stored[name]) return 0;
+  const rows = listOf(name);
+  const kept = rows.filter((row) => !added.has(row));
+  return (
+    rows.length -
+    kept.length +
+    kept.filter((row) => stored[name].get(row.id) !== content(name, row)).length +
+    [...stored[name].keys()].filter((id) => !kept.some((row) => row.id === id)).length
   );
 }
 
-/** Deleting a layer definition leaves its picks alone; they simply lose
- * their colour. Saying so, with the count, is the difference between an
- * informed decision and a scary one. */
-function deleteLayer(index) {
-  const layer = layers[index];
-  const count = usage.counts[layer.id] || 0;
-  const consequence =
-    count === 0
-      ? "No picks use it."
-      : `${count} picked feature(s) use it. They will be kept, but will lose their colour until a layer with this id exists again.`;
-  if (!window.confirm(`Delete the layer "${layer.id}"?\n\n${consequence}`)) {
-    return;
+const unsaved = () => ["layers", "groups", "derived"].reduce((sum, name) => sum + changesIn(name), 0);
+
+let saving = false;
+
+function showUnsaved() {
+  for (const link of document.querySelectorAll("[data-section-link]")) {
+    link.toggleAttribute("data-unsaved", changesIn(link.dataset.sectionLink) > 0);
   }
-  const removedId = layer.id;
-  layers.splice(index, 1);
-  // A deleted layer must not linger as a dangling group member: the warning
-  // exists for hand-edited files, not for something the UI just did.
-  for (const group of groups) {
-    if (group.members) {
-      group.members = group.members.filter((id) => id !== removedId);
+  if (saving) return;
+  const count = unsaved();
+  saveBar.toggleAttribute("data-unsaved", count > 0);
+  byId("save-state").textContent = count
+    ? `${count} unsaved ${count === 1 ? "change" : "changes"}`
+    : section === "picks"
+      ? picksSummary()
+      : WRITABLE
+        ? "All changes saved"
+        : "";
+}
+
+/** After a change to the chosen row, whose form keeps the focus. */
+function changed() {
+  renderRows();
+  showUnsaved();
+}
+
+/** The first row that cannot be saved as `[section, row, message]`, or null.
+ *
+ * Specific rather than generic: "the id cannot contain a space" is
+ * actionable, "please match the requested format" is not, and an id is not
+ * something anyone can guess the rules for. */
+function rejection() {
+  for (const name of ["layers", "groups", "derived"]) {
+    const rows = listOf(name);
+    for (const row of rows) {
+      if (!row.name) return [name, row, "It needs a name."];
+      if (!added.has(row)) continue;
+      if (!row.id) return [name, row, "It needs an id."];
+      // The server's rule for a new id (`is_valid_identifier`): it must work
+      // as a variable name in a derived item's expression, so no "-" (#348).
+      if (!/^[a-z][a-z0-9_]*$/.test(row.id)) {
+        const others = rows.filter((other) => other !== row).map((other) => other.id);
+        const bad = [...row.id].find((c) => !/[a-z0-9_]/.test(c));
+        const problem =
+          bad === undefined
+            ? "The id must start with a lowercase letter."
+            : `The id cannot contain "${bad}".`;
+        return [
+          name,
+          row,
+          `${problem} Use lowercase letters, digits and "_", since the id is a ` +
+            "variable name in the expressions of derived items. Try " +
+            `"${RIDAL.sanitizeIdentifier(row.id, others)}"?`,
+        ];
+      }
+      if (rows.some((other) => other !== row && other.id === row.id)) {
+        return [name, row, `Another row has the id "${row.id}".`];
+      }
     }
   }
-  render();
-  save();
+  return null;
+}
+
+async function saveLayers() {
+  const headers = { "Content-Type": "application/json" };
+  // Refuses rather than clobbers if another tab saved in between. An empty
+  // vocabulary has no ETag, and without a condition two pages that both
+  // started from nothing would both succeed, the later one discarding the
+  // other's layers.
+  if (etag) headers["If-Match"] = etag;
+  else headers["If-None-Match"] = "*";
+  const response = await fetch(RIDAL.apiPath("layers"), {
+    method: "PUT",
+    headers,
+    // A partial overlay, not a bare array: the server merges it onto the
+    // stored document, so `default_reducer` and any field this page does
+    // not know survive an edit.
+    body: JSON.stringify({ layers, groups }),
+  });
+  if (response.status === 412) {
+    throw new Error(
+      "The layers were changed somewhere else while this page was open, so " +
+        "nothing was saved. Reload the page to see them, then make your change again.",
+    );
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(body?.error?.message || RIDAL.upstreamMessage(response.status));
+  }
+  etag = response.headers.get("ETag");
+  takeLayers(await response.json());
+}
+
+function saveDerived() {
+  // The server's message is shown as it is: it names the item whose
+  // expression is wrong, or the one that depends on a deleted item.
+  return RIDAL.fetchJson(RIDAL.apiPath("derived"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      schema: "ridal-derived",
+      schema_version: "1",
+      items: derivedItems.map(storedDerived),
+    }),
+  });
 }
 
 async function save() {
+  if (saving || unsaved() === 0) return;
   clearError();
-  const headers = { "Content-Type": "application/json" };
-  if (etag) {
-    // Refuses rather than clobbers if another tab saved in between.
-    headers["If-Match"] = etag;
-  } else {
-    // An empty vocabulary has no ETag, so the first save had no condition
-    // at all: two pages both starting from nothing would both succeed and
-    // the later one would discard the other's layers.
-    headers["If-None-Match"] = "*";
+  const rejected = rejection();
+  if (rejected) {
+    const [name, row, message] = rejected;
+    chosen[name] = row;
+    showSection(name);
+    RIDAL.showTab("chosen");
+    showError(message);
+    return;
   }
+  saving = true;
+  byId("save-state").textContent = "Saving…";
+  byId("save-changes").disabled = true;
   try {
-    const response = await fetch(RIDAL.apiPath("layers"), {
-      method: "PUT",
-      headers,
-      // A partial overlay, not a bare array: the server merges it onto the
-      // stored document, so `default_reducer` and any field this page does
-      // not know survive an edit.
-      body: JSON.stringify({
-        layers: normalizedLayers(),
-        groups: normalizedGroups(),
-      }),
-    });
-    if (response.status === 412) {
-      showError(
-        "These layers were changed somewhere else while this page was open. " +
-          "Reload to see the current definitions, then reapply your change.",
-      );
-      return;
+    // The layers first, since a new expression may use a new layer. What
+    // fails stays in the page, to be corrected and saved again.
+    if (changesIn("layers") + changesIn("groups") > 0) await saveLayers();
+    if (changesIn("derived") > 0) {
+      await saveDerived();
+      await loadDerived();
     }
-    if (!response.ok) {
-      const body = await response.json().catch(() => null);
-      // Re-read so the page shows what is actually stored rather than the
-      // rejected edit. Before the error, not after: `load` clears the error
-      // box, which erased the message before it was ever drawn (#348).
-      await load();
-      showError(body?.error?.message || RIDAL.upstreamMessage(response.status));
-      return;
-    }
-    etag = response.headers.get("ETag");
-    const body = await response.json();
-    layers = body.layers;
-    groups = body.groups || [];
     await loadUsage();
-    render();
   } catch (error) {
-    showError(`Could not save layers: ${error.message}`);
+    showError(`Could not save: ${error.message}`);
+  } finally {
+    saving = false;
+    byId("save-changes").disabled = false;
   }
+  render();
+}
+
+function takeLayers(body) {
+  layers = body.layers || [];
+  groups = body.groups || [];
+  gatherMembers();
+  remember("layers");
+  remember("groups");
 }
 
 async function loadUsage() {
@@ -615,312 +307,574 @@ async function loadUsage() {
   }
 }
 
+async function loadDerived() {
+  const body = await RIDAL.fetchJson(RIDAL.apiPath("derived"));
+  derivedItems = body.items || [];
+  derivedUnusable = body.layers_unusable_in_expressions || [];
+  derivedCanAuthor = Boolean(body.can_author);
+  derivedCanRelease = Boolean(body.can_release);
+  remember("derived");
+  usedUnseen.clear();
+  for (const item of derivedItems) {
+    usedUnseen.set(item.id, Math.max(0, (item.used_by || 0) - usersOf(item).length));
+  }
+}
+
 async function load() {
   clearError();
   try {
     const response = await fetch(RIDAL.apiPath("layers"));
     if (!response.ok) {
       const body = await response.json().catch(() => null);
-      showError(body?.error?.message || RIDAL.upstreamMessage(response.status));
-      return;
+      throw new Error(body?.error?.message || RIDAL.upstreamMessage(response.status));
     }
     etag = response.headers.get("ETag") || null;
-    const body = await response.json();
-    layers = body.layers || [];
-    groups = body.groups || [];
+    takeLayers(await response.json());
     await loadUsage();
-    render();
   } catch (error) {
     showError(`Could not load layers: ${error.message}`);
   }
-  // A separate document with a separate save; a failure of one must not stop
-  // the other from working.
-  await loadDerived();
-  // After the layers, which give the chips their colours.
+  // A separate document; a failure of one must not stop the other.
+  try {
+    await loadDerived();
+  } catch (error) {
+    showError(`Could not load derived items: ${error.message}`);
+  }
   await loadPicks();
+  render();
 }
 
-const form = document.getElementById("add-layer");
-if (form) {
-  /** Why this layer cannot be added, or null if it can.
-   *
-   * Specific rather than generic: "the id must be lowercase" is actionable,
-   * "please match the requested format" is not, and an id is not something
-   * the user can guess the rules for. */
-  function rejectionReason(id, name) {
-    if (id === "") {
-      return [
-        "A layer needs an id. It is the short name written into every pick " +
-          'and exported as the "layer" column, for example "bed".',
-        "id",
-      ];
-    }
-    // The server's rule for a new id (`is_valid_identifier`): it must work
-    // as a variable name in a derived-item expression, so no "-" (#348).
-    if (!/^[a-z][a-z0-9_]*$/.test(id)) {
-      const suggestion = RIDAL.sanitizeIdentifier(id, takenIds());
-      const bad = [...id].find((c) => !/[a-z0-9_]/.test(c));
-      const problem = bad === undefined
-        ? "The id must start with a lowercase letter."
-        : `The id cannot contain "${bad}".`;
-      return [
-        `${problem} Use lowercase letters, digits and "_" only, starting ` +
-          "with a letter -- the id is a variable name in derived-item " +
-          "expressions. Put capitals, spaces and punctuation in the name " +
-          `instead. Try "${suggestion}"?`,
-        "id",
-      ];
-    }
-    if (layers.some((layer) => layer.id === id)) {
-      return [`A layer with the id "${id}" already exists.`, "id"];
-    }
-    if (name === "") {
-      return ["A layer needs a name. This is the label shown in the viewer.", "name"];
-    }
-    return null;
-  }
+// ---------------------------------------------------------------------------
+// The sections: their rows in the middle
 
-  function takenIds() {
-    return layers.map((layer) => layer.id);
-  }
+const groupsOf = (layer) => groups.filter((group) => group.members.includes(layer.id));
 
-  /* Derive the ID from the name while the name is being typed (#242), the
-   * same way the derived-item and basemap editors do. A layer ID is an
-   * expression identifier (`RIDAL.sanitizeIdentifier`), not a slug: the
-   * server refuses a new id with "-" in it (#348). Once the ID is edited by
-   * hand it is left alone, so a deliberate choice is never clobbered by a
-   * later tweak to the name. */
-  let idEdited = false;
-  form.elements.id.addEventListener("input", () => {
-    idEdited = true;
-  });
-  form.elements.name.addEventListener("input", () => {
-    if (idEdited) return;
-    const name = form.elements.name.value;
-    form.elements.id.value = name.trim() === "" ? "" : RIDAL.sanitizeIdentifier(name, takenIds());
-  });
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const data = new FormData(form);
-    const id = String(data.get("id") || "").trim();
-    const name = String(data.get("name") || "").trim();
-
-    const rejection = rejectionReason(id, name);
-    if (rejection) {
-      const [message, field] = rejection;
-      showError(message);
-      form.elements[field].focus();
-      return;
-    }
-
-    clearError();
-    const description = String(data.get("description") || "").trim();
-    layers.push({
-      id,
-      name,
-      color: String(data.get("color") || ""),
-      description: description === "" ? undefined : description,
-      allow_overhangs: data.get("allow_overhangs") === "on",
-    });
-    form.reset();
-    idEdited = false;
-    save();
-  });
+/** The other derived items whose expression uses this one. */
+function usersOf(item) {
+  const name = new RegExp(`(^|[^A-Za-z0-9_])${item.id}($|[^A-Za-z0-9_])`);
+  return derivedItems.filter(
+    (other) => other !== item && name.test((other.expression || "").replace(/"[^"]*"/g, "")),
+  );
 }
 
-
-// --- Derived items (#209) -------------------------------------------------
-//
-// The vocabulary and the derived items are two documents with two saves. This
-// section is deliberately independent of the layer table above: a rejected
-// layer write reloads the layers, and a rejected derived write reloads the
-// derived items, and neither touches the other.
-
-const derivedTable = document.querySelector("#derived-table tbody");
-const derivedEmpty = document.getElementById("derived-empty");
-const derivedError = document.getElementById("derived-error");
-const derivedActions = document.getElementById("derived-actions");
-
-let derivedItems = [];
-let derivedUnusable = [];
-let derivedCanAuthor = false;
-let derivedCanRelease = false;
-
-function showDerivedError(message) {
-  if (!derivedError) return;
-  derivedError.textContent = message;
-  derivedError.hidden = false;
-}
-
-function clearDerivedError() {
-  if (!derivedError) return;
-  derivedError.hidden = true;
-  derivedError.textContent = "";
-}
-
-function derivedCell(text) {
-  const cell = document.createElement("td");
-  cell.textContent = text == null ? "" : String(text);
+function named(color, name) {
+  const cell = make("span", "layers-named");
+  cell.append(swatch(color), make("b", null, name || "New"));
   return cell;
 }
 
-function renderDerivedRow(item) {
-  const row = document.createElement("tr");
+const code = (text) => make("code", null, text);
 
-  const swatchCell = document.createElement("td");
-  const swatch = document.createElement("span");
-  swatch.className = "layer-swatch";
-  swatch.style.background = item.color || "#888888";
-  swatchCell.appendChild(swatch);
-  row.appendChild(swatchCell);
+function memberList(ids) {
+  const cell = make("span", "layers-members");
+  for (const id of ids) {
+    const layer = layerById(id);
+    const one = make("span", "layers-named");
+    one.append(swatch(layer?.color), make("span", null, layer ? layer.name || id : `${id} (not defined)`));
+    cell.append(one);
+  }
+  return cell;
+}
 
-  const idCell = document.createElement("td");
-  const code = document.createElement("code");
-  code.textContent = item.id;
-  idCell.appendChild(code);
-  row.appendChild(idCell);
-
-  row.appendChild(derivedCell(item.name));
-  row.appendChild(derivedCell(item.kind));
-  row.appendChild(derivedCell(item.unit));
-  const expressionCell = document.createElement("td");
-  const expression = document.createElement("code");
+function expressionOf(item) {
+  const node = make("code");
   // Same token colours as the editor; `highlight` escapes every token.
-  expression.innerHTML = RIDAL.derivedEditor.highlight(item.expression);
-  expressionCell.appendChild(expression);
-  row.appendChild(expressionCell);
-  row.appendChild(derivedCell(item.show ? "yes" : "no"));
-  row.appendChild(derivedCell(item.listed === false ? "no" : "yes"));
-  // A counter, so an intermediate layer is visibly one before someone tries
-  // to delete it; the server refuses that delete and names the dependent.
-  row.appendChild(
-    derivedCell(item.used_by ? `${item.used_by}` : "—"),
-  );
-  row.appendChild(
-    derivedCell(item.audience === "released" ? "everyone" : "own picks"),
-  );
-
-  const actionCell = document.createElement("td");
-  if (derivedCanAuthor) {
-    // `.row-actions` is the shared table-row button style, so Edit and Delete
-    // read as one set rather than as controls borrowed from two pages.
-    const actions = document.createElement("span");
-    actions.className = "row-actions";
-    const edit = document.createElement("button");
-    edit.type = "button";
-    edit.textContent = "Edit";
-    edit.addEventListener("click", () => editDerived(item));
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "danger";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => confirmDeleteDerived(item, actions));
-    actions.append(edit, remove);
-    actionCell.appendChild(actions);
-  }
-  row.appendChild(actionCell);
-  return row;
+  node.innerHTML = RIDAL.derivedEditor.highlight(item.expression || "");
+  return node;
 }
 
-function renderDerived() {
-  if (!derivedTable) return;
-  derivedTable.replaceChildren(...derivedItems.map(renderDerivedRow));
-  if (derivedEmpty) derivedEmpty.hidden = derivedItems.length > 0;
-  if (derivedActions) {
-    derivedActions.replaceChildren();
-    if (derivedCanAuthor) {
-      const add = document.createElement("button");
-      add.type = "button";
-      add.id = "derived-new";
-      add.textContent = "Add expression";
-      add.addEventListener("click", () => editDerived(null));
-      derivedActions.appendChild(add);
+const linesUsing = (layer) => {
+  const count = usage.counts[layer.id] || 0;
+  return count === 0 ? "no picks" : plural(count, "line");
+};
+
+/* `columns` are `[heading, cell, class]`; `ui-wide` leaves a column out on a
+ * phone, where the row says it when it is chosen. */
+const SECTIONS = {
+  layers: {
+    intro: "A layer is what a picked line belongs to.",
+    empty: "No layers yet.",
+    columns: [
+      ["Name", (l) => named(l.color, l.name)],
+      ["ID", (l) => code(l.id), "ui-wide"],
+      ["Description", (l) => l.description || "", "ui-wide"],
+      ["Used by", linesUsing],
+    ],
+  },
+  groups: {
+    intro:
+      "Layers in one group cannot be in the same place. Useful when several " +
+      "describe the same thing, such as a clear and an unclear bed.",
+    empty: "No groups yet.",
+    columns: [
+      ["Name", (g) => make("b", null, g.name || "New")],
+      ["ID", (g) => code(g.id), "ui-wide"],
+      ["Layers", (g) => memberList(g.members)],
+    ],
+  },
+  derived: {
+    intro: "Lines and values worked out from the layers, such as median(bed) for a consensus.",
+    empty: "No derived items yet.",
+    columns: [
+      ["Name", (d) => named(d.color, d.name)],
+      ["ID", (d) => code(d.id), "ui-wide"],
+      ["Expression", expressionOf],
+      ["Kind", (d) => (d.kind ? `${d.kind}, ${d.unit}` : d.unit), "ui-wide"],
+      [
+        "In the viewer",
+        (d) => `${d.show ? "drawn" : "not drawn"}${d.listed === false ? ", unlisted" : ""}`,
+        "ui-wide",
+      ],
+      ["Made from", (d) => (d.audience === "released" ? "everyone's picks" : "one's own picks"), "ui-wide"],
+    ],
+  },
+  picks: {
+    intro: "Coverage is the share of a radargram's traces with a picked line over them.",
+  },
+};
+
+let section = "layers";
+/** The chosen row of each section. */
+const chosen = {};
+
+const rowsOf = (name) => (name === "picks" ? filteredPicks() : listOf(name));
+
+function cellWith(value, className) {
+  const cell = make("td", className);
+  if (value instanceof Node) cell.append(value);
+  else cell.textContent = value;
+  return cell;
+}
+
+function renderRows() {
+  const rows = rowsOf(section);
+  // After a save or a reload the rows are new objects, and the one that was
+  // chosen is the one with its id.
+  const key = section === "picks" ? rowKey : (row) => row.id;
+  const before = chosen[section];
+  chosen[section] =
+    rows.find((row) => row === before) || (before && rows.find((row) => key(row) === key(before))) || rows[0];
+
+  const columns = section === "picks" ? pickColumns() : SECTIONS[section].columns;
+  document.querySelector("#rows thead tr").replaceChildren(
+    ...columns.map(([heading, , className, sort]) => {
+      const th = make("th", className, sort ? null : heading);
+      th.scope = "col";
+      if (sort) {
+        const sorted = picksSort.key === sort;
+        th.setAttribute("aria-sort", sorted ? (picksSort.descending ? "descending" : "ascending") : "none");
+        th.append(button(heading, () => sortPicks(sort)));
+      }
+      return th;
+    }),
+  );
+  document.querySelector("#rows tbody").replaceChildren(
+    ...rows.map((row) => {
+      const tr = make("tr", "ui-table__row");
+      tr.tabIndex = 0;
+      tr.setAttribute("aria-selected", String(row === chosen[section]));
+      tr.append(...columns.map(([, cell, className]) => cellWith(cell(row), className)));
+      tr.addEventListener("click", (event) => {
+        if (!event.target.closest("a")) choose(row, tr);
+      });
+      tr.addEventListener("keydown", (event) => {
+        if (event.target !== tr) return;
+        if (event.key === "Enter") choose(row, tr);
+        const next = { ArrowDown: tr.nextElementSibling, ArrowUp: tr.previousElementSibling }[event.key];
+        if (!next) return;
+        event.preventDefault();
+        next.focus();
+        choose(rows[[...tr.parentNode.children].indexOf(next)], next, false);
+      });
+      return tr;
+    }),
+  );
+  document.getElementById("rows").hidden = rows.length === 0;
+  const empty = byId("rows-empty");
+  empty.hidden = rows.length > 0;
+  empty.textContent = section === "picks" ? picksEmptyText() : SECTIONS[section].empty;
+  for (const link of document.querySelectorAll("[data-section-link]")) {
+    const name = link.dataset.sectionLink;
+    link.querySelector("small").textContent = name === "picks" ? picks.interpretations.length : listOf(name).length;
+  }
+}
+
+function choose(row, tr, show = true) {
+  chosen[section] = row;
+  for (const other of tr.parentNode.children) other.setAttribute("aria-selected", String(other === tr));
+  renderChosen();
+  if (show) RIDAL.showTab("chosen");
+}
+
+function renderUndefined() {
+  const box = byId("undefined-labels");
+  const names = Object.keys(usage.undefined).filter((name) => !layerById(name));
+  box.hidden = section !== "layers" || names.length === 0;
+  if (box.hidden) return;
+  const list = make("ul");
+  for (const name of names) {
+    const item = make("li");
+    item.append(code(name), ` ${plural(usage.undefined[name], "line")} `);
+    if (WRITABLE && /^[a-z][a-z0-9_]*$/.test(name)) {
+      item.append(button("Define it", () => addRow("layers", { id: name, name, color: "#e6194b" }), "ui-link"));
     }
+    list.append(item);
   }
+  box.replaceChildren(
+    make("h2", "ui-heading", "Picked, but not defined"),
+    make("p", "ui-hint", "These layers are in stored picks, which the viewer draws without a colour until the layer is defined."),
+    list,
+  );
 }
 
-function editDerived(item) {
-  RIDAL.derivedEditor.open({
-    item,
-    items: derivedItems,
-    layerIds: layers.map((layer) => layer.id),
-    unusable: derivedUnusable,
-    canRelease: derivedCanRelease,
-    // No radargram on this page, so no live preview; the editor says so.
-    preview: null,
-    onSaved: loadDerived,
-    onClose: () => {},
+// ---------------------------------------------------------------------------
+// The chosen row, at the right
+
+function field(label, control, help) {
+  const node = make("label", "ui-field");
+  node.append(make("span", "ui-label", label), control);
+  if (help) node.append(make("small", "ui-hint", help));
+  return node;
+}
+
+function textInput(value, onInput) {
+  const input = make("input");
+  input.type = "text";
+  input.autocomplete = "off";
+  input.value = value || "";
+  input.addEventListener("input", () => onInput(input.value));
+  return input;
+}
+
+function tick(label, checked, onChange, help) {
+  const node = make("label", "ui-check");
+  const input = make("input");
+  input.type = "checkbox";
+  input.checked = checked;
+  input.addEventListener("change", () => onChange(input.checked));
+  node.append(input, label);
+  const box = make("div", "ui-field");
+  box.append(node);
+  if (help) box.append(make("small", "ui-hint", help));
+  return box;
+}
+
+/** Name and id. A new row's id follows its name until it is edited by hand;
+ * a stored one never changes, because picks, groups and expressions refer to
+ * it and would silently lose what they mean. */
+function nameAndId(name, row) {
+  const rows = listOf(name);
+  const fresh = added.get(row);
+  let idInput = null;
+  const setId = (id) => {
+    if (name === "layers") {
+      for (const group of groups) group.members = group.members.map((m) => (m === row.id ? id : m));
+    }
+    row.id = id;
+  };
+  const nameInput = textInput(row.name, (value) => {
+    row.name = value.trim();
+    if (fresh && !fresh.idEdited) {
+      const taken = rows.filter((other) => other !== row).map((other) => other.id);
+      setId(row.name ? RIDAL.sanitizeIdentifier(row.name, taken) : "");
+      idInput.value = row.id;
+    }
+    byId("chosen-title").textContent = row.name || "New";
+    changed();
   });
-}
-
-function confirmDeleteDerived(item, actionCell) {
-  actionCell.replaceChildren();
-  const prompt = document.createElement("span");
-  prompt.className = "layer-panel-confirm";
-  prompt.textContent = `Delete '${item.name || item.id}'?`;
-  const yes = document.createElement("button");
-  yes.type = "button";
-  yes.className = "danger";
-  yes.textContent = "Delete";
-  yes.addEventListener("click", () => deleteDerived(item));
-  const no = document.createElement("button");
-  no.type = "button";
-  no.textContent = "Cancel";
-  no.addEventListener("click", renderDerived);
-  prompt.append(yes, no);
-  actionCell.appendChild(prompt);
-}
-
-async function deleteDerived(item) {
-  clearDerivedError();
-  const next = derivedItems
-    .filter((existing) => existing.id !== item.id)
-    .map((existing) => ({
-      id: existing.id,
-      name: existing.name,
-      expression: existing.expression,
-      unit: existing.unit,
-      color: existing.color,
-      show: existing.show,
-      listed: existing.listed,
-      fill_to: existing.fill_to,
-      scope: existing.scope,
-      audience: existing.audience,
-    }));
-  try {
-    await RIDAL.fetchJson(RIDAL.apiPath("derived"), {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        schema: "ridal-derived",
-        schema_version: "1",
-        items: next,
-      }),
+  nameInput.id = "chosen-name";
+  if (fresh) {
+    idInput = textInput(row.id, (value) => {
+      fresh.idEdited = true;
+      setId(value.trim());
+      changed();
     });
-  } catch (error) {
-    // Includes the server's refusal to delete an item another depends on,
-    // which names the dependent.
-    showDerivedError(error.message);
+    idInput.spellcheck = false;
+  }
+  const what = { layers: "written into every pick", groups: "what the layers refer to" }[name];
+  return [
+    field("Name", nameInput, "Only for display, so renaming is safe."),
+    field("ID", idInput || code(row.id), `It is ${what}, so it cannot change once saved.`),
+  ];
+}
+
+function layerForm(layer) {
+  const color = make("input");
+  color.type = "color";
+  color.value = layer.color || "#888888";
+  color.addEventListener("input", () => {
+    layer.color = color.value;
+    changed();
+  });
+  const description = make("textarea");
+  description.rows = 2;
+  description.value = layer.description || "";
+  description.addEventListener("input", () => {
+    layer.description = description.value.trim() || undefined;
+    changed();
+  });
+  const inGroups = make("div", "ui-field");
+  inGroups.append(make("span", "ui-label", "Exclusivity groups"));
+  inGroups.append(make("span", "ui-hint", groupsOf(layer).map((group) => group.name || group.id).join(", ") || "none"));
+  return [
+    ...nameAndId("layers", layer),
+    field("Colour", color),
+    field("Description", description),
+    tick(
+      "Lines may double back",
+      Boolean(layer.allow_overhangs),
+      (on) => {
+        layer.allow_overhangs = on;
+        changed();
+      },
+      "For what has more than one depth in a place. Such a layer is exported as it was drawn rather than at even spacing.",
+    ),
+    inGroups,
+  ];
+}
+
+function groupForm(group) {
+  const box = make("fieldset", "ui-field");
+  box.append(make("legend", null, "Layers"));
+  const names = [...layers.map((layer) => layer.id)];
+  // A group is a statement about layers that may be added later, so a member
+  // with no definition is shown, not dropped.
+  for (const id of group.members) if (!names.includes(id)) names.push(id);
+  const note = make("p", "ui-hint", "A group needs at least two layers to mean anything.");
+  const tell = () => {
+    note.hidden = group.members.filter(layerById).length > 1;
+  };
+  for (const id of names) {
+    const layer = layerById(id);
+    const label = make("label", "ui-check");
+    const input = make("input");
+    input.type = "checkbox";
+    input.checked = group.members.includes(id);
+    input.addEventListener("change", () => {
+      group.members = input.checked ? [...group.members, id] : group.members.filter((m) => m !== id);
+      tell();
+      changed();
+    });
+    label.append(input, swatch(layer?.color), layer ? layer.name || id : `${id} (not defined)`);
+    box.append(label);
+  }
+  tell();
+  box.append(note);
+  return [...nameAndId("groups", group), box];
+}
+
+function facts(pairs) {
+  const list = make("dl", "ui-facts");
+  for (const [term, value] of pairs) {
+    if (value == null || value === "") continue;
+    const dd = make("dd");
+    dd.append(value);
+    list.append(make("dt", null, term), dd);
+  }
+  return list;
+}
+
+/** A row as text, for someone who cannot change it. */
+const FACTS = {
+  layers: (l) => [
+    ["ID", code(l.id)],
+    ["Colour", swatch(l.color)],
+    ["Description", l.description],
+    ["Lines may double back", l.allow_overhangs ? "yes" : "no"],
+    ["Exclusivity groups", groupsOf(l).map((group) => group.name || group.id).join(", ") || "none"],
+    ["Used by", linesUsing(l)],
+  ],
+  groups: (g) => [
+    ["ID", code(g.id)],
+    ["Layers", memberList(g.members)],
+  ],
+  derived: (d) => [
+    ["ID", code(d.id)],
+    ["Expression", expressionOf(d)],
+    ["Unit", d.unit],
+    ["Drawn when a radargram opens", d.show ? "yes" : "no"],
+    ["In the viewer's layer list", d.listed === false ? "no" : "yes"],
+    ["Made from", d.audience === "released" ? "everyone's picks" : "one's own picks"],
+  ],
+};
+
+/** Ask in the place of the buttons, where the click was. */
+function askInPlace(question, choices) {
+  const answer = make("p", "chosen-buttons");
+  for (const [label, onClick] of choices) answer.append(button(label, onClick, "ui-link ui-link--danger"));
+  answer.append(button("Cancel", renderChosen, "ui-link"));
+  byId("chosen-actions").replaceChildren(make("p", null, question), answer);
+}
+
+function addRow(name, row) {
+  added.set(row, { idEdited: Boolean(row.id) });
+  listOf(name).push(row);
+  chosen[name] = row;
+  render();
+  RIDAL.showTab("chosen");
+  const input = byId(name === "derived" ? "derived-name" : "chosen-name");
+  input.focus();
+  input.select();
+}
+
+function deleteRow(name, row) {
+  const rows = listOf(name);
+  const at = rows.indexOf(row);
+  rows.splice(at, 1);
+  // A deleted layer must not linger as a group's undefined member: that is
+  // for a hand-edited file, not for something this page just did.
+  if (name === "layers") {
+    for (const group of groups) group.members = group.members.filter((id) => id !== row.id);
+  }
+  chosen[name] = rows[at] || rows[at - 1];
+  render();
+}
+
+function deleteButton(name, row) {
+  const count = name === "layers" ? usage.counts[row.id] || 0 : 0;
+  const users = name === "derived" ? usersOf(row) : [];
+  const remove = button(
+    "Delete",
+    () =>
+      count
+        ? askInPlace(
+            `${plural(count, "picked line")} ${count === 1 ? "uses" : "use"} this layer. They stay, but have no colour until a layer has this id again.`,
+            [["Delete anyway", () => deleteRow(name, row)]],
+          )
+        : deleteRow(name, row),
+    "ui-link ui-link--danger",
+  );
+  const names = users.map((other) => other.name || other.id);
+  const unseen = name === "derived" && !added.has(row) ? usedUnseen.get(row.id) || 0 : 0;
+  if (unseen) names.push(plural(unseen, "item") + " you cannot see");
+  if (!names.length) return [remove];
+  remove.disabled = true;
+  return [remove, make("span", "ui-hint", `Used by ${names.join(", ")}.`)];
+}
+
+function renderChosen() {
+  const row = chosen[section];
+  const title = byId("chosen-title");
+  const body = byId("chosen-body");
+  const derivedBody = byId("chosen-derived");
+  const actions = byId("chosen-actions");
+  const editable = section === "derived" ? derivedCanAuthor : WRITABLE && section !== "picks";
+  derivedBody.hidden = section !== "derived" || !editable || !row;
+  body.hidden = !derivedBody.hidden;
+  title.hidden = !row;
+  actions.replaceChildren();
+  if (!row) {
+    body.replaceChildren(make("p", "ui-hint", "The row you choose is shown here."));
     return;
   }
-  await loadDerived();
+  if (section === "picks") {
+    renderChosenPicks(row, title, body, actions);
+    return;
+  }
+  title.textContent = row.name || "New";
+  if (!editable) {
+    body.replaceChildren(facts(FACTS[section](row)));
+    return;
+  }
+  if (section === "derived") {
+    RIDAL.derivedEditor.mount(derivedBody, {
+      item: row,
+      isNew: added.has(row),
+      items: derivedItems,
+      layerIds: layers.map((layer) => layer.id),
+      unusable: derivedUnusable,
+      canRelease: derivedCanRelease,
+      // No radargram on this page, so no live preview; the editor says so.
+      preview: null,
+      onChange: (item) => {
+        // What the server worked out is about the expression as it was.
+        if (item.expression !== row.expression) delete row.kind;
+        Object.assign(row, item);
+        title.textContent = row.name || "New";
+        changed();
+      },
+    });
+  } else {
+    body.replaceChildren(...(section === "layers" ? layerForm(row) : groupForm(row)));
+  }
+  const line = make("p", "chosen-buttons");
+  line.append(...deleteButton(section, row));
+  actions.append(line);
 }
 
-async function loadDerived() {
-  clearDerivedError();
-  try {
-    const body = await RIDAL.fetchJson(RIDAL.apiPath("derived"));
-    derivedItems = body.items || [];
-    derivedUnusable = body.layers_unusable_in_expressions || [];
-    derivedCanAuthor = Boolean(body.can_author);
-    derivedCanRelease = Boolean(body.can_release);
-  } catch (error) {
-    showDerivedError(`Could not load derived items: ${error.message}`);
-    derivedItems = [];
+function render() {
+  for (const node of document.querySelectorAll("[data-for]")) node.hidden = node.dataset.for !== section;
+  for (const link of document.querySelectorAll("[data-section-link]")) {
+    if (link.dataset.sectionLink === section) link.setAttribute("aria-current", "true");
+    else link.removeAttribute("aria-current");
   }
-  renderDerived();
+  byId("section-choice").value = section;
+  byId("section-intro").textContent = SECTIONS[section].intro;
+  if (MANAGES_PICKS) renderPicksTools();
+  renderRows();
+  renderUndefined();
+  renderChosen();
+  showUnsaved();
 }
+
+function showSection(name) {
+  section = name;
+  history.replaceState(null, "", `#${name}`);
+  RIDAL.showTab("list");
+  render();
+}
+
+const sectionInHash = () => {
+  const name = location.hash.slice(1);
+  return document.querySelector(`[data-section-link="${CSS.escape(name)}"]`) ? name : null;
+};
+
+for (const link of document.querySelectorAll("[data-section-link]")) {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    clearError();
+    showSection(link.dataset.sectionLink);
+  });
+  byId("section-choice").append(new Option(link.querySelector("span").textContent, link.dataset.sectionLink));
+}
+byId("section-choice").addEventListener("change", (event) => showSection(event.target.value));
+window.addEventListener("hashchange", () => {
+  const name = sectionInHash();
+  if (name && name !== section) showSection(name);
+});
+section = sectionInHash() || "layers";
+
+if (WRITABLE) {
+  byId("add-layer").addEventListener("click", () => addRow("layers", { id: "", name: "", color: "#e6194b" }));
+  byId("add-group").addEventListener("click", () => addRow("groups", { id: "", name: "", members: [] }));
+  byId("add-derived").addEventListener("click", () =>
+    addRow("derived", {
+      id: "",
+      name: "",
+      expression: "",
+      unit: "meters",
+      color: null,
+      show: false,
+      listed: true,
+      fill_to: null,
+      scope: "project",
+      audience: "own_picks",
+    }),
+  );
+}
+byId("save-changes").addEventListener("click", save);
+byId("discard-changes").addEventListener("click", load);
+window.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s" && WRITABLE) {
+    event.preventDefault();
+    save();
+  }
+});
+/* A page with unsaved changes does not leave without asking: they are in the
+ * page and nowhere else until Save. */
+window.addEventListener("beforeunload", (event) => {
+  if (unsaved() > 0) event.preventDefault();
+});
 
 // ---------------------------------------------------------------------------
 // Pick manager (#178)
@@ -930,17 +884,11 @@ async function loadDerived() {
 // never sends a coordinate; the actions offered on a row are the existing
 // routes', so what one may open or download is decided where it always was.
 
-const picksSection = document.getElementById("picks-section");
-const picksTable = document.querySelector("#picks-table tbody");
-const picksEmpty = document.getElementById("picks-empty");
-const picksError = document.getElementById("picks-error");
-const picksSummary = document.getElementById("picks-summary");
-const picksContributors = document.getElementById("picks-contributors");
-const picksFilterUser = document.getElementById("picks-filter-user");
-const picksFilterLayer = document.getElementById("picks-filter-layer");
-const picksFilterState = document.getElementById("picks-filter-state");
-const picksFilterText = document.getElementById("picks-filter-text");
-const picksDownloadShown = document.getElementById("picks-download-shown");
+const picksFilterUser = byId("picks-filter-user");
+const picksFilterLayer = byId("picks-filter-layer");
+const picksFilterState = byId("picks-filter-state");
+const picksFilterText = byId("picks-filter-text");
+const picksDownloadShown = byId("picks-download-shown");
 
 const PICK_STATES = {
   live: { label: "Current", title: "Drawn on the radargram as it is now." },
@@ -972,16 +920,6 @@ let picks = {
   unreadable: [],
 };
 let picksSort = { key: "radargram", descending: false };
-
-function showPicksError(message) {
-  picksError.textContent = message;
-  picksError.hidden = false;
-}
-
-function clearPicksError() {
-  picksError.hidden = true;
-  picksError.textContent = "";
-}
 
 /** A removal's directory name, `2026-10-14T10-00-00Z` with perhaps a `-2`,
  * read back as the time it names. */
@@ -1059,185 +997,156 @@ function filteredPicks() {
   });
 }
 
-function layerChip(entry) {
-  const chip = document.createElement("span");
-  chip.className = "group-chip";
-  const defined = entry.layer ? layerById(entry.layer) : null;
-  const swatch = document.createElement("span");
-  swatch.className = "layer-swatch";
-  swatch.style.background = defined?.color || "#888888";
-  const name = entry.layer ? defined?.name || entry.layer : "unlabelled";
-  if (!defined) chip.classList.add("group-chip-unknown");
-  chip.append(swatch, document.createTextNode(`${name} ${entry.features}`));
-  const lines = entry.features === 1 ? "line" : "lines";
-  chip.title =
-    `${entry.layer || "No layer"}: ${entry.features} ${lines} (${entry.vertices} vertices)` +
-    (entry.coverage == null ? "" : `, ${formatCoverage(entry.coverage)} of traces`) +
-    (entry.layer && !defined ? ". This layer is not defined." : "");
-  return chip;
-}
-
-function coverageCell(row) {
-  const cell = document.createElement("td");
-  cell.className = "picks-nowrap";
-  if (row.coverage == null) {
-    cell.textContent = "—";
-    cell.title = isServed(row)
-      ? "The revision these were drawn on was not kept, so there is nothing to measure against."
-      : "There is no radargram to measure against.";
-    return cell;
-  }
-  const bar = document.createElement("span");
-  bar.className = "coverage-bar";
-  const fill = document.createElement("span");
-  fill.style.width = `${Math.min(100, row.coverage)}%`;
-  bar.appendChild(fill);
-  const text = document.createElement("span");
-  text.textContent = formatCoverage(row.coverage);
-  cell.append(bar, text);
-  cell.title = `${formatCoverage(row.coverage)} of ${row.traces} traces have a picked line over them.`;
-  // Picks drawn on an earlier revision are measured as the viewer draws
-  // them, carried onto the current one. When they cannot be carried, the
-  // number is of the picks as stored, and the cell says it was not carried.
-  const basis = {
-    carried: [
-      "carried",
-      "Measured after carrying these picks onto the current revision, as the viewer shows them.",
-    ],
-    drawn: [
-      "not carried",
-      "These picks cannot be carried onto the current revision, so this is measured against the earlier revision they were drawn on.",
-    ],
-    uncarried: [
-      "not carried",
-      "These picks cannot be carried onto the current revision, and the revision they were drawn on was not kept, so this is measured with the picks where they are stored. It is only right if reprocessing did not change which trace is which.",
-    ],
-  }[row.coverage_basis];
-  if (basis) {
-    const note = document.createElement("span");
-    note.className = "picks-coverage-basis";
-    note.textContent = ` (${basis[0]})`;
-    cell.appendChild(note);
-    cell.title += ` ${basis[1]}`;
+/** The layers someone picked in. With `counts`, how much in each. */
+function pickedLayers(row, counts) {
+  const cell = make("span", "layers-members");
+  for (const entry of row.layers) {
+    const defined = entry.layer ? layerById(entry.layer) : null;
+    const name = entry.layer ? defined?.name || entry.layer : "no layer";
+    const one = make("span", "layers-named");
+    one.append(swatch(defined?.color), make("span", null, name + (entry.layer && !defined ? " (not defined)" : "")));
+    if (counts) {
+      const share = entry.coverage == null ? "" : `, ${formatCoverage(entry.coverage)}`;
+      one.append(make("span", "ui-hint", `${plural(entry.features, "line")}${share}`));
+    }
+    cell.append(one);
   }
   return cell;
 }
 
-function renderPickRow(row) {
-  const tr = document.createElement("tr");
+/** Picks drawn on an earlier revision are measured as the viewer draws them,
+ * carried onto the current one. When they cannot be carried, the number is of
+ * the picks as stored, which this says. */
+const COVERAGE_BASIS = {
+  carried: "Measured after carrying these picks onto the current revision, as the viewer shows them.",
+  drawn:
+    "These picks cannot be carried onto the current revision, so this is measured against the earlier one they were drawn on.",
+  uncarried:
+    "These picks cannot be carried onto the current revision, and the one they were drawn on was not kept, so this is measured with the picks where they are stored. It is only right if reprocessing did not change which trace is which.",
+};
 
-  const radargramCell = document.createElement("td");
-  if (isServed(row)) {
-    const link = document.createElement("a");
-    link.href = RIDAL.pagePath("view", row.radargram_id);
-    link.textContent = radargramLabel(row);
-    radargramCell.appendChild(link);
-  } else {
-    radargramCell.textContent = radargramLabel(row);
+function coverage(row) {
+  const cell = make("span", "coverage");
+  if (row.coverage == null) {
+    cell.textContent = "—";
+    return cell;
   }
-  if (row.display_name) radargramCell.title = row.radargram_id;
-  tr.appendChild(radargramCell);
+  const bar = make("span", "ui-meter");
+  const fill = make("span");
+  fill.style.setProperty("--part", `${Math.min(100, row.coverage)}%`);
+  bar.append(fill);
+  cell.append(bar, formatCoverage(row.coverage));
+  return cell;
+}
 
-  if (picks.everyone) {
-    const userCell = document.createElement("td");
-    userCell.textContent = row.user;
-    tr.appendChild(userCell);
+function coverageHelp(row) {
+  if (row.coverage == null) {
+    return isServed(row)
+      ? "The revision these were drawn on was not kept, so there is nothing to measure against."
+      : "There is no radargram to measure against.";
   }
+  const share = `${formatCoverage(row.coverage)} of ${row.traces} traces have a picked line over them.`;
+  const basis = COVERAGE_BASIS[row.coverage_basis];
+  return basis ? `${share} ${basis}` : share;
+}
 
-  const layersCell = document.createElement("td");
-  const chips = document.createElement("span");
-  chips.className = "picks-layer-chips";
-  chips.append(...row.layers.map(layerChip));
-  layersCell.appendChild(chips);
-  tr.appendChild(layersCell);
+function radargramName(row) {
+  if (!isServed(row)) return make("b", null, radargramLabel(row));
+  const link = make("a", "ui-link", radargramLabel(row));
+  link.href = RIDAL.pagePath("view", row.radargram_id);
+  return link;
+}
 
-  const linesCell = document.createElement("td");
-  linesCell.className = "picks-nowrap";
-  linesCell.textContent = `${row.features} (${row.vertices})`;
-  tr.appendChild(linesCell);
+const stateOf = (row) => PICK_STATES[row.state] || { label: row.state, title: "" };
 
-  tr.appendChild(coverageCell(row));
+/** Only what differs from the ordinary is marked. */
+const stateTag = (row) =>
+  ({ live: "", archived: "ui-tag" })[row.state] ?? "ui-tag ui-tag--warning";
 
-  const modifiedCell = document.createElement("td");
-  modifiedCell.className = "picks-nowrap";
-  modifiedCell.textContent = row.date_modified ? row.date_modified.slice(0, 10) : "—";
-  if (row.date_modified) modifiedCell.title = row.date_modified;
-  tr.appendChild(modifiedCell);
+/* As in SECTIONS, with what sorts by a column last. */
+function pickColumns() {
+  return [
+    ["Radargram", radargramName, "", "radargram"],
+    ...(picks.everyone ? [["Contributor", (row) => row.user, "", "user"]] : []),
+    ["Layers", (row) => pickedLayers(row, false), "ui-wide"],
+    ["Lines", (row) => String(row.features), "ui-number", "features"],
+    ["Coverage", coverage, "", "coverage"],
+    ["Modified", (row) => make("time", null, row.date_modified ? row.date_modified.slice(0, 10) : "—"), "ui-wide", "modified"],
+    ["State", (row) => make("span", stateTag(row), stateOf(row).label), "ui-wide", "state"],
+  ];
+}
 
-  const stateCell = document.createElement("td");
-  const badge = document.createElement("span");
-  badge.className = `picks-state picks-state-${row.state}`;
-  const state = PICK_STATES[row.state] || { label: row.state, title: "" };
-  badge.textContent =
-    row.state === "archived" ? `${state.label} ${removalTime(row.removal)}` : state.label;
-  badge.title = state.title;
-  stateCell.appendChild(badge);
-  tr.appendChild(stateCell);
+function sortPicks(key) {
+  picksSort =
+    picksSort.key === key
+      ? { key, descending: !picksSort.descending }
+      : // Numbers read best largest first; names alphabetically.
+        { key, descending: ["features", "coverage", "modified"].includes(key) };
+  renderRows();
+}
 
-  const actionCell = document.createElement("td");
-  const actions = document.createElement("span");
-  actions.className = "row-actions";
+function renderChosenPicks(row, title, body, actions) {
+  title.textContent = radargramLabel(row);
   const archived = row.state === "archived";
+  const state = make("span");
+  state.append(
+    make("span", stateTag(row), archived ? `Archived ${removalTime(row.removal)}` : stateOf(row).label),
+    make("small", "ui-hint", stateOf(row).title),
+  );
+  const share = make("span");
+  share.append(coverage(row), make("small", "ui-hint", coverageHelp(row)));
+  body.replaceChildren(
+    facts([
+      ["ID", code(row.radargram_id)],
+      ["Contributor", row.user],
+      ["Modified", row.date_modified ? row.date_modified.slice(0, 16).replace("T", " ") : null],
+      ["Lines", `${row.features}, with ${plural(row.vertices, "vertex").replace("vertexs", "vertices")}`],
+      ["Layers", pickedLayers(row, true)],
+      ["Coverage", share],
+      ["State", state],
+    ]),
+  );
+
+  const line = make("p", "chosen-buttons");
+  if (isServed(row)) {
+    const open = make("a", "ui-link", "Open the radargram");
+    open.href = RIDAL.pagePath("view", row.radargram_id);
+    line.append(open);
+  }
   if (picks.may_download) {
     // Live picks are stored under the radargram's id whether or not it is
     // served, so the ordinary download reaches orphaned ones too.
-    const download = document.createElement("a");
-    download.className = "button";
+    const download = make("a", "ui-link", "Download");
     download.href = archived
       ? RIDAL.apiPath("interpretations", "archived", row.radargram_id, row.removal, row.user)
       : RIDAL.apiPath("datasets", row.radargram_id, "interpretations", row.user, "raw");
     download.download = archived
       ? `${row.radargram_id}.${row.user}.archived-${row.removal}.gprinterp.json`
       : `${row.radargram_id}.${row.user}.gprinterp.json`;
-    download.textContent = "Download";
-    actions.appendChild(download);
+    line.append(download);
   }
+  const danger = "ui-link ui-link--danger";
   if (!archived && isOwn(row) && row.version) {
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "danger";
-    remove.textContent = "Delete";
-    remove.addEventListener("click", () => confirmDeletePicks(row, actions));
-    actions.appendChild(remove);
+    line.append(button("Delete…", () => confirmDeletePicks(row), danger));
   }
   // Someone else's picks are archived, never deleted (#178): no one edits
   // another person's interpretation, and the archive keeps it attributed.
   if (!archived && !isOwn(row) && picks.may_archive && row.version) {
-    const archive = document.createElement("button");
-    archive.type = "button";
-    archive.className = "danger";
-    archive.textContent = "Archive";
-    archive.addEventListener("click", () => confirmArchivePicks(row, actions));
-    actions.appendChild(archive);
+    line.append(button("Archive…", () => confirmArchivePicks(row), danger));
   }
   // Back onto the radargram it was archived from (#435), when that is in
   // the catalog and its contributor has not drawn on it since. Picks on an
   // earlier revision come back as such, for the viewer to carry.
   if (archived && picks.may_archive && row.restorable) {
-    const restore = document.createElement("button");
-    restore.type = "button";
-    restore.textContent = "Restore";
-    restore.title = `Put ${row.user}'s picks back on '${radargramLabel(row)}'`;
-    restore.addEventListener("click", () => restoreArchived(row));
-    actions.appendChild(restore);
+    line.append(button("Restore", () => restoreArchived(row), "ui-link"));
   }
-  if (archived && picks.may_archive) {
-    const purge = document.createElement("button");
-    purge.type = "button";
-    purge.className = "danger";
-    purge.textContent = "Purge";
-    purge.addEventListener("click", () => confirmPurge(row, actions));
-    actions.appendChild(purge);
-  }
-  actionCell.appendChild(actions);
-  tr.appendChild(actionCell);
-  return tr;
+  if (archived && picks.may_archive) line.append(button("Purge…", () => confirmPurge(row), danger));
+  actions.append(line);
 }
 
-function confirmDeletePicks(row, actionCell) {
-  confirmInRow(
-    actionCell,
-    `Delete your ${linesOf(row.features)} on '${radargramLabel(row)}'? This cannot be undone.`,
+function confirmDeletePicks(row) {
+  askInPlace(
+    `Delete your ${plural(row.features, "line")} on '${radargramLabel(row)}'? This cannot be undone.`,
     [["Delete", () => deletePicks(row)]],
   );
 }
@@ -1253,62 +1162,36 @@ function deletePicks(row) {
   );
 }
 
-/** Replace a row's actions with a question and its answers. `choices` are
- * `[label, onClick]`; Cancel puts the row back. */
-function confirmInRow(actionCell, question, choices) {
-  actionCell.replaceChildren();
-  const prompt = document.createElement("span");
-  prompt.className = "layer-panel-confirm";
-  prompt.textContent = question;
-  for (const [label, onClick] of choices) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "danger";
-    button.textContent = label;
-    button.addEventListener("click", onClick);
-    prompt.appendChild(button);
-  }
-  const no = document.createElement("button");
-  no.type = "button";
-  no.textContent = "Cancel";
-  no.addEventListener("click", renderPicks);
-  prompt.appendChild(no);
-  actionCell.appendChild(prompt);
-}
-
-function linesOf(count) {
-  return `${count} ${count === 1 ? "line" : "lines"}`;
-}
-
-function confirmArchivePicks(row, actionCell) {
-  confirmInRow(
-    actionCell,
-    `Archive ${row.user}'s ${linesOf(row.features)} on '${radargramLabel(row)}'? ` +
+function confirmArchivePicks(row) {
+  askInPlace(
+    `Archive ${row.user}'s ${plural(row.features, "line")} on '${radargramLabel(row)}'? ` +
       "They stop being shown, counted and exported, and are kept in the archive until purged.",
     [["Archive", () => archivePicks(row)]],
   );
 }
 
-/** Send `request` and reload the list, reporting a refusal in the
- * section's error box. `verb` and `done` name the action ("delete",
+/** Send `request` and reload the list, reporting a refusal at
+ * the top of the page. `verb` and `done` name the action ("delete",
  * "deleted") for the message. */
 async function changePicks(verb, done, request) {
-  clearPicksError();
+  clearError();
   try {
     const response = await request();
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       const message = body?.error?.message || RIDAL.upstreamMessage(response.status);
-      showPicksError(
+      showError(
         response.status === 412
           ? `These picks were changed after this page loaded, so nothing was ${done}. The list has been reloaded.`
           : `Could not ${verb}: ${message}`,
       );
     }
   } catch (error) {
-    showPicksError(`Could not ${verb}: ${error.message}`);
+    showError(`Could not ${verb}: ${error.message}`);
   }
+  // The error stays: it is about what was asked for, not about the list.
   await loadPicks();
+  render();
 }
 
 function archivePicks(row) {
@@ -1320,7 +1203,7 @@ function archivePicks(row) {
   );
 }
 
-function confirmPurge(row, actionCell) {
+function confirmPurge(row) {
   // Everything archived by the same removal, so a whole removal can go at
   // once: "the picks from before we reprocessed it" (#162).
   const siblings = picks.interpretations.filter(
@@ -1338,9 +1221,8 @@ function confirmPurge(row, actionCell) {
       () => purgeArchived(row, true),
     ]);
   }
-  confirmInRow(
-    actionCell,
-    `Permanently delete ${row.user}'s ${linesOf(row.features)} on '${row.radargram_id}', archived ${when}? This cannot be undone.`,
+  askInPlace(
+    `Permanently delete ${row.user}'s ${plural(row.features, "line")} on '${row.radargram_id}', archived ${when}? This cannot be undone.`,
     choices,
   );
 }
@@ -1371,7 +1253,7 @@ function restoreArchived(row) {
  * rows those are is this page's decision, so they are named rather than
  * the filters sent. */
 async function downloadShown() {
-  clearPicksError();
+  clearError();
   const items = filteredPicks().map((row) => ({
     radargram_id: row.radargram_id,
     user: row.user,
@@ -1386,7 +1268,7 @@ async function downloadShown() {
     });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
-      showPicksError(
+      showError(
         `Could not download: ${body?.error?.message || RIDAL.upstreamMessage(response.status)}`,
       );
       return;
@@ -1402,48 +1284,28 @@ async function downloadShown() {
     link.remove();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   } catch (error) {
-    showPicksError(`Could not download: ${error.message}`);
+    showError(`Could not download: ${error.message}`);
   } finally {
     picksDownloadShown.disabled = false;
   }
 }
 
-function renderPicksSummary(rows) {
-  const all = picks.interpretations;
-  const radargrams = new Set(all.filter(isServed).map((r) => r.radargram_id));
-  const lines = all.filter(isServed).reduce((sum, r) => sum + r.features, 0);
-  if (all.length === 0) {
-    picksSummary.textContent = "";
-  } else {
-    const shown = rows.length === all.length ? "" : ` Showing ${rows.length} of ${all.length}.`;
-    picksSummary.textContent =
-      `${lines} ${lines === 1 ? "line" : "lines"} on ${radargrams.size} ` +
-      `${radargrams.size === 1 ? "radargram" : "radargrams"} in the catalog.${shown}`;
-  }
+const picksEmptyText = () =>
+  picks.interpretations.length > 0
+    ? "Nothing matches these filters."
+    : picks.everyone
+      ? "No one has picked anything yet."
+      : "You have not picked anything yet.";
 
-  // How many radargrams each contributor has picked: the contribution count
-  // #178 asks for, at a glance. Clicking one filters to them.
-  picksContributors.replaceChildren();
-  picksContributors.hidden = !picks.everyone || all.length === 0;
-  if (picksContributors.hidden) return;
-  const perUser = new Map();
-  for (const row of all.filter(isServed)) {
-    if (!perUser.has(row.user)) perUser.set(row.user, new Set());
-    perUser.get(row.user).add(row.radargram_id);
-  }
-  for (const [user, ids] of [...perUser].sort((a, b) => b[1].size - a[1].size)) {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "group-chip";
-    if (picksFilterUser.value === user) chip.classList.add("group-chip-active");
-    chip.textContent = `${user}: ${ids.size} ${ids.size === 1 ? "radargram" : "radargrams"}`;
-    chip.title = `${user} has picks on ${ids.size} ${ids.size === 1 ? "radargram" : "radargrams"} in the catalog`;
-    chip.addEventListener("click", () => {
-      picksFilterUser.value = picksFilterUser.value === user ? "" : user;
-      renderPicks();
-    });
-    picksContributors.appendChild(chip);
-  }
+function picksSummary() {
+  const all = picks.interpretations;
+  if (all.length === 0) return "";
+  const served = all.filter(isServed);
+  const lines = served.reduce((sum, row) => sum + row.features, 0);
+  const radargrams = new Set(served.map((row) => row.radargram_id)).size;
+  const rows = filteredPicks().length;
+  const shown = rows === all.length ? "" : `, showing ${rows} of ${all.length} rows`;
+  return `${plural(lines, "line")} on ${plural(radargrams, "radargram")} in the catalog${shown}`;
 }
 
 function fillSelect(select, values, labelOf) {
@@ -1460,94 +1322,54 @@ function fillSelect(select, values, labelOf) {
   select.value = values.includes(current) ? current : "";
 }
 
-function renderPicksFilters() {
+function renderPicksTools() {
+  const showing = section === "picks";
   const rows = picks.interpretations;
-  document.getElementById("picks-filter-user-label").hidden = !picks.everyone;
-  fillSelect(picksFilterUser, [...new Set(rows.map((r) => r.user))].sort(), (u) => u);
-  const layerIds = [...new Set(rows.flatMap((r) => r.layers.map((l) => l.layer || "")))].sort();
-  fillSelect(picksFilterLayer, layerIds, (id) =>
-    id === "" ? "unlabelled" : layerById(id)?.name || id,
+  picksFilterUser.hidden = !showing || !picks.everyone;
+  // How many radargrams each contributor has picked, which is what #178
+  // asks to see at a glance.
+  const picked = (user) =>
+    new Set(rows.filter((r) => r.user === user && isServed(r)).map((r) => r.radargram_id)).size;
+  fillSelect(
+    picksFilterUser,
+    [...new Set(rows.map((r) => r.user))].sort(),
+    (user) => `${user}: ${plural(picked(user), "radargram")}`,
   );
+  const layerIds = [...new Set(rows.flatMap((r) => r.layers.map((l) => l.layer || "")))].sort();
+  fillSelect(picksFilterLayer, layerIds.filter(Boolean), (id) => layerById(id)?.name || id);
   const states = Object.keys(PICK_STATES).filter((s) => rows.some((r) => r.state === s));
   fillSelect(picksFilterState, states, (s) => PICK_STATES[s].label);
-}
 
-function renderPicks() {
-  const rows = filteredPicks();
-  for (const column of document.querySelectorAll(".picks-user-column")) {
-    column.hidden = !picks.everyone;
-  }
-  for (const th of document.querySelectorAll("#picks-table th[data-sort]")) {
-    const sorted = th.dataset.sort === picksSort.key;
-    th.setAttribute(
-      "aria-sort",
-      sorted ? (picksSort.descending ? "descending" : "ascending") : "none",
-    );
-  }
-  picksTable.replaceChildren(...rows.map(renderPickRow));
-  picksEmpty.hidden = rows.length > 0;
-  picksEmpty.textContent =
-    picks.interpretations.length === 0
-      ? picks.everyone
-        ? "No one has picked anything yet."
-        : "You have not picked anything yet."
-      : "Nothing matches these filters.";
-  renderPicksSummary(rows);
-  picksDownloadShown.hidden = !picks.may_download || rows.length === 0;
-  picksDownloadShown.textContent =
-    rows.length === picks.interpretations.length
-      ? `Download all ${rows.length}`
-      : `Download ${rows.length} shown`;
+  const count = filteredPicks().length;
+  picksDownloadShown.hidden = !showing || !picks.may_download || count === 0;
+  picksDownloadShown.textContent = count === rows.length ? `Download all ${count}` : `Download ${count} shown`;
 
-  const unreadable = document.getElementById("picks-unreadable");
-  unreadable.hidden = picks.unreadable.length === 0;
-  document.getElementById("picks-unreadable-list").replaceChildren(
+  byId("picks-unreadable").hidden = !showing || picks.unreadable.length === 0;
+  byId("picks-unreadable-list").replaceChildren(
     ...picks.unreadable.map((item) => {
-      const li = document.createElement("li");
-      const code = document.createElement("code");
-      code.textContent = item.path;
-      li.append(code, document.createTextNode(`: ${item.reason}`));
+      const li = make("li");
+      li.append(code(item.path), `: ${item.reason}`);
       return li;
     }),
   );
 }
 
 async function loadPicks() {
-  if (!picksSection) return;
-  clearPicksError();
+  if (!MANAGES_PICKS) return;
   try {
     picks = await RIDAL.fetchJson(RIDAL.apiPath("interpretations"));
   } catch (error) {
-    showPicksError(`Could not load picks: ${error.message}`);
-    picks = {
-      interpretations: [],
-      everyone: false,
-      may_download: false,
-      may_archive: false,
-      unreadable: [],
-    };
+    showError(`Could not load picks: ${error.message}`);
+    picks = { interpretations: [], everyone: false, may_download: false, may_archive: false, unreadable: [] };
   }
-  renderPicksFilters();
-  renderPicks();
 }
 
-if (picksSection) {
+if (MANAGES_PICKS) {
   for (const control of [picksFilterUser, picksFilterLayer, picksFilterState]) {
-    control.addEventListener("change", renderPicks);
+    control.addEventListener("change", render);
   }
-  picksFilterText.addEventListener("input", renderPicks);
+  picksFilterText.addEventListener("input", render);
   picksDownloadShown.addEventListener("click", downloadShown);
-  for (const th of document.querySelectorAll("#picks-table th[data-sort]")) {
-    th.querySelector("button").addEventListener("click", () => {
-      const key = th.dataset.sort;
-      picksSort =
-        picksSort.key === key
-          ? { key, descending: !picksSort.descending }
-          : // Numbers read best largest first; names alphabetically.
-            { key, descending: ["features", "coverage", "modified"].includes(key) };
-      renderPicks();
-    });
-  }
 }
 
 load();

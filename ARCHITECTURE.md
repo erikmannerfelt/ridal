@@ -2450,11 +2450,13 @@ derived item, because that is where the expression's effect is visible: the
 live preview only exists next to a radargram. It is not the **only** place.
 A project's derived items are project state, and a project should be
 manageable without opening a radargram, so the `/layers` page lists and edits
-them too. The two are one dialog and one save path: `RIDAL.derivedEditor`
-in `app.js` builds the form and does the `PUT`, and each page supplies what
-it alone can — the viewer passes a `preview` callback that draws a line,
-`/layers` passes none and the dialog says there is no radargram to preview
-against.
+them too. The two are one form, `RIDAL.derivedEditor` in `app.js`, and
+each page supplies what it alone can. The viewer opens it as a dialog, with a
+`preview` callback that draws a line, and it does the `PUT` itself. `/layers`
+mounts it at the side of the page, with no preview, and keeps the item with
+the page's other unsaved changes until Save. That page writes the layers
+before the derived items, since a new expression may use a new layer; what
+the server refuses stays in the page to be corrected.
 
 Both editors send only the items the caller can see, and `PUT
 /api/v1/derived` merges: items the caller cannot see are preserved, an
@@ -2483,10 +2485,10 @@ layer out of the list. The panel's own count is the number of layer rows it
 shows -- picked layers plus listed derived layers -- and not the contributor
 toggle.
 
-The `/layers` page shows a **used-by** count per item: how many other derived
-items reference it in an expression. It is computed server-side over the
-*whole* stored set, so an invisible dependent is counted too -- otherwise the
-count would read zero and the server's refusal to delete the item would look
+The `/layers` page names the derived items that use an item in an expression,
+and does not offer to delete it while any do. The server sends a **used-by**
+count over the *whole* stored set, so that a dependent the person may not see
+is counted too -- otherwise its refusal to delete the item would look
 arbitrary. Only the count leaves the server, never who depends on it.
 
 ### Downloading derived layers

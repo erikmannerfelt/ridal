@@ -1,238 +1,127 @@
 {% extends "base.html.jinja" %}
+{%- macro section_link(id, label) %}
+<a class="ui-item" href="#{{ id }}" data-section-link="{{ id }}"><span>{{ label }}</span><small></small></a>
+{%- endmacro %}
+{% macro icon(path) %}<svg class="ui-icon" viewBox="0 0 18 18" aria-hidden="true"><path d="{{ path }}"/></svg>{% endmacro %}
 {% block title %}Layers - Ridal{% endblock %}
-{% block content %}
-  <h1>Layers<a class="docs-help" href="{{ docs_base|safe }}guide/interpretation.html"
-         target="_blank" rel="noopener" title="Layers in the documentation">?</a></h1>
-  <p class="lede">
-    A layer is what a picked line belongs to. Its <strong>id</strong> is
-    written into every pick and exported as the <code>layer</code> column;
-    its <strong>name</strong> is only for display, so renaming is free.
-  </p>
-
-  {% if not project %}
-    <div class="warning">
-      <p>
+{% block crumb %} / Layers{% endblock %}
+{% block help %}
+        <a href="{{ docs_base|safe }}guide/interpretation.html" target="_blank" rel="noopener">Layers and picks</a>
+        <a href="{{ docs_base|safe }}reference/expressions.html" target="_blank" rel="noopener">Expressions of derived items</a>
+{% endblock %}
+{% block page %}
+{% if not project %}
+  <div class="ui-main">
+    <main class="ui-well ui-well--form">
+      <h1 class="ui-title">Layers</h1>
+      <p class="ui-message ui-message--warning">
         This catalog is not a Ridal project, so it has no layer definitions.
         Run <code>ridal project init</code> in the directory being served and
         restart to define some.
       </p>
-    </div>
-  {% elif not writable %}
-    {#- Shown and explained rather than hidden, following the same rule as
-        the picking toolbar: a missing control reads as a missing feature.
-        Reading has to reach further down than writing, because the names
-        and colours are what make someone else's picks legible. -#}
-    <div class="warning">
-      {% if read_only_server %}
-        <p>This server is read-only. Layers are shown but cannot be changed.</p>
-      {% else %}
-        <p>
-          Changing the layer vocabulary needs the <code>operator</code>
-          role &mdash; you are
-          {% if current_user %}
-            <code>{{ current_user }}</code> ({{ current_role }}).
-          {% else %}
-            not signed in.
-          {% endif %}
-          {% if can_pick %}
-            You can still use these layers on your own picks.
-          {% endif %}
-        </p>
+    </main>
+  </div>
+{% else %}
+  <div class="ui-toolbar">
+    <label class="ui-narrow">Show <select id="section-choice" autocomplete="off"></select></label>
+    {% if writable %}
+    <button type="button" id="add-layer" data-for="layers">{{ icon("M8 3v10M3 8h10") }}<span>Add layer</span></button>
+    <button type="button" id="add-group" data-for="groups" hidden>{{ icon("M8 3v10M3 8h10") }}<span>Add group</span></button>
+    <button type="button" id="add-derived" data-for="derived" hidden>{{ icon("M8 3v10M3 8h10") }}<span>Add derived item</span></button>
+    {% endif %}
+    {% if can_pick %}
+    <input type="search" class="ui-input ui-input--find" id="picks-filter-text" data-for="picks" hidden
+           placeholder="Find a radargram" aria-label="Find a radargram" autocomplete="off">
+    <select id="picks-filter-user" data-for="picks" hidden aria-label="Contributor" autocomplete="off"><option value="">Everyone</option></select>
+    <select id="picks-filter-layer" data-for="picks" hidden aria-label="Layer" autocomplete="off"><option value="">Any layer</option></select>
+    <select id="picks-filter-state" data-for="picks" hidden aria-label="State" autocomplete="off"><option value="">Any state</option></select>
+    <button type="button" id="picks-download-shown" data-for="picks" hidden
+            title="The files behind the rows shown, as they are stored, in one zip">Download shown</button>
+    {% endif %}
+  </div>
+  <div class="ui-main ui-main--both layers-page">
+    <nav class="ui-dock ui-wide" aria-label="What to show">
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">Interpretation</h2>
+        {{ section_link("layers", "Layers") }}
+        {{ section_link("groups", "Exclusivity groups") }}
+        {{ section_link("derived", "Derived items") }}
+        {%- if can_pick %}
+        {#- The pick manager (#178). Statistics about stored picks, never the
+            picks themselves: an operator sees everyone's rows, anyone else
+            their own, and opening or downloading the picks behind a row is
+            still decided by the download scope. -#}
+        {{ section_link("picks", "Picks") }}
+        {%- endif %}
+      </section>
+    </nav>
+    <nav class="ui-tabs ui-narrow" role="tablist" aria-label="Panels" data-tabs>
+      <button type="button" role="tab" value="list">List</button>
+      <button type="button" role="tab" value="chosen">Chosen row</button>
+    </nav>
+    <main class="ui-well" data-tab="list">
+      <h1 class="visually-hidden">Layers</h1>
+      {% if not writable %}
+      {#- Shown and explained rather than hidden: a missing control reads as a
+          missing feature. Reading has to reach further down than writing,
+          because the names and colours are what make someone else's picks
+          legible. -#}
+      <p class="ui-message ui-message--warning">
+        {% if read_only_server %}
+          This server is read-only. Layers are shown but cannot be changed.
+        {% else %}
+          Changing layers needs the <code>operator</code> role, and you are
+          {% if current_user %}<code>{{ current_user }}</code> ({{ current_role }}).{% else %}not signed in.{% endif %}
+          {% if can_pick %}You can still use these layers in your own picks.{% endif %}
+        {% endif %}
+      </p>
       {% endif %}
-    </div>
-  {% endif %}
-
-  <div id="layers-error" class="warning" hidden></div>
-
-  <div class="table-scroll">
-  <table id="layers-table" class="layers-table">
-    <thead>
-      <tr>
-        <th scope="col">Colour</th>
-        <th scope="col">ID</th>
-        <th scope="col">Name</th>
-        <th scope="col">Description</th>
-        {#- The guardrail is off by default, so the column asks the question
-            in the direction the answer is usually "no". -#}
-        <th scope="col" title="Allow a line in this layer to double back, so it has more than one depth at a position. Such a layer is exported as its picked vertices rather than at even spacing.">Overhangs</th>
-        <th scope="col" title="How many mutually exclusive groups this layer belongs to. A layer may be in several.">Groups</th>
-        <th scope="col">Used by</th>
-        <th scope="col"><span class="visually-hidden">Actions</span></th>
-      </tr>
-    </thead>
-    <tbody></tbody>
-  </table>
-  </div>
-
-  <p id="layers-empty" class="empty" hidden>No layers defined yet.</p>
-
-  {% if writable %}
-    {#- `novalidate`: the browser's own bubbles say "Please match the requested
-      format" without saying what the format is or why. layers.js validates
-      instead, into the same error box every other failure on this page uses.
-      `required`/`pattern` stay as a fallback for the no-JS case. -#}
-    <form id="add-layer" class="add-layer" novalidate>
-      <h2>Add a layer</h2>
-      <p class="hint">
-        The ID cannot be changed afterwards, because existing picks refer to
-        it. Lowercase letters, digits, <code>-</code> and <code>_</code>.
-      </p>
-      <div class="add-layer-fields">
-        <label>Name
-          <input type="text" name="name" required placeholder="Bed" autocomplete="off">
-        </label>
-        <label>ID (from the name)
-          <input type="text" name="id" required pattern="[a-z0-9_\-]+"
-                 placeholder="bed" autocomplete="off">
-        </label>
-        <label>Colour
-          <input type="color" name="color" value="#e6194b">
-        </label>
-        <label>Description
-          <input type="text" name="description" placeholder="optional" autocomplete="off">
-        </label>
-        <label class="checkbox">
-          <input type="checkbox" name="allow_overhangs">
-          Allow overhangs
-        </label>
+      <p id="page-error" class="ui-message ui-message--danger" role="alert" hidden></p>
+      <p id="section-intro" class="layers-intro ui-hint"></p>
+      <div class="ui-scroll">
+      <table id="rows" class="ui-table">
+        <thead><tr></tr></thead>
+        <tbody></tbody>
+      </table>
       </div>
-      <button type="submit">Add layer</button>
-    </form>
-  {% endif %}
-
-  <div id="undefined-labels" hidden>
-    <h2>Labels in use with no definition</h2>
-    <p class="hint">
-      These appear on stored picks but are not defined above, so the viewer
-      draws them without a colour. Defining one adopts the existing picks;
-      they are never modified either way.
-    </p>
-    <ul id="undefined-list"></ul>
+      <p id="rows-empty" class="ui-empty" hidden></p>
+      <div id="undefined-labels" class="layers-after" data-for="layers" hidden></div>
+      <details id="picks-unreadable" class="ui-more layers-after" data-for="picks" hidden>
+        <summary>Files that could not be read</summary>
+        <p class="ui-hint">
+          These are in the project's <code>interpretations/</code> directory
+          but are not counted above.
+        </p>
+        <ul id="picks-unreadable-list"></ul>
+      </details>
+    </main>
+    <aside class="ui-dock" aria-label="The chosen row" data-tab="chosen">
+      <section class="ui-panel" id="chosen">
+        <h2 class="ui-panel__title" id="chosen-title"></h2>
+        <div class="ui-panel__body" id="chosen-body"></div>
+        {#- Its own element: the form of a derived item is made once and
+            filled in for each. -#}
+        <div class="ui-panel__body" id="chosen-derived" hidden></div>
+        <div class="ui-panel__body" id="chosen-actions"></div>
+      </section>
+    </aside>
   </div>
-
-  {#- Mutually exclusive layer groups (#208, #247). Modelled and used by the
-      derive step; this is the only place they can be created. -#}
-  <section id="groups-section">
-    <h2>Exclusivity groups<a class="docs-help" href="{{ docs_base|safe }}guide/interpretation.html"
-           target="_blank" rel="noopener" title="Exclusivity groups in the documentation">?</a></h2>
-    <p class="lede">
-      Layers in an exclusive group can by design not co-exist at the same
-      position. Such a group is useful for example when multiple layers map
-      the same thing but characterize it differently (e.g.
-      &ldquo;Reflector X (clear)&rdquo;, &ldquo;Reflector X
-      (unclear)&rdquo;, etc.)
-    </p>
-    <div id="groups-list"></div>
-    <p id="groups-empty" class="empty" hidden>No exclusivity groups defined.</p>
-    <div id="groups-actions"></div>
-  </section>
-
-  {#- Derived items (#209). The viewer's layer panel is the main place to
-      author these; this is the other place, so a project can be managed
-      without opening a radargram. The live preview lives in the viewer only,
-      because it needs one. -#}
-  <section id="derived-section">
-    <h2>Derived items<a class="docs-help" href="{{ docs_base|safe }}reference/expressions.html"
-           target="_blank" rel="noopener" title="Derived item expressions">?</a></h2>
-    <p class="lede">
-      Named expressions over the layers above, for example
-      <code>median(bed)</code> for a consensus line. They appear in the
-      viewer's layer panel and can be exported.
-    </p>
-    <div id="derived-error" class="warning" hidden></div>
-    <div id="derived-actions"></div>
-    <div class="table-scroll">
-    <table id="derived-table" class="layers-table">
-      <thead>
-        <tr>
-          <th scope="col">Colour</th>
-          <th scope="col">ID</th>
-          <th scope="col">Name</th>
-          <th scope="col">Kind</th>
-          <th scope="col">Unit</th>
-          <th scope="col">Expression</th>
-          <th scope="col" title="Whether the viewer draws it when it opens.">Shown</th>
-          <th scope="col" title="Whether it appears in the viewer's layer panel. An intermediate layer can be unlisted to keep the panel short.">Listed</th>
-          <th scope="col" title="How many other derived items use this one in an expression. Deleting it would be refused while any do.">Used by</th>
-          <th scope="col" title="Whose picks feed it: the viewer's own, or every contributor's once released.">Audience</th>
-          <th scope="col"><span class="visually-hidden">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-    </div>
-    <p id="derived-empty" class="empty" hidden>No derived items defined yet.</p>
-  </section>
-
-  {#- The pick manager (#178). Statistics about stored picks, never the picks
-      themselves: an operator sees everyone's rows, anyone else their own,
-      and opening or downloading the picks behind a row is still decided by
-      the download scope. Shown to anyone who can pick, so a picker has one
-      place to see what they have done. -#}
-  {% if project and can_pick %}
-  <section id="picks-section">
-    <h2>Pick manager<a class="docs-help" href="{{ docs_base|safe }}guide/interpretation.html#the-pick-manager"
-           target="_blank" rel="noopener" title="The pick manager in the documentation">?</a></h2>
-    <p class="lede" id="picks-lede">
-      {%- if writable %}
-        Every contributor's picks, as counts. <strong>Coverage</strong> is
-        the share of a radargram's traces with a picked line over them.
-      {%- else %}
-        Your picks, as counts. <strong>Coverage</strong> is the share of a
-        radargram's traces with a picked line over them.
-      {%- endif %}
-    </p>
-    <div id="picks-error" class="warning" hidden></div>
-    <p id="picks-summary" class="hint"></p>
-    <div id="picks-contributors" class="group-chips" hidden></div>
-    <div class="picks-filters" id="picks-filters">
-      <label id="picks-filter-user-label" hidden>Contributor
-        <select id="picks-filter-user"><option value="">Everyone</option></select>
-      </label>
-      <label>Layer
-        <select id="picks-filter-layer"><option value="">Any</option></select>
-      </label>
-      <label>State
-        <select id="picks-filter-state"><option value="">Any</option></select>
-      </label>
-      <label>Radargram
-        <input type="search" id="picks-filter-text" placeholder="Name or id" autocomplete="off">
-      </label>
-      <button type="button" id="picks-download-shown" hidden
-              title="The files behind the rows shown, as they are stored, in one zip">Download shown</button>
-    </div>
-    <div class="table-scroll">
-    <table id="picks-table" class="layers-table picks-table">
-      <thead>
-        <tr>
-          <th scope="col" data-sort="radargram"><button type="button">Radargram</button></th>
-          <th scope="col" data-sort="user" class="picks-user-column" hidden><button type="button">Contributor</button></th>
-          <th scope="col">Layers</th>
-          <th scope="col" data-sort="features" title="Picked lines, and in brackets their vertices"><button type="button">Lines (vertices)</button></th>
-          <th scope="col" data-sort="coverage" title="The share of the radargram's traces with at least one picked line over them"><button type="button">Coverage</button></th>
-          <th scope="col" data-sort="modified"><button type="button">Modified</button></th>
-          <th scope="col" data-sort="state"><button type="button">State</button></th>
-          <th scope="col"><span class="visually-hidden">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-    </div>
-    <p id="picks-empty" class="empty" hidden></p>
-    <details id="picks-unreadable" hidden>
-      <summary>Files that could not be read</summary>
-      <p class="hint">
-        These are in the project's <code>interpretations/</code> directory
-        but are not counted above.
-      </p>
-      <ul id="picks-unreadable-list"></ul>
-    </details>
-  </section>
-  {% endif %}
+{% endif %}
+{% endblock %}
+{% block bar %}
+{% if project %}
+  <footer class="ui-save" id="save-bar">
+    <span class="ui-save__state" id="save-state" role="status"></span>
+    <button type="button" class="ui-button" id="discard-changes">Discard</button>
+    <button type="button" class="ui-button ui-button--main" id="save-changes">Save</button>
+  </footer>
+{% endif %}
 {% endblock %}
 {% block extrascript %}
+{% if project %}
   {#- A server-side value layers.js cannot know, as JSON in an attribute
       rather than an inline script (#517), as on the viewer. -#}
   <div id="layers-config" hidden data-config="{{ layers_config }}"></div>
   <script src="/static/layers.js"></script>
+{% endif %}
 {% endblock %}

@@ -62,8 +62,10 @@ with the `picks` download scope can also show everyone else's picks with
 ## Layers
 
 A project's layers are defined on the **Layers** page by an `operator`, and
-stored in `layers.json` (see {doc}`../reference/project-files`). A layer
-has:
+stored in `layers.json` (see {doc}`../reference/project-files`). The page
+lists the layers, their groups, the derived items and the stored picks, one at
+a time. The row you choose is changed at the right, and nothing is stored
+until **Save**. A layer has:
 
 - an **ID**, which is written into every pick drawn in the layer. It cannot
   be changed once picks use it, and it must be a valid name in expressions,
@@ -71,12 +73,12 @@ has:
 - a **Name** and a **Description**, which are only for display and can be
   changed at any time;
 - a **Colour**;
-- whether it allows **Overhangs**, its **reducer**, and whether it warns of
+- whether its **Lines may double back**, its **reducer**, and whether it warns of
   **duplicates**, which are all described below.
 
 Picks with a layer that is not defined (such as picks imported from another
-project) are listed under **Labels in use with no definition** and drawn
-without a color, and defining a layer with the same id adopts them.
+project) are listed under **Picked, but not defined** and drawn without a
+color, and defining a layer with the same id adopts them.
 
 Layers can record what the interpreters decided as well as what is there.
 For example, separate layers for "bed, clearly visible" and "bed, uncertain"
@@ -99,8 +101,8 @@ from right to left is not an overhang, since only a change of direction is.
 ### Overhangs
 
 Some features do double back, such as a crevasse wall, the outline of a water
-body or an overturned fold. **Allow overhangs** on a layer lets its lines
-double back, but such a layer has no single depth at a position and cannot
+body or an overturned fold. **Lines may double back** on a layer allows that,
+but such a layer has no single depth at a position and cannot
 be resampled to an even spacing. It is therefore always exported as the
 vertices as picked, regardless of the spacing that is asked for, and the
 export says so.
@@ -254,7 +256,7 @@ revision, and the version that saving replaces is kept.
 
 ## The pick manager
 
-The **Pick manager** at the bottom of the **Layers** page lists stored
+**Picks** on the **Layers** page, the pick manager, lists stored
 interpretations by radargram and contributor. Anyone who can pick sees their
 own; an `operator` or `admin` sees everyone's. It shows counts, never the
 picks themselves, so an operator can follow how picking is going without
@@ -262,20 +264,22 @@ being able to read picks their download scope does not allow.
 
 Each row is one person's picks on one radargram:
 
-- **Layers**: the layers they picked, with the number of lines in each.
-- **Lines (vertices)**: picked lines, and in brackets the vertices they are made of.
-- **Coverage**: the share of the radargram's traces with at least one picked line over them, from the first to the last trace of each line. A radargram picked in parts shows how much is left. Hovering over a layer shows that layer's coverage alone.
+- **Layers**: the layers they picked.
+- **Lines**: how many lines they picked.
+- **Coverage**: the share of the radargram's traces with at least one picked line over them, from the first to the last trace of each line. A radargram picked in parts shows how much is left.
 - **State**:
   - *Current*: drawn on the radargram as it is now.
-  - *Older revision*: drawn before the radargram was reprocessed. The viewer shows these carried onto the current revision, and coverage is measured the same way, marked *(carried)*. Picks that cannot be carried are marked *(not carried)* and measured as they are stored: against the revision they were drawn on if its axes were kept, otherwise against the current one, where the viewer draws them.
+  - *Older revision*: drawn before the radargram was reprocessed. The viewer shows these carried onto the current revision, and coverage is measured the same way. Picks that cannot be carried are measured as they are stored: against the revision they were drawn on if its axes were kept, otherwise against the current one, where the viewer draws them.
   - *Ignored*: the radargram is ignored, so not served; lifting the ignore brings these back.
   - *No radargram*: no radargram with this id is served, and these were not archived by a removal, which means its file was moved or deleted on the server.
   - *Archived*: kept when the radargram was removed, with the time of the removal.
 
-For an operator, the contributor chips above the table say on how many
-radargrams each person has picked; clicking one filters to them. The table can
-also be filtered by layer, state and radargram, and sorted by any column with
-a heading button.
+Choosing a row shows it at the right, with the number of vertices, the lines
+and coverage of each layer, how the coverage was measured, and what can be
+done with the picks. The table can be filtered by contributor, layer, state
+and radargram, and sorted by most columns with their headings. For an
+operator, the list of contributors says on how many radargrams each of them
+has picked.
 
 **Download** fetches the stored picks file, archived ones included, and needs
 the `picks` download scope, for one's own picks as well (see
