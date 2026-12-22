@@ -128,6 +128,241 @@
   font-size: var(--ui-text-small);
 }
 
+/* ---------- plain elements ---------- */
+
+/* Elements without a class, which is how most of what the scripts build
+ * comes. They look like the component they stand for, so a new feature
+ * matches the rest before anyone styles it. `:where` gives these rules no
+ * weight, so any class wins over them. */
+:where(.ui a) {
+  color: var(--ui-act);
+}
+
+:where(.ui h1) {
+  margin: 0;
+  padding: 20px 0 2px;
+  font-size: var(--ui-text-title);
+  font-weight: 600;
+}
+
+:where(.ui h2) {
+  margin: 0;
+  padding: 22px 0 7px;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+:where(.ui h3) {
+  margin: 0;
+  padding: 14px 0 5px;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+:where(.ui p) {
+  margin: 0 0 8px;
+}
+
+:where(.ui code, .ui pre) {
+  font-family: var(--ui-mono);
+  font-size: var(--ui-text-small);
+}
+
+:where(.ui button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: var(--ui-tap);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: none;
+  color: var(--ui-act);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  :where(.ui button:hover) {
+    background: var(--ui-hover);
+  }
+}
+
+:where(.ui button[aria-pressed="true"]) {
+  background: var(--ui-chosen);
+}
+
+/* What a form is for. */
+:where(.ui button[type="submit"]) {
+  padding: 0 14px;
+  background: var(--ui-act);
+  color: var(--ui-on-act);
+}
+
+@media (hover: hover) {
+  :where(.ui button[type="submit"]:hover) {
+    background: color-mix(in srgb, var(--ui-act) 86%, var(--ui-ink));
+  }
+}
+
+:where(.ui button.danger) {
+  background: none;
+  color: var(--ui-danger);
+}
+
+@media (hover: hover) {
+  :where(.ui button.danger:hover) {
+    background: var(--ui-danger-bg);
+  }
+}
+
+:where(.ui button:active) {
+  background: var(--ui-press);
+}
+
+:where(.ui button:disabled) {
+  background: none;
+  color: var(--ui-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* In a bar everything is an action, so the colour is not needed to say so. */
+:where(.ui-toolbar button, .ui-menubar button, .ui-dialog__foot button:not([type="submit"], .danger)) {
+  color: inherit;
+}
+
+:where(.ui input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"]), .ui select, .ui textarea) {
+  max-width: 100%;
+  height: var(--ui-tap);
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  background: var(--ui-well);
+  color: var(--ui-ink);
+  font: inherit;
+}
+
+:where(.ui textarea) {
+  height: auto;
+  min-height: 72px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+:where(.ui input[type="color"]) {
+  width: 52px;
+  padding: 2px;
+}
+
+:where(.ui input::placeholder, .ui textarea::placeholder) {
+  color: var(--ui-muted);
+  opacity: 1;
+}
+
+:where(.ui input:disabled, .ui select:disabled, .ui textarea:disabled, .ui input[readonly]) {
+  background: var(--ui-panel);
+  color: var(--ui-muted);
+}
+
+:where(.ui input[type="checkbox"], .ui input[type="radio"]) {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--ui-act);
+}
+
+:where(.ui input[type="range"]) {
+  margin: 0;
+  accent-color: var(--ui-act);
+}
+
+:where(.ui label:has(> input[type="checkbox"], > input[type="radio"])) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px var(--ui-gap);
+  min-height: var(--ui-tap);
+}
+
+:where(.ui fieldset) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:where(.ui legend) {
+  padding: 0;
+  font-weight: 600;
+}
+
+:where(.ui summary:not([class])) {
+  width: fit-content;
+  color: var(--ui-act);
+  cursor: pointer;
+}
+
+:where(.ui table) {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+:where(.ui th) {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-panel);
+  color: var(--ui-muted);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+:where(.ui td) {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ui-line);
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.ui td small) {
+  display: block;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-small);
+}
+
+:where(.ui dialog) {
+  width: min(560px, 96vw);
+  max-width: none;
+  max-height: 94vh;
+  padding: 0 16px 14px;
+  overflow: auto;
+  border: 1px solid var(--ui-edge);
+  border-radius: 3px;
+  background: var(--ui-panel);
+  color: var(--ui-ink);
+}
+
+:where(.ui dialog)::backdrop {
+  background: var(--ui-shade);
+}
+
+:where(.ui dialog h2) {
+  margin: 0 -16px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-frame);
+  font-size: 0.95rem;
+}
+
+/* For what only one of the two layouts needs. */
+.ui-narrow {
+  display: none !important;
+}
+
 /* ---------- the window ---------- */
 
 /* Menu bar, toolbar, the page, a bar at the bottom. The middle scrolls and
@@ -159,6 +394,18 @@
   gap: 2px;
   min-height: 34px;
   padding: 0 var(--ui-gap);
+}
+
+.ui-brand {
+  display: inline-flex;
+  flex: none;
+  padding: 4px;
+}
+
+.ui-brand img {
+  display: block;
+  width: auto;
+  height: 22px;
 }
 
 .ui-crumb {
@@ -436,6 +683,7 @@
   height: var(--ui-tap);
   padding: 0 10px;
   border-radius: var(--ui-radius);
+  color: inherit;
   list-style: none;
   white-space: nowrap;
   cursor: pointer;
@@ -474,13 +722,18 @@
   left: auto;
 }
 
+.ui-menu__list li {
+  display: contents;
+}
+
 .ui-menu__list hr {
   margin: 4px 0;
   border: 0;
   border-top: 1px solid var(--ui-line);
 }
 
-.ui-menu__item {
+.ui-menu__item,
+:where(.ui-menu__list a, .ui-menu__list button) {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -498,13 +751,15 @@
 }
 
 @media (hover: hover) {
-  .ui-menu__item:hover {
+  .ui-menu__item:hover,
+  :where(.ui-menu__list a, .ui-menu__list button):hover {
     background: var(--ui-hover);
     color: inherit;
   }
 }
 
 .ui-menu__item--danger,
+.ui-menu__list .danger,
 .ui-menu__item--danger:hover {
   color: var(--ui-danger);
 }
@@ -536,6 +791,10 @@
 
 .ui-input--auto {
   width: auto;
+}
+
+.ui-input--find {
+  width: 230px;
 }
 
 .ui-input::placeholder {
@@ -861,6 +1120,45 @@ details[open] > summary.ui-panel__title::before {
   background: var(--swatch);
 }
 
+/* The colours of a render profile, from its weakest to its strongest. */
+.ui-ramp {
+  display: block;
+  width: 96px;
+  height: 12px;
+  border: 1px solid var(--ui-edge);
+  background: var(--ramp);
+}
+
+/* A word about the state of something, such as "unlisted". */
+.ui-tag {
+  display: inline-block;
+  padding: 0 5px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-small);
+  font-weight: 400;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.ui-tag--act {
+  border-color: var(--ui-act);
+  color: var(--ui-act);
+}
+
+.ui-tag--warning {
+  border-color: var(--ui-warning-edge);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning);
+}
+
+.ui-tag--danger {
+  border-color: var(--ui-danger);
+  background: var(--ui-danger-bg);
+  color: var(--ui-danger);
+}
+
 .ui-tabs {
   display: flex;
   overflow-x: auto;
@@ -1146,6 +1444,14 @@ summary.ui-panel__title:active {
 /* ---------- narrow screens ---------- */
 
 @media (max-width: 760px) {
+  .ui-wide {
+    display: none !important;
+  }
+
+  .ui-narrow {
+    display: flex !important;
+  }
+
   /* The page scrolls as a whole, and the parts follow one another. */
   .ui-window {
     display: flex;
@@ -1158,6 +1464,12 @@ summary.ui-panel__title:active {
   .ui-menubar {
     flex-wrap: wrap;
     padding-block: 6px;
+  }
+
+  .ui-crumb {
+    flex: 1 1 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .ui-toolbar {

@@ -234,7 +234,7 @@ document.querySelectorAll('.group-map:not([hidden])').forEach(showMap);
  * the markup would be dead weight.
  *
  * Dismissal (outside click, Escape) comes from app.js, which handles every
- * `.site-menu` on the page.
+ * `.ui-menu` on the page.
  */
 (function setupMergedDownloads() {
   const dialog = document.getElementById('group-download-dialog');
@@ -365,7 +365,7 @@ document.querySelectorAll('.group-map:not([hidden])').forEach(showMap);
 
   for (const button of buttons) {
     button.addEventListener('click', () => {
-      const menu = button.closest('details.site-menu');
+      const menu = button.closest('details.ui-menu');
       if (menu) menu.open = false;
       open(button.dataset.editGroup, button.dataset.editGroupLabel || '');
     });
@@ -564,7 +564,7 @@ document.querySelectorAll('.group-map:not([hidden])').forEach(showMap);
 
   for (const button of buttons) {
     button.addEventListener('click', () => {
-      const menu = button.closest('details.site-menu');
+      const menu = button.closest('details.ui-menu');
       if (menu) menu.open = false;
       radargramId = button.dataset.removeRadargram;
       const label = button.dataset.removeLabel || radargramId;
@@ -754,7 +754,7 @@ document.querySelectorAll('.group-map:not([hidden])').forEach(showMap);
 
   for (const button of buttons) {
     button.addEventListener('click', async () => {
-      const menu = button.closest('details.site-menu');
+      const menu = button.closest('details.ui-menu');
       if (menu) menu.open = false;
       radargramId = button.dataset.renameRadargram;
       const label = button.dataset.renameLabel || radargramId;

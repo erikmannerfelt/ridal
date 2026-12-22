@@ -443,7 +443,7 @@ async fn a_plain_member_gets_members_but_not_site_admin_controls() {
     // The site theme is offered here too, and the project form no longer
     // carries a theme of its own.
     assert!(
-        settings.text.contains(r#"id="my-site-settings-section""#),
+        settings.text.contains(r#"id="my-site-settings-form""#),
         "{}",
         settings.text
     );
@@ -453,7 +453,7 @@ async fn a_plain_member_gets_members_but_not_site_admin_controls() {
         "the site's theme replaced the project's: {}",
         settings.text
     );
-    assert!(settings.text.contains("My project settings"));
+    assert!(settings.text.contains(r#"id="my-settings-form""#));
 }
 
 #[tokio::test]
@@ -865,8 +865,7 @@ async fn a_site_project_links_back_to_the_site_root() {
     let menu_position = |needle: &str| page.text.find(needle).expect(needle);
     assert!(menu_position(">Project settings<") < menu_position(">All projects<"));
     assert!(
-        page.text
-            .contains(r#"<li class="site-menu-separated"><a href="/">All projects</a></li>"#),
+        page.text.contains(r#"<a href="/">All projects</a>"#),
         "{}",
         page.text
     );
@@ -878,7 +877,7 @@ async fn a_site_project_links_to_the_site_settings_for_someone_signed_in() {
     // leaving it first. They sit with the way out, since they are the
     // site's, and only for someone signed in: the page sends anyone else to
     // the login.
-    let link = r#"<li><a href="/settings">Site settings</a></li>"#;
+    let link = r#"<a href="/settings">Site settings</a>"#;
     let (_open_dir, open) = site_with(Vec::new(), &["glac"], AccessOptions::default());
     let anonymous = send(&open, get("/p/glac/", None)).await;
     assert_eq!(anonymous.status, StatusCode::OK, "{}", anonymous.text);

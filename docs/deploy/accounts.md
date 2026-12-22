@@ -82,7 +82,7 @@ Notes and tasks on radargrams, groups and the project are for the people
 who prepare the data, not for the people picking it: someone who reads what
 others think of a radargram no longer picks it independently. So by
 default only operators and administrators read them. Under
-**Settings → Access**, **Notes are read by** can open them to pickers, or
+**Settings → Access**, **Notes: Read by** can open them to pickers, or
 to viewers as well.
 
 | Who | Can |
@@ -143,12 +143,12 @@ someone should not have the data at all, do not make them a member.
 Under a project's **Settings → Access**, **People who are not signed in** has
 two project-wide settings:
 
-**Require a login to read the catalog**
+**Require a login**
 : Off by default, so anyone can read the catalog and only signed-in people can
   change anything. When it is on, anyone who is not signed in sees nothing but
   the sign-in page.
 
-**Anonymous downloads**
+**May download**
 : What someone who is not signed in may download while reading is public. The
   default is `all`.
 
@@ -190,9 +190,10 @@ The same can be done from the command line on the server:
 
 Under a project's **Settings → Members**, an administrator of that project
 changes each member's role and download scope, which apply as soon as they
-are made. **Add member** gives an existing site account a place in this
-project. **Invite new member** creates a brand-new account and a link that
-grants only this project, with the role and download scope chosen here.
+are made. **Make an invite link** creates a brand-new account and a link that
+grants only this project, with the role and download scope chosen here. **Add
+an existing account** gives someone who is on the site already a place in this
+project.
 
 A project administrator can do this without being a server administrator,
 and can remove a membership — but not the account itself. Deleting,
@@ -206,10 +207,10 @@ To give a group of people accounts at once, a server administrator opens
 opens **Settings → Members → Add several people** (which grants only that
 project). Choose how many accounts, their role and download scope, and
 either a name prefix, which gives `student-01`, `student-02` and so on, or
-random friendly usernames. **Create invite links** then gives every account
+random friendly usernames. **Make invite links** then gives every account
 its own one-time link, so that each person sets their own password.
 
-If handing out links is impractical, **Create with generated passwords**
+If handing out links is impractical, **Make passwords instead**
 makes the passwords for you instead, after you confirm that you understand
 the risk. Shared passwords are weaker than invite links, since you know them
 too, so keep them to short, supervised sessions. Administrator accounts are

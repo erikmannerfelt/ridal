@@ -1,852 +1,567 @@
 {% extends "base.html.jinja" %}
+{#- One setting: its name and one line of help, the control, and where the
+    value comes from. `source` names the control the last column is about;
+    settings.js fills it in for the ones that can follow the project. -#}
+{%- macro row(for, label, hint="", source=false) %}
+<div class="ui-setting" data-setting>
+  <div>
+    <label for="{{ for }}">{{ label }}</label>
+    {%- if hint %}<p class="ui-hint">{{ hint }}</p>{% endif %}
+  </div>
+  {{ caller() }}
+  <span class="ui-setting__source"{% if source %} data-source="{{ for }}"{% endif %}></span>
+</div>
+{%- endmacro %}
+{%- macro check(id, on="On", disabled=false) %}
+<span class="ui-check"><input type="checkbox" id="{{ id }}" autocomplete="off"{% if disabled %} disabled{% endif %}></span>
+{%- endmacro %}
+{%- macro page_link(id, label) %}
+<a class="ui-item" href="#{{ id }}" data-page-link="{{ id }}">{{ label }}</a>
+{%- endmacro %}
+{%- set locked = " disabled" if not can_edit_project else "" %}
 {% block title %}Project settings - Ridal{% endblock %}
-{% block content %}
-  <h1>Project settings</h1>
-
-  {% if not project %}
-    <div class="warning">
-      <p>
+{% block crumb %} / Settings{% endblock %}
+{% block help %}
+        <a href="{{ docs_base|safe }}reference/project-files.html" target="_blank" rel="noopener">Settings in ridal.toml</a>
+        <a href="{{ docs_base|safe }}guide/rendering.html#render-profiles" target="_blank" rel="noopener">Render profiles</a>
+        {%- if site_managed %}
+        <a href="{{ docs_base|safe }}deploy/accounts.html" target="_blank" rel="noopener">Accounts and permissions</a>
+        {%- endif %}
+{% endblock %}
+{% block page %}
+{% if not project %}
+  <div class="ui-main">
+    <main class="ui-well ui-well--form">
+      <h1 class="ui-title">Project settings</h1>
+      <p class="ui-message ui-message--warning">
         This catalog is not a Ridal project, so there is nothing to
         configure. Run <code>ridal project init</code> in the directory
         being served and restart.
       </p>
-    </div>
-  {% else %}
-    <dl class="card-meta settings-summary">
-      {% if project_name %}<dt>Project</dt><dd>{{ project_name }}</dd>{% endif %}
-      <dt>Location</dt><dd class="path">{{ project_root }}</dd>
-      <dt>You</dt>
-      <dd>
-        {% if current_user %}
-          {{ current_user }} <span class="hint">({{ current_role }})</span>
-        {% else %}
-          not signed in <span class="hint">(viewer)</span>
-        {% endif %}
-      </dd>
-    </dl>
-  {% endif %}
-
-  <div id="settings-error" class="warning" role="status" aria-live="polite" hidden></div>
-
-  {% if project %}
-    {#- Personal settings that belong to the whole site (#214), shown here
-        as well as on the site's own settings page: one value, reachable
-        from wherever a person happens to be. Under `ridal gui` the "site"
-        is this one project, and the value is kept with it. -#}
-    {% if signed_in %}
-      <section class="settings-section" id="my-site-settings-section">
-        <h2>My site settings</h2>
-        <p class="hint">
-          Yours alone, and the same on every project of this site.
-        </p>
-        <form id="my-site-settings-form" class="settings-form" novalidate>
-          <label class="settings-field">
-            <span class="settings-label">Theme</span>
-            <select id="site-theme">
-              <option value="" {% if not active_theme %}selected{% endif %}>Follow this device</option>
-              <option value="light" {% if active_theme == "light" %}selected{% endif %}>Light</option>
-              <option value="dark" {% if active_theme == "dark" %}selected{% endif %}>Dark</option>
-            </select>
-            <span class="hint">
-              &ldquo;Follow this device&rdquo; uses whatever your system asks
-              for, including when it changes during the day.
-            </span>
-          </label>
-          <button type="submit">Save site settings</button>
-          <span id="site-settings-status" class="pick-status"></span>
-        </form>
-        {#- Tokens belong to the account and can span projects, so they are
-            managed on the site's page; this only says where (#341). -#}
-        {% if site_managed %}
-          <p class="hint" id="api-tokens-link">
-            API tokens, which let a script such as the Python client act as
-            you, are on the
-            <a href="{{ site_settings_href }}#tokens-section">site settings page</a>.
-          </p>
-        {% endif %}
+    </main>
+  </div>
+{% else %}
+  <div class="ui-toolbar">
+    <label class="ui-narrow">Page <select id="page-choice" class="ui-input ui-input--auto" autocomplete="off"></select></label>
+    <input id="find-setting" class="ui-input ui-input--find" type="search" placeholder="Find a setting" aria-label="Find a setting" autocomplete="off">
+  </div>
+  <div class="ui-main ui-main--left">
+    <nav class="ui-dock ui-wide" aria-label="Settings">
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">For me</h2>
+        {{ page_link("mine", "My settings") }}
       </section>
-    {% endif %}
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">The project</h2>
+        {{ page_link("defaults", "Defaults for everyone") }}
+        {%- if can_edit_project %}
+        {{ page_link("render-profiles", "Render profiles") }}
+        {{ page_link("description", "Description") }}
+        {%- endif %}
+        {{ page_link("maps", "Basemaps and overlays") }}
+        {%- if site_managed and can_edit_access %}
+        {{ page_link("members", "Members") }}
+        {{ page_link("access", "Access") }}
+        {%- endif %}
+        {%- if can_edit_project %}
+        {{ page_link("storage", "Storage") }}
+        {%- endif %}
+        {%- if site_managed and can_edit_access %}
+        {{ page_link("history", "History") }}
+        {%- endif %}
+      </section>
+    </nav>
+    <main class="ui-well ui-well--form">
+      <h1 class="visually-hidden">Project settings</h1>
+      {{ self.banner() }}
+      <p id="settings-error" class="ui-message ui-message--danger settings-message" role="alert" hidden></p>
 
-    {#- Section one: preferences. Everyone who has an account gets these,
-        because choosing how you like to look at something is the floor of
-        what having an account means rather than a permission. -#}
-    <section class="settings-section" id="my-project-settings-section">
-      <h2>My project settings</h2>
-      {% if signed_in %}
-        <p class="hint">
-          Yours alone. They override the project defaults below for you, and
-          for nobody else. An address with <code>?profile=</code> or
-          <code>?xscale=</code> in it still wins for that one page. Saving a
-          new render profile here drops the one in the address, so the menu
-          leads back to the catalog in the new one.
-        </p>
-        <form id="my-settings-form" class="settings-form" novalidate>
-          <label class="settings-field">
-            <span class="settings-label">Render profile</span>
-            <select id="my-profile">
-              <option value="">Loading&hellip;</option>
-            </select>
-            <span class="hint">
-              &ldquo;Project default&rdquo; leaves it unset, so a change to
-              the project default reaches you.
-            </span>
-          </label>
-          <label class="settings-field">
-            <span class="settings-label">Horizontal scale</span>
-            <select id="my-xscale">
-              <option value="">Loading&hellip;</option>
-            </select>
-            <span class="hint">
-              A radargram given its own scale in its properties opens at
-              that one instead.
-            </span>
-          </label>
+      {#- What applies to the person alone. Everyone who has an account gets
+          these: choosing how you like to look at something is what having an
+          account means rather than a permission. -#}
+      <section data-page="mine">
+        <h2 class="ui-title">My settings</h2>
+        {% if signed_in %}
+        <p class="ui-text ui-muted">These apply to you only. What you leave alone follows the project.</p>
+
+        {#- Personal, but the same on every project of the site (#214), so it
+            is a form of its own with an endpoint of its own. Under `ridal
+            gui` the site is this one project. -#}
+        <form id="my-site-settings-form" novalidate>
+          <h3 class="ui-heading">Display</h3>
+          {% call row("site-theme", "Theme", "The same on every project.") %}
+          <select id="site-theme" class="ui-input" autocomplete="off">
+            <option value="" {% if not active_theme %}selected{% endif %}>Follow this device</option>
+            <option value="light" {% if active_theme == "light" %}selected{% endif %}>Light</option>
+            <option value="dark" {% if active_theme == "dark" %}selected{% endif %}>Dark</option>
+          </select>
+          {% endcall %}
+        </form>
+        <form id="my-settings-form" novalidate>
+          {% call row("my-profile", "Viewer profile", "How an opened radargram is drawn.", true) %}
+          <select id="my-profile" class="ui-input" autocomplete="off"></select>
+          {% endcall %}
+          {% call row("my-overview", "Overview profile", "How the small images in the catalog are drawn. Auto uses the one that goes with the viewer profile.", true) %}
+          <select id="my-overview" class="ui-input" autocomplete="off"></select>
+          {% endcall %}
+          {% call row("my-xscale", "Horizontal scale", "A radargram with a scale of its own opens at that one instead.", true) %}
+          <select id="my-xscale" class="ui-input" autocomplete="off"></select>
+          {% endcall %}
+          {% call row("my-basemap", "Basemap", "What the maps draw on.", true) %}
+          <select id="my-basemap" class="ui-input" autocomplete="off"></select>
+          {% endcall %}
+
+          <h3 class="ui-heading">Opening a radargram</h3>
           {#- #143. A starting state, not a lock: the viewer has its own
               toggle, and picking brings the lines back by itself. -#}
-          <label class="settings-field checkbox">
-            <input type="checkbox" id="my-show-picks">
-            Show interpretations when a radargram opens
-            <span class="hint">
-              Off means the viewer opens on the radargram alone. The
-              viewer&rsquo;s own &ldquo;Show picks&rdquo; button changes it
-              for that page either way, and starting to pick always shows
-              them.
-            </span>
-          </label>
+          {% call row("my-show-picks", "Show picks", "Off opens on the radargram alone. Starting to pick shows them again.") %}
+          {{ check("my-show-picks") }}
+          {% endcall %}
           {#- #315. Only a personal choice: zoomed in is what keeps many
               people opening radargrams at once from rendering every chunk
               of every one. -#}
-          <label class="settings-field checkbox">
-            <input type="checkbox" id="my-open-zoomed-out">
-            Open radargrams zoomed out
-            <span class="hint">
-              Shows the whole radargram at once instead of its start at full
-              depth. Quicker to get an overview, but the server has to render
-              all of it before anything is sharp, so leave it off on a busy
-              server.
-            </span>
-          </label>
+          {% call row("my-open-zoomed-out", "Show the whole line", "The server then has to draw all of it at once, which is slow for a long line on a busy server.") %}
+          {{ check("my-open-zoomed-out") }}
+          {% endcall %}
           {#- #363. The same checkbox sits in the viewer's editing help. -#}
-          <label class="settings-field checkbox">
-            <input type="checkbox" id="my-show-vertex-tooltips">
-            Show tooltips on vertices while editing
-            <span class="hint">
-              The &ldquo;Drag to move&rdquo; and &ldquo;Add vertex here&rdquo;
-              hints on the handles of a line being edited. The checkbox under
-              &ldquo;Editing help&rdquo; in the viewer changes this too.
-            </span>
-          </label>
+          {% call row("my-show-vertex-tooltips", "Hints on the points of a line", "“Drag to move” and “Add vertex here” while a line is edited.") %}
+          {{ check("my-show-vertex-tooltips") }}
+          {% endcall %}
+
           {#- #314. Each group's own button changes it for that page. -#}
-          <label class="settings-field">
-            <span class="settings-label">Radargrams in the catalog</span>
-            <select id="my-show-group-radargrams">
-              <option value="">Project default</option>
-              <option value="true">Shown</option>
-              <option value="false">Hidden</option>
-            </select>
-            <span class="hint">
-              Whether each group lists its radargrams when the catalog opens.
-              Hidden is easier to find your way around with many; each
-              group&rsquo;s &ldquo;Show all&rdquo; button still lists them.
-            </span>
-          </label>
-          <label class="settings-field">
-            <span class="settings-label">Maps in the catalog</span>
-            <select id="my-show-group-maps">
-              <option value="">Project default</option>
-              <option value="true">Shown</option>
-              <option value="false">Hidden</option>
-              <option value="listed">Hide where all are unlisted</option>
-            </select>
-            <span class="hint">
-              Whether each group shows its map when the catalog opens. A
-              hidden map loads nothing, which makes a large catalog quicker to
-              open on a slow connection; each group&rsquo;s &ldquo;Show
-              map&rdquo; button still shows it. &ldquo;Hide where all are
-              unlisted&rdquo; hides the maps of groups whose radargrams are
-              all unlisted, and shows the rest.
-            </span>
-          </label>
+          <h3 class="ui-heading">Opening the catalog</h3>
+          {% call row("my-show-group-radargrams", "Radargrams", "Hidden opens on the groups, which is easier to find your way around with many.", true) %}
+          <select id="my-show-group-radargrams" class="ui-input" autocomplete="off">
+            <option value="">Project</option>
+            <option value="true">Shown</option>
+            <option value="false">Hidden</option>
+          </select>
+          {% endcall %}
+          {% call row("my-show-group-maps", "Maps", "A hidden map loads nothing, which helps on a slow connection.", true) %}
+          <select id="my-show-group-maps" class="ui-input" autocomplete="off">
+            <option value="">Project</option>
+            <option value="true">Shown</option>
+            <option value="false">Hidden</option>
+            <option value="listed">Hide where all are unlisted</option>
+          </select>
+          {% endcall %}
+
           {#- #166. The two download dialogs open on these. -#}
-          <label class="settings-field">
-            <span class="settings-label">Layer point spacing</span>
-            <select id="my-spacing">
-              <option value="">Loading&hellip;</option>
-            </select>
-            <span class="hint">
-              What the layer-point downloads open on. Still changeable in the
-              dialog for a download that needs something else.
-            </span>
-          </label>
-          <label class="settings-field">
-            <span class="settings-label">Layer point format</span>
-            <select id="my-format">
-              <option value="">Loading&hellip;</option>
-            </select>
-            <span class="hint">
-              GeoJSON in WGS84 is the portable choice and what RFC 7946
-              requires; the native variant writes the radargram&rsquo;s own
-              projected coordinates instead.
-            </span>
-          </label>
-          <label class="settings-field">
-            <span class="settings-label">Basemap</span>
-            <select id="my-basemap">
-              <option value="">Loading&hellip;</option>
-            </select>
-            <span class="hint">
-              What the maps in the catalog and the viewer draw on. Each map
-              also has a layer control for switching without coming here,
-              which lasts until the page is reloaded.
-            </span>
-          </label>
-          <button type="submit">Save my settings</button>
-          <span id="my-settings-status" class="pick-status"></span>
+          <h3 class="ui-heading">Downloading layer points</h3>
+          {% call row("my-spacing", "Spacing", "What the download dialog opens on.", true) %}
+          <select id="my-spacing" class="ui-input" autocomplete="off"></select>
+          {% endcall %}
+          {% call row("my-format", "Format", "GeoJSON in WGS84 opens everywhere. The native one has the radargram’s own coordinates.", true) %}
+          <select id="my-format" class="ui-input" autocomplete="off"></select>
+          {% endcall %}
         </form>
+
         {#- Personal render profiles (#183): made and changed in the viewer's
             editor, listed here to be cleared out, including while the
             project does not allow them and the editor is not offered. -#}
-        {% if project %}
-        <div id="my-render-profiles">
-          <h3>My render profiles</h3>
-          <p class="hint" id="my-render-profiles-note">
-            Made and changed in the viewer: <em>Display</em>, then
-            <em>Edit profile</em>.
+        <form id="my-render-profiles" novalidate>
+          <h3 class="ui-heading">My render profiles</h3>
+          <p class="ui-hint settings-note" id="my-render-profiles-note">
+            Made and changed in the viewer, under Edit profile. The catalog
+            is drawn for everyone, so yours names a shared one for it.
           </p>
           <div class="table-scroll">
             <table id="my-render-profiles-table" class="layers-table">
               <thead>
-                <tr><th>Profile</th><th>Thumbnails</th><th></th></tr>
+                <tr><th>Profile</th><th>Colours</th><th>Overview profile</th><th></th></tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
-          <span id="my-render-profiles-status" class="pick-status"></span>
-        </div>
+        </form>
+
+        {#- Tokens belong to the account and can span projects, so they are
+            managed on the site's page; this only says where (#341). -#}
+        {% if site_managed %}
+        <h3 class="ui-heading">Scripts</h3>
+        <p class="ui-text settings-note" id="api-tokens-link">
+          API tokens let a script, such as the Python client, act as you.
+          They are on the
+          <a href="{{ site_settings_href }}#tokens-section">site settings page</a>.
+        </p>
         {% endif %}
-      {% else %}
-        {#- Shown rather than hidden, following the same rule as the picking
-            toolbar: a missing control reads as a missing feature. -#}
-        <p class="hint">
-          Personal settings need an account &mdash; there is nowhere to keep
+        {% else %}
+        {#- Shown rather than hidden: a missing control reads as a missing
+            feature. -#}
+        <p class="ui-text">
+          Your own settings need an account, since there is nowhere to keep
           them otherwise.
           {% if authentication_configured %}
-            <a href="/login">Sign in</a> to choose your own; until then the
-            project defaults apply.
+            <a href="/login">Sign in</a> to choose them. Until then the
+            project&rsquo;s defaults apply.
           {% else %}
-            This project has no accounts, so the project defaults apply to
-            everyone.
+            This project has no accounts, so its defaults apply to everyone.
           {% endif %}
         </p>
-      {% endif %}
-    </section>
+        {% endif %}
+      </section>
 
-    {#- Section two: the project defaults, which are what someone who has
-        not chosen sees. Thin until the processing settings arrive, which is
-        the honest outcome of moving the render settings into preferences
-        rather than a reason to have resisted it. -#}
-    <section class="settings-section">
-      <h2>Project</h2>
-      {% if not can_edit_project %}
-        <div class="warning">
+      <section data-page="defaults">
+        <h2 class="ui-title">Defaults for everyone</h2>
+        <p class="ui-text ui-muted">What people see until they choose something else. A change here never replaces what someone has chosen.</p>
+        {% if not can_edit_project %}
+        <p class="ui-message ui-message--warning settings-message">
           {% if read_only_server %}
-            <p>
-              This server is read-only, so the project defaults are shown
-              but cannot be changed. Whoever runs it can restart without
-              <code>--read-only</code>.
-            </p>
+            This server is read-only, so these can be seen but not changed.
+            Whoever runs it can restart it without <code>--read-only</code>.
           {% else %}
-            <p>
-              Changing the project defaults needs the <code>operator</code>
-              role. They are shown here so you can see what applies.
-            </p>
+            Changing these needs the <code>operator</code> role.
           {% endif %}
-        </div>
-      {% endif %}
-      <form id="settings-form" class="settings-form" novalidate>
-        <label class="settings-field">
-          <span class="settings-label">Default render profile</span>
-          <select id="default-profile" {% if not can_edit_project %}disabled{% endif %}>
-            <option value="">Loading&hellip;</option>
-          </select>
-          <span class="hint">
-            What someone who has not chosen a profile sees. Setting this
-            never overwrites a person who has chosen.
-          </span>
-        </label>
-        <label class="settings-field">
-          <span class="settings-label">Default horizontal scale</span>
-          <select id="default-xscale" {% if not can_edit_project %}disabled{% endif %}>
-            <option value="">Loading&hellip;</option>
-          </select>
-          <span class="hint">
-            How far radargrams are stretched horizontally when opened.
-            Survey speed decides how much ground a trace covers, so a
-            project whose lines are short or densely sampled often wants
-            more than 1&times;. A person&rsquo;s own setting comes before
-            this, and a radargram&rsquo;s own scale (in its properties)
-            before both.
-          </span>
-        </label>
-        {#- #166 at the project layer: a survey that always exports the same
-            way should say so once. Everyone who has not chosen for
-            themselves gets these. -#}
-        <label class="settings-field">
-          <span class="settings-label">Default layer point spacing</span>
-          <select id="default-spacing" {% if not can_edit_project %}disabled{% endif %}>
-            <option value="">Loading&hellip;</option>
-          </select>
-          <span class="hint">
-            Exporting at one spacing across a survey is what makes two
-            people&rsquo;s files comparable.
-          </span>
-        </label>
-        <label class="settings-field">
-          <span class="settings-label">Default layer point format</span>
-          <select id="default-format" {% if not can_edit_project %}disabled{% endif %}>
-            <option value="">Loading&hellip;</option>
-          </select>
-        </label>
-        {#- #314 at the project layer. Shown is the built-in answer, so it
-            is stored as absence. -#}
-        <label class="settings-field">
-          <span class="settings-label">Radargrams in the catalog</span>
-          <select id="default-show-group-radargrams" {% if not can_edit_project %}disabled{% endif %}>
+        </p>
+        {% endif %}
+        <form id="settings-form" novalidate>
+          <h3 class="ui-heading">Display</h3>
+          {% call row("default-profile", "Viewer profile", "How an opened radargram is drawn.") %}
+          <select id="default-profile" class="ui-input" autocomplete="off"{{ locked }}></select>
+          {% endcall %}
+          {% call row("default-overview", "Overview profile", "How the small images in the catalog are drawn. Auto uses the one that goes with the viewer profile.") %}
+          <select id="default-overview" class="ui-input" autocomplete="off"{{ locked }}></select>
+          {% endcall %}
+          {% call row("default-xscale", "Horizontal scale", "More than 1× suits short lines and lines with closely spaced traces.") %}
+          <select id="default-xscale" class="ui-input" autocomplete="off"{{ locked }}></select>
+          {% endcall %}
+
+          <h3 class="ui-heading">Opening the catalog</h3>
+          {#- #314 at the project layer. Shown is the built-in answer, so it
+              is stored as absence. -#}
+          {% call row("default-show-group-radargrams", "Radargrams", "Hidden suits a project with hundreds of them.") %}
+          <select id="default-show-group-radargrams" class="ui-input" autocomplete="off"{{ locked }}>
             <option value="">Shown</option>
             <option value="false">Hidden</option>
           </select>
-          <span class="hint">
-            Whether each group lists its radargrams when the catalog opens.
-            Hiding them makes a project with hundreds of radargrams open on
-            its group headings and maps; each group&rsquo;s &ldquo;Show
-            all&rdquo; button lists them.
-          </span>
-        </label>
-        <label class="settings-field">
-          <span class="settings-label">Maps in the catalog</span>
-          <select id="default-show-group-maps" {% if not can_edit_project %}disabled{% endif %}>
+          {% endcall %}
+          {% call row("default-show-group-maps", "Maps", "A hidden map loads nothing until someone shows it.") %}
+          <select id="default-show-group-maps" class="ui-input" autocomplete="off"{{ locked }}>
             <option value="">Shown</option>
             <option value="false">Hidden</option>
             <option value="listed">Hide where all are unlisted</option>
           </select>
-          <span class="hint">
-            Whether each group shows its map when the catalog opens. A hidden
-            map loads nothing until its &ldquo;Show map&rdquo; button is
-            pressed. &ldquo;Hide where all are unlisted&rdquo; hides
-            the maps of groups whose radargrams are all unlisted, and shows
-            the rest.
-          </span>
-        </label>
-        {% if can_edit_project %}
-          <button type="submit">Save project defaults</button>
-          <span id="settings-status" class="pick-status"></span>
-        {% endif %}
-      </form>
+          {% endcall %}
 
-      {#- Said plainly rather than left to be discovered: this section writes
-          to a file people are invited to edit by hand. -#}
-      <p class="hint">
-        The project defaults are stored in <code>ridal.toml</code> at the
-        location above. Saving rewrites only the value being changed, so
-        comments and anything you have edited by hand are kept.
-      </p>
-    </section>
-
-    {#- The project's render profiles (#183): which built-ins are offered,
-        deleting the project's own, and whether people may keep profiles of
-        their own. Profiles are made and tuned in the viewer's editor, where
-        there is a radargram to see them on; this is the list to tidy. -#}
-    {% if can_edit_project %}
-      <section class="settings-section" id="render-profiles-section">
-        <h2>Render profiles<a class="docs-help" href="{{ docs_base|safe }}guide/rendering.html#render-profiles"
-            target="_blank" rel="noopener" title="Render profiles in the documentation">?</a></h2>
-        <p class="hint">
-          New profiles are made in the viewer: <em>Display</em>, then
-          <em>Edit profile</em>, which previews them on the radargram. How
-          tiles are resampled and encoded is not in the editor; a project
-          profile&rsquo;s can be set through its file or the HTTP API (see
-          <a href="{{ docs_base|safe }}guide/rendering.html#a-profile-of-your-own"
-             target="_blank" rel="noopener">a profile of your own</a>).
+          <h3 class="ui-heading">Downloading layer points</h3>
+          {% call row("default-spacing", "Spacing", "One spacing across a survey is what makes two people’s files comparable.") %}
+          <select id="default-spacing" class="ui-input" autocomplete="off"{{ locked }}></select>
+          {% endcall %}
+          {% call row("default-format", "Format") %}
+          <select id="default-format" class="ui-input" autocomplete="off"{{ locked }}></select>
+          {% endcall %}
+        </form>
+        {#- Said rather than left to be discovered: this page writes to a file
+            people are invited to edit by hand. -#}
+        <p class="ui-hint settings-note">
+          Kept in <code>{{ project_root }}/ridal.toml</code>. Saving changes
+          only what you changed, so comments and what was edited by hand stay.
         </p>
-        <form id="render-profiles-form" class="settings-form" novalidate>
-          <label class="settings-field checkbox">
-            <input type="checkbox" id="personal-profiles" autocomplete="off">
-            Let people keep render profiles of their own
-            <span class="hint">
-              Turned off, the ones people have are kept but not used, and
-              come back when this is turned on again.
-            </span>
-          </label>
+      </section>
+
+      {#- The project's render profiles (#183): which built-ins are offered,
+          deleting the project's own, and whether people may keep profiles of
+          their own. Profiles are made and tuned in the viewer's editor, where
+          there is a radargram to see them on. -#}
+      {% if can_edit_project %}
+      <section data-page="render-profiles" id="render-profiles-section">
+        <h2 class="ui-title">Render profiles</h2>
+        <p class="ui-text ui-muted">
+          How radargrams are drawn. New ones are made in the viewer, under
+          Edit profile, where there is a radargram to see them on.
+        </p>
+        <form id="render-profiles-form" novalidate>
           <div class="table-scroll">
             <table id="render-profiles-table" class="layers-table">
               <thead>
-                <tr><th>Profile</th><th>Kind</th><th>Offered</th><th></th></tr>
+                <tr><th>Profile</th><th>Colours</th><th>Overview profile</th><th>Offered</th><th></th></tr>
               </thead>
               <tbody></tbody>
             </table>
           </div>
-          <span class="hint">
-            A built-in that is not offered still draws when a link or
-            someone&rsquo;s setting names it. The default can be neither
-            hidden nor deleted.
-          </span>
-          <div>
-            <button type="submit">Save render profile settings</button>
-            <span id="render-profiles-status" class="pick-status"></span>
-          </div>
+          <p class="ui-hint settings-note">
+            The overview profile draws the small images in the catalog while
+            this one is chosen and Overview is on Auto. A profile that is not
+            offered still draws where a link or a setting names it.
+          </p>
+          {% call row("personal-profiles", "Let people keep profiles of their own", "Turned off, the ones people have are kept but not used.") %}
+          {{ check("personal-profiles") }}
+          {% endcall %}
         </form>
       </section>
-    {% endif %}
 
-    {#- The project's size and its cap (#173). Shown to operators, who may
-        see how full the project is; only an administrator may change the
-        limit, and the server enforces that separately. -#}
-    {% if can_edit_project %}
-      <section class="settings-section" id="storage-section">
-        <h2>Storage</h2>
-        <p>
-          This project is using <strong id="storage-used">&hellip;</strong>
-          of its <strong id="storage-cap">&hellip;</strong> limit.
-        </p>
-        {% if can_edit_access %}
-          <form id="storage-form" class="settings-form" novalidate>
-            <label class="settings-field">
-              <span class="settings-label">Project size limit (GiB)</span>
-              <input id="storage-max" type="number" min="0" step="1"
-                     autocomplete="off">
-              <span class="hint">
-                Uploads are refused once the project reaches this size. Leave
-                it empty for Ridal's built-in default (50&nbsp;GiB). Changing
-                it needs the <code>admin</code> role.
-              </span>
-            </label>
-            <button type="submit">Save size limit</button>
-            <span id="storage-status" class="pick-status"></span>
-          </form>
-        {% else %}
-          <p class="hint">An administrator can change the limit.</p>
-        {% endif %}
-      </section>
-    {% endif %}
-
-    {#- The project's own description (#285). Administrator-only, like the
-        size limit: the short one is shown on a site's project list and the
-        long one at the top of the catalog, so it is the project's public
-        face rather than a per-person preference. -#}
-    {% if can_edit_project %}
-      <section class="settings-section" id="description-section">
-        <h2>Description</h2>
+      {#- The project's own description (#285). Administrator-only, like the
+          size limit: the short one is shown on a site's project list and the
+          long one at the top of the catalog. -#}
+      <section data-page="description" id="description-section">
+        <h2 class="ui-title">Description</h2>
+        <p class="ui-text ui-muted">How the project introduces itself.</p>
         {% if can_administer %}
-          <form id="description-form" class="settings-form" novalidate>
-            <label class="settings-field">
-              <span class="settings-label">Short description</span>
-              <input id="description-short" type="text" autocomplete="off">
-              <span class="hint">
-                One line for the project list, kept as plain text.
-              </span>
-            </label>
-            <label class="settings-field">
-              <span class="settings-label">Long description</span>
-              <textarea id="description-long" rows="6"></textarea>
-              <span class="hint">
-                Shown at the top of the radargram catalog. Markdown is
-                supported for links, emphasis, lists and headings; raw HTML
-                is shown as text rather than run.
-              </span>
-            </label>
-            <button type="submit">Save description</button>
-            <span id="description-status" class="pick-status"></span>
-          </form>
+        <form id="description-form" class="settings-block" novalidate>
+          <div class="ui-field">
+            <label class="ui-label" for="description-short">Short description</label>
+            <input id="description-short" class="ui-input" type="text" autocomplete="off">
+            <p class="ui-hint">One line, for the list of projects.</p>
+          </div>
+          <div class="ui-field">
+            <label class="ui-label" for="description-long">Long description</label>
+            <textarea id="description-long" class="ui-input" rows="12"></textarea>
+            <p class="ui-hint">Shown at the top of the catalog. Markdown works for links, emphasis, lists and headings.</p>
+          </div>
+        </form>
         {% else %}
-          <p class="hint">An administrator can change the description.</p>
+        <p class="ui-text">An administrator can change the description.</p>
         {% endif %}
       </section>
-    {% endif %}
-
-    {#- Section two and a half: the basemaps every map draws on (#177). Its
-        own section rather than two more fields in the one above, because it
-        is a list rather than a value, and because the thing it configures is
-        visible on other pages rather than here. -#}
-    <section class="settings-section" id="basemaps-section">
-      <h2>Basemaps</h2>
-      <p class="hint">
-        What the maps in the catalog and the viewer draw on. Ridal has one
-        built in; add any XYZ tile service here and every map grows a control
-        for switching between them. Which one a person sees by default is
-        their own setting, falling back to the project default below.
-      </p>
-
-      {#- Said where the button is rather than left to be discovered: this is
-          the one part of the settings page that does not preserve
-          hand-written comments. -#}
-      {% if can_edit_project %}
-        <p class="hint">
-          Saving rewrites the whole <code>[[basemaps]]</code> block in
-          <code>ridal.toml</code>, so comments inside <em>it</em> are not
-          kept. The rest of the file is left alone.
-        </p>
       {% endif %}
 
-      {#- What the file defines but Ridal cannot draw. Hidden until there is
-          something to say. -#}
-      <div id="basemap-problems" class="warning" role="status" hidden></div>
+      {#- What every map draws on, and what can be drawn over it (#177). A
+          basemap is chosen one at a time; any number of overlays can be on,
+          and all are off until asked for. -#}
+      <section data-page="maps" id="basemaps-section">
+        <h2 class="ui-title">Basemaps and overlays</h2>
+        <p class="ui-text ui-muted">What the maps draw on, and what can be drawn over them. Open one to {% if can_edit_project %}change{% else %}see{% endif %} it.</p>
 
-      <div id="basemaps-list"></div>
-
-      {% if can_edit_project %}
-        <form id="add-basemap" class="add-layer" novalidate>
-          <h3>Add a basemap</h3>
-          <p class="hint">
-            The address is the tile template the provider documents, with
-            <code>{z}</code>, <code>{x}</code> and <code>{y}</code> left in
-            it. Anything Ridal cannot fill in &mdash; an API key, say &mdash;
-            has to be substituted before pasting it here.
-          </p>
-          {#- The name comes first because the id is derived from it: the id
-              box's placeholder shows what will be stored if it is left
-              alone, which is the answer almost everyone wants. -#}
-          <div class="add-layer-fields">
-            <label>Name
-              <input type="text" name="name" required placeholder="OpenStreetMap">
-            </label>
-            <label>Address
-              <input type="text" name="url" required size="42"
-                     placeholder="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-                     autocomplete="off" autocapitalize="none" spellcheck="false">
-            </label>
-            <label>ID (from the name)
-              <input type="text" name="id" pattern="[a-z0-9_\-]+"
-                     placeholder="osm" autocomplete="off"
-                     autocapitalize="none" spellcheck="false">
-            </label>
-          </div>
-          <button type="submit">Add</button>
-          <span class="hint">
-            Attribution and the tile details can be filled in once it is
-            listed.
-          </span>
+        <h3 class="ui-heading">Basemaps</h3>
+        {#- What the file defines but Ridal cannot draw. Hidden until there is
+            something to say. -#}
+        <div id="basemap-problems" class="ui-message ui-message--warning settings-message" role="status" hidden></div>
+        <form id="basemap-form" novalidate>
+          <div id="basemaps-list" class="settings-items"></div>
+          {% if can_edit_project %}
+          {% call row("default-basemap", "Shown first", "What people see until they choose another.") %}
+          <select id="default-basemap" class="ui-input" autocomplete="off"></select>
+          {% endcall %}
+          {% call row("built-in-basemap", "Offer ESRI World Imagery", "With no other basemap it is offered anyway, so the maps are never blank.") %}
+          {{ check("built-in-basemap") }}
+          {% endcall %}
+          {% endif %}
         </form>
+        {% if can_edit_project %}
+        <details class="ui-more settings-add">
+          <summary>Add a basemap</summary>
+          <form id="add-basemap" class="settings-block" novalidate data-now>
+            {#- The name comes first because the id is derived from it: the
+                id box shows what will be stored if it is left alone. -#}
+            <div class="ui-pairs">
+              <label for="add-basemap-name">Name</label>
+              <input id="add-basemap-name" class="ui-input" type="text" name="name" required placeholder="OpenStreetMap" autocomplete="off">
+              <label for="add-basemap-url">Address</label>
+              <input id="add-basemap-url" class="ui-input" type="text" name="url" required placeholder="https://tile.openstreetmap.org/{z}/{x}/{y}.png" autocomplete="off" autocapitalize="none" spellcheck="false">
+              <label for="add-basemap-id">ID</label>
+              <input id="add-basemap-id" class="ui-input" type="text" name="id" pattern="[a-z0-9_\-]+" placeholder="osm" autocomplete="off" autocapitalize="none" spellcheck="false">
+              <p class="ui-hint ui-pairs__wide">
+                The address is the provider&rsquo;s tile template, with
+                <code>{z}</code>, <code>{x}</code> and <code>{y}</code> left
+                in it. Put an API key in before pasting it here.
+              </p>
+            </div>
+            <button type="submit" class="ui-button">Add basemap</button>
+          </form>
+        </details>
+        {% endif %}
 
-        <form id="basemap-form" class="settings-form" novalidate>
-          <label class="settings-field">
-            <span class="settings-label">Default basemap</span>
-            <select id="default-basemap"></select>
-            <span class="hint">
-              What someone who has not chosen sees. Setting it never
-              overwrites a person who has chosen.
-            </span>
-          </label>
-          <label class="settings-field checkbox">
-            <input type="checkbox" id="built-in-basemap">
-            Offer ESRI World Imagery
-            <span class="hint">
-              Switched off with no other basemap defined, it comes back
-              anyway rather than leaving the maps blank.
-            </span>
-          </label>
-          <button type="submit">Save basemaps</button>
-          <span id="basemap-status" class="pick-status"></span>
-        </form>
-
-      {% endif %}
-    </section>
-
-    {#- Section two and three quarters: vector overlays (#177). Its own
-        section rather than more rows in the basemap table, because a
-        basemap is what a map is drawn *on* and an overlay is something
-        drawn *over* it -- and because they are switched on differently:
-        one basemap at a time, any number of overlays, all of them off
-        until asked for. -#}
-    <section class="settings-section" id="overlays-section">
-      <h2>Overlays</h2>
-      <p class="hint">
-        Shapes drawn over every map: outlines, sample sites, an earlier
-        season&rsquo;s tracks. Each becomes an entry in the layer control on
-        the catalog and the viewer, off until switched on, and is fetched
-        only once somebody does.
-      </p>
-
-      <div id="overlay-problems" class="warning" role="status" hidden></div>
-
-      <div id="overlays-list"></div>
-
-      {% if can_edit_project %}
-        <form id="add-overlay" class="add-layer" novalidate>
-          <h3>Add an overlay</h3>
-          <p class="hint">
-            The address of a GeoJSON file in WGS84. It is fetched by each
-            reader&rsquo;s own browser, so it has to be reachable from
-            theirs &mdash; a file on a site that does not allow
-            cross-origin reads cannot be drawn, and will say so on the map.
-          </p>
-          <div class="add-layer-fields">
-            <label>Layer name
-              <input type="text" name="name" required
-                     placeholder="Catchment outlines">
-            </label>
-            <label>Address
-              <input type="text" name="url" required size="42"
-                     placeholder="https://example.org/shapes/catchments.geojson"
-                     autocomplete="off" autocapitalize="none" spellcheck="false">
-            </label>
-            <label>ID (from the name)
-              <input type="text" name="id" pattern="[a-z0-9_\-]+"
-                     placeholder="catchments" autocomplete="off"
-                     autocapitalize="none" spellcheck="false">
-            </label>
-          </div>
-          <button type="submit">Add</button>
-          <span class="hint">
-            The popup fields can be filled in once it is listed.
-          </span>
-        </form>
-
-        <form id="overlay-form" class="settings-form" novalidate>
-          <p class="hint">
-            Saving rewrites the whole <code>[[overlays]]</code> block in
-            <code>ridal.toml</code>, so comments inside <em>it</em> are not
-            kept. The rest of the file is left alone.
-          </p>
-          <button type="submit">Save overlays</button>
-          <span id="overlay-status" class="pick-status"></span>
-        </form>
-      {% endif %}
-    </section>
-
-    {#- Members are a site concept (#214): who belongs to this project and
-        what they may do here. `ridal gui` has no accounts, so the section
-        is absent there rather than pointing at an API that does not
-        exist. -#}
-    {% if site_managed and can_edit_access %}
-      <section class="settings-section" id="members-section">
-        <h2>Members<a class="docs-help" href="{{ docs_base|safe }}deploy/accounts.html"
-             target="_blank" rel="noopener" title="Accounts and permissions">?</a></h2>
-        <p class="hint">
-          Who belongs to this project, and what each may do here. A member is
-          an account on the site; create accounts, reset passwords and
-          appoint server administrators from
-          <a href="{{ site_settings_href }}">site settings</a>.
+        <h3 class="ui-heading" id="overlays-section">Overlays</h3>
+        <p class="ui-hint settings-note">
+          GeoJSON shapes, such as outlines or sample sites, off until someone
+          turns them on. Each reader&rsquo;s browser fetches the file, so its
+          address has to be open to them.
         </p>
-        {#- Said before the table rather than discovered after it. The
-            role and download controls are selects that apply on change,
-            and there is a Save button further down this page for a
-            different thing entirely -- without this line the obvious
-            reading is that the button saves the table. -#}
-        <p class="hint">
-          Role and download changes take effect as you make them; there is
-          nothing to save here. A change reaches whoever it is about on
-          their next request, including one already signed in.
+        <div id="overlay-problems" class="ui-message ui-message--warning settings-message" role="status" hidden></div>
+        <form id="overlay-form" novalidate>
+          <div id="overlays-list" class="settings-items"></div>
+        </form>
+        {% if can_edit_project %}
+        <details class="ui-more settings-add">
+          <summary>Add an overlay</summary>
+          <form id="add-overlay" class="settings-block" novalidate data-now>
+            <div class="ui-pairs">
+              <label for="add-overlay-name">Name</label>
+              <input id="add-overlay-name" class="ui-input" type="text" name="name" required placeholder="Catchment outlines" autocomplete="off">
+              <label for="add-overlay-url">Address</label>
+              <input id="add-overlay-url" class="ui-input" type="text" name="url" required placeholder="https://example.org/shapes/catchments.geojson" autocomplete="off" autocapitalize="none" spellcheck="false">
+              <label for="add-overlay-id">ID</label>
+              <input id="add-overlay-id" class="ui-input" type="text" name="id" pattern="[a-z0-9_\-]+" placeholder="catchments" autocomplete="off" autocapitalize="none" spellcheck="false">
+              <p class="ui-hint ui-pairs__wide">In WGS84, from a site that lets other sites read it.</p>
+            </div>
+            <button type="submit" class="ui-button">Add overlay</button>
+          </form>
+        </details>
+        {#- The one part of this page that does not keep comments. -#}
+        <p class="ui-hint settings-note">
+          Saving writes the basemaps and overlays in <code>ridal.toml</code>
+          anew, so comments among them are lost. The rest of the file stays.
         </p>
+        {% endif %}
+      </section>
 
+      {#- Members are a site concept (#214): who belongs to this project and
+          what they may do here. `ridal gui` has no accounts, so these pages
+          are absent there. -#}
+      {% if site_managed and can_edit_access %}
+      <section data-page="members" id="members-section" data-now>
+        <h2 class="ui-title">Members</h2>
+        <p class="ui-text ui-muted">Who belongs to the project and what they may do. <strong>Changes here apply at once.</strong></p>
+        <p id="member-error" class="ui-message ui-message--danger settings-message" role="alert" hidden></p>
         <div class="table-scroll">
-        <table id="members-table" class="layers-table">
-          <thead>
-            <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Role</th>
-              <th scope="col">Downloads</th>
-              <th scope="col"><span class="visually-hidden">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
+          <table id="members-table" class="layers-table">
+            <thead>
+              <tr>
+                <th scope="col">Name</th>
+                <th scope="col">Role</th>
+                <th scope="col">May download</th>
+                <th scope="col"><span class="visually-hidden">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
         </div>
+        <dl class="ui-facts settings-note">
+          <dt>viewer</dt><dd>opens radargrams</dd>
+          <dt>picker</dt><dd>also draws picks of their own</dd>
+          <dt>operator</dt><dd>also adds and processes data, and edits layers and defaults</dd>
+          <dt>admin</dt><dd>also manages members and access</dd>
+        </dl>
 
-        <form id="add-member" class="add-layer" novalidate>
-          <h3>Add or invite someone</h3>
-          <p class="hint">
-            <strong>Add member</strong> gives an existing site account a role
-            here. <strong>Invite new member</strong> creates the account and a
-            one-time link that grants only this project, with the role and
-            downloads below. Deleting an account or resetting its password
-            stays with a server administrator on
-            <a href="{{ site_settings_href }}">site settings</a>.
+        <h3 class="ui-heading">Add someone</h3>
+        <form id="add-member" class="settings-block" novalidate>
+          <div class="ui-pairs">
+            <label for="add-member-name">Name</label>
+            <input id="add-member-name" class="ui-input" type="text" name="name" required pattern="[a-z0-9_\-]+" placeholder="erik" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <label for="add-member-role">Role</label>
+            <select id="add-member-role" class="ui-input" name="role"></select>
+            <label for="add-member-download">May download</label>
+            <select id="add-member-download" class="ui-input" name="download"></select>
+          </div>
+          <div class="ui-actions">
+            <button type="button" class="ui-button ui-button--main" id="invite-member">Make an invite link</button>
+            <button type="submit" class="ui-button">Add an existing account</button>
+          </div>
+          <p class="ui-hint">
+            An invite link makes the account, for this project alone. Someone
+            who has an account on the site already is added as they are.
+            Passwords are reset in <a href="{{ site_settings_href }}">site settings</a>.
           </p>
-          <div class="add-layer-fields">
-            <label>Name
-              <input type="text" name="name" required pattern="[a-z0-9_\-]+"
-                     placeholder="erik" autocomplete="off"
-                     autocapitalize="none" spellcheck="false">
-            </label>
-            <label>Role
-              <select name="role"></select>
-            </label>
-            <label>Downloads
-              <select name="download"></select>
-            </label>
-          </div>
-          <div class="bulk-actions">
-            <button type="submit">Add member</button>
-            <button type="button" id="invite-member">Invite new member</button>
-          </div>
         </form>
-
-        {#- Refusals land here, beside the control that caused them: the page
-            is long and the box at the top is not where anyone is looking. -#}
-        <div id="member-error" class="warning" role="status" aria-live="polite" hidden></div>
-
         {#- The one moment a new member's invite token exists: only its hash
             is stored, so it is shown once and cannot be shown again. -#}
-        <div id="invite-result" class="warning" hidden>
+        <div id="invite-result" class="ui-message ui-message--done settings-message" hidden>
           <p>
-            <strong>Invite link for <span id="invite-who"></span>.</strong>
-            Send it however you already talk to that person. It works once
-            and expires in <span id="invite-days"></span> days, and it is as
-            sensitive as a password until then.
+            <strong>Link for <span id="invite-who"></span>.</strong>
+            It works once, for <span id="invite-days"></span> days, and is not
+            shown again. Until it is used it is as sensitive as a password.
           </p>
-          <p><code id="invite-link" class="path"></code></p>
-          <p class="hint">
-            This is the only time it is shown. If it is lost, a server
-            administrator can issue another from site settings.
-          </p>
+          <code id="invite-link"></code>
         </div>
 
-        {#- Bulk warnings sit beside the control they are about, rather than
-            at the top of the page where they read as unrelated to "Add
-            several people". -#}
-        <div id="bulk-warning" class="warning" role="status" aria-live="polite" hidden></div>
-
-        <details class="bulk-users" id="bulk-users">
-          <summary>Add several people</summary>
-          <p class="hint">
-            Invite mode creates separate one-time links, so each person sets
-            their own password. Use password mode only for a small workshop:
-            the generated passwords must be printed or handed out by you.
-            Every account is added to this project only.
-          </p>
-          <form id="bulk-member-form" class="add-layer" novalidate>
-            <div class="add-layer-fields">
-              <label class="checkbox bulk-random">
-                <input type="checkbox" id="bulk-random-names">
-                Use random usernames instead of the prefix
-              </label>
-              <label>Prefix
-                <input type="text" name="prefix" value="student" required
-                       pattern="[a-z0-9_\-]+" autocomplete="off"
-                       autocapitalize="none" spellcheck="false">
-              </label>
-              <label>Count
-                <input type="number" name="count" value="10" min="1" max="100" required>
-              </label>
-              <label>Role
-                <select name="role"></select>
-              </label>
-              <label>Downloads
-                <select name="download"></select>
-              </label>
+        <h3 class="ui-heading">Add several people</h3>
+        <details class="ui-more settings-add" id="bulk-users">
+          <summary>For a course or a workshop</summary>
+          <form id="bulk-member-form" class="settings-block" novalidate>
+            <div class="ui-pairs">
+              <label for="bulk-prefix">Name prefix</label>
+              <input id="bulk-prefix" class="ui-input" type="text" name="prefix" value="student" required pattern="[a-z0-9_\-]+" autocomplete="off" autocapitalize="none" spellcheck="false">
+              <label class="ui-check ui-pairs__wide"><input type="checkbox" id="bulk-random-names" autocomplete="off"> Random names instead of the prefix</label>
+              <label for="bulk-count">How many</label>
+              <input id="bulk-count" class="ui-input ui-input--short" type="number" name="count" value="10" min="1" max="100" required>
+              <label for="bulk-role">Role</label>
+              <select id="bulk-role" class="ui-input" name="role"></select>
+              <label for="bulk-download">May download</label>
+              <select id="bulk-download" class="ui-input" name="download"></select>
             </div>
-            <div class="bulk-actions">
-              <button type="submit">Create invite links</button>
-              <button type="button" id="bulk-passwords" class="danger">
-                Create with generated passwords
-              </button>
+            <div class="ui-actions">
+              <button type="submit" class="ui-button">Make invite links</button>
+              <button type="button" class="ui-button" id="bulk-passwords">Make passwords instead</button>
             </div>
-            <label class="settings-field checkbox bulk-risk">
-              <input type="checkbox" id="bulk-risk">
-              I understand that generated passwords are shared secrets and are
-              less safe than invite links.
-            </label>
+            <label class="ui-check"><input type="checkbox" id="bulk-risk" autocomplete="off"> I will hand out the passwords myself, and know they are less safe than links</label>
+            <p id="bulk-warning" class="ui-error" role="alert" hidden></p>
           </form>
-          <div id="bulk-result" class="bulk-result" hidden></div>
+          <div id="bulk-result" class="settings-note" hidden></div>
         </details>
       </section>
 
-      {#- This project's slice of the site ledger: who joined, left, or had a
-          role changed here. The account-wide history is on site settings,
-          for a server administrator. -#}
-      <section class="settings-section" id="history-section">
-        <h2>History</h2>
-        <p class="hint">
-          Who joined, left, or changed role in this project, most recent
-          first. It is a record to work out what happened, not a security
-          control: it can be edited by anyone with access to the site
-          directory.
-        </p>
-        <details id="history" class="bulk-users">
-          <summary>Show the history</summary>
-          <div id="history-table"></div>
-        </details>
-      </section>
-    {% endif %}
-
-    {#- The project-wide policy. A distinct area rather than a few more
-        fields: everything in it is about people rather than the project's
-        data, and it is the only part of settings where a mistake locks
-        someone out. Only in a site: it is about accounts, which a project
-        served by `ridal gui` does not have. -#}
-    {% if site_managed and can_edit_access %}
-      <section class="settings-section" id="access-section">
-        <h2>Access</h2>
-
-        {#- The heading lives *inside* the container rather than above it,
-            so the grey block and its Save button are visibly one thing
-            that belongs to this heading. Outside, the container read as
-            orphaned and its button as though it might save the table
-            above. -#}
-        <form id="access-form" class="settings-form" novalidate>
-          <h3>People who are not signed in</h3>
-          <p class="hint">
-            This is the only part of Access with a Save button: these are
-            settings for the whole project, rather than a change to
-            somebody in particular.
+      {#- The project-wide policy: the only part of settings where a mistake
+          locks someone out. -#}
+      <section data-page="access" id="access-section">
+        <h2 class="ui-title">Access</h2>
+        <p class="ui-text ui-muted">What people who are not members can see, and who reads notes.</p>
+        <form id="access-form" novalidate>
+          <h3 class="ui-heading">People who are not signed in</h3>
+          {% call row("require-auth", "Require a login", "Off, anyone with the address can read the catalog and open radargrams.") %}
+          {{ check("require-auth") }}
+          {% endcall %}
+          {% call row("anonymous-download", "May download", "While reading is open to everyone.") %}
+          <select id="anonymous-download" class="ui-input" autocomplete="off"></select>
+          {% endcall %}
+          {#- Belongs beside the control: otherwise someone builds a
+              data-sharing policy on top of this believing it is airtight. -#}
+          <p class="ui-hint settings-note">
+            This limits downloads, not what can be seen: anyone who can open a
+            radargram already sees the image and the track. If someone should
+            not have the data, do not give them access.
           </p>
-          <label class="settings-field checkbox">
-            <input type="checkbox" id="require-auth">
-            Require a login to read the catalog
-            <span class="hint">
-              Off by default: public read, authenticated write. Turning this
-              on hides the catalog, the viewer and the API from anyone who
-              is not signed in.
-            </span>
-          </label>
-          <label class="settings-field">
-            <span class="settings-label">Anonymous downloads</span>
-            <select id="anonymous-download"></select>
-            <span class="hint">
-              What someone who is not signed in may download, when reading
-              is public.
-            </span>
-          </label>
-          <h3>Notes</h3>
-          <label class="settings-field">
-            <span class="settings-label">Notes are read by</span>
-            <select id="notes-read-role">
-              <option value="operator">Operators and administrators</option>
-              <option value="picker">Pickers and above</option>
-              <option value="viewer">Everyone with an account here</option>
-            </select>
-            <span class="hint">
-              Notes and tasks on radargrams, groups and the project. Someone
-              who reads what others think of a radargram no longer picks it
-              independently, so by default only operators do. Viewers only
-              ever read. A picker who does not read notes can still flag
-              something on a radargram, without seeing the replies.
-            </span>
-          </label>
-          <button type="submit">Save</button>
-          <span id="access-status" class="pick-status"></span>
+          <h3 class="ui-heading">Notes</h3>
+          {% call row("notes-read-role", "Read by", "Someone who reads what others think of a radargram no longer picks it independently. A picker can always flag something.") %}
+          <select id="notes-read-role" class="ui-input" autocomplete="off">
+            <option value="operator">Operators and administrators</option>
+            <option value="picker">Pickers and above</option>
+            <option value="viewer">Everyone with an account here</option>
+          </select>
+          {% endcall %}
         </form>
-
-        {#- Belongs beside the control, not only in the issue: otherwise
-            someone builds a data-sharing policy on top of this believing it
-            is airtight. -#}
-        <div class="warning">
-          <p>
-            <strong>This controls downloading, not seeing.</strong> Anyone
-            who can open a radargram is already looking at the image, and
-            at the track on the map. Someone determined could save those a
-            piece at a time whatever is set here, and stopping that would
-            stop the viewer working for everybody.
-          </p>
-          <p>
-            So use this to keep bulk downloads deliberate, and to say what
-            the project expects of people. If somebody should not have the
-            data at all, do not give them access to the project.
-          </p>
-        </div>
       </section>
-    {% endif %}
-  {% endif %}
+      {% endif %}
+
+      {#- The project's size and its cap (#173). Shown to operators, who may
+          see how full the project is; only an administrator may change the
+          limit, and the server enforces that separately. -#}
+      {% if can_edit_project %}
+      <section data-page="storage" id="storage-section">
+        <h2 class="ui-title">Storage</h2>
+        <p class="ui-text ui-muted">How much room the project may take on the server.</p>
+        <div class="settings-block">
+          <div class="ui-meter"><span id="storage-meter"></span></div>
+          <p><span id="storage-used">&hellip;</span> of <span id="storage-cap">&hellip;</span> used</p>
+        </div>
+        {% if can_edit_access %}
+        <form id="storage-form" novalidate>
+          {% call row("storage-max", "Size limit", "Uploads are refused above this. Empty means Ridal’s own limit, 50 GiB.") %}
+          <span class="ui-unit"><input id="storage-max" class="ui-input ui-input--short" type="number" min="0" step="1" autocomplete="off"> GiB</span>
+          {% endcall %}
+        </form>
+        {% else %}
+        <p class="ui-text">An administrator can change the limit.</p>
+        {% endif %}
+      </section>
+      {% endif %}
+
+      {% if site_managed and can_edit_access %}
+      {#- This project's slice of the site ledger. The account-wide history is
+          on site settings, for a server administrator. -#}
+      <section data-page="history" id="history-section">
+        <h2 class="ui-title">History</h2>
+        <p class="ui-text ui-muted">
+          Who joined, left or changed role, newest first. Anyone with access
+          to the server&rsquo;s files can edit this, so it is a record and not
+          proof.
+        </p>
+        <div id="history-table" class="settings-note"></div>
+      </section>
+      {% endif %}
+
+      <p id="nothing-found" class="ui-empty" hidden>No setting has that in its name.</p>
+    </main>
+  </div>
+{% endif %}
+{% endblock %}
+{% block bar %}
+{% if project and (signed_in or can_edit_project) %}
+  <footer class="ui-save" id="save-bar">
+    <span class="ui-save__state" id="save-state" role="status">All changes saved</span>
+    <button type="button" class="ui-button" id="discard-settings">Discard</button>
+    <button type="button" class="ui-button ui-button--main" id="save-settings">Save</button>
+  </footer>
+{% endif %}
 {% endblock %}
 {% block extrascript %}
   <script src="/static/settings.js"></script>

@@ -428,7 +428,7 @@
   /* Menu items close the menu they came from, the way a radargram's do:
    * app.js only closes a menu on an outside click or Escape. */
   function closeMenus() {
-    for (const menu of document.querySelectorAll("details.site-menu[open]")) {
+    for (const menu of document.querySelectorAll("details.ui-menu[open]")) {
       menu.open = false;
     }
   }

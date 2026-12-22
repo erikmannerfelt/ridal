@@ -4121,7 +4121,7 @@ async fn only_an_admin_may_change_the_project_size_limit() {
     assert!(!page.text.contains(r#"id="my-theme""#), "{}", page.text);
     assert!(page.text.contains(">All projects<"), "{}", page.text);
     assert!(
-        page.text.contains("<h1>Project settings</h1>"),
+        page.text.contains(">Project settings</h1>"),
         "{}",
         page.text
     );

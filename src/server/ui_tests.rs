@@ -44,6 +44,9 @@ fn names(text: &str, prefix: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The one class without the prefix: a plain button that removes something.
+const PLAIN_DANGER: &str = "danger";
+
 /// The classes the stylesheet's selectors name.
 fn styled_classes() -> BTreeSet<String> {
     let css = css();
@@ -70,7 +73,7 @@ fn every_rule_applies_to_ui_classes_only() {
     assert!(classes.len() > 40, "found only {classes:?}");
     for class in &classes {
         assert!(
-            class == "ui" || class.starts_with("ui-"),
+            class == "ui" || class == PLAIN_DANGER || class.starts_with("ui-"),
             "ui.css styles .{class}; its classes start with `ui-`"
         );
     }
@@ -82,7 +85,17 @@ fn every_rule_applies_to_ui_classes_only() {
         if selector.starts_with('@') {
             continue;
         }
-        for one in selector.split(',').map(str::trim) {
+        // Commas inside `:where(…)` and `:not(…)` do not separate rules.
+        let mut depth = 0;
+        let separate = |c: char| {
+            match c {
+                '(' => depth += 1,
+                ')' => depth -= 1,
+                _ => {}
+            }
+            c == ',' && depth == 0
+        };
+        for one in selector.split(separate).map(str::trim) {
             assert!(
                 one.contains(".ui") || one.starts_with(":root"),
                 "`{one}` in ui.css applies to pages that do not use it"
@@ -137,7 +150,7 @@ fn every_component_is_on_the_component_page() {
     let shown = names(COMPONENTS, "ui-");
     let missing: Vec<_> = styled_classes()
         .into_iter()
-        .filter(|class| class != "ui" && !shown.contains(class))
+        .filter(|class| class != "ui" && class != PLAIN_DANGER && !shown.contains(class))
         .collect();
     assert!(
         missing.is_empty(),

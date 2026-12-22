@@ -69,11 +69,12 @@ administrator, to the site:
   account; and a read-only **Memberships** overview of who belongs where.
 - **History** (server administrators) — the site ledger, see below.
 
-The top-right menu offers **Projects** and **Site settings** on site pages,
-and **Radargram catalog**, **Layers**, **Processing**, **Project settings**
-and **All projects** on a project's pages, followed by **Site settings** when
-you are signed in. **All projects** leaves the project for the site's list of
-projects. The Ridal wordmark always opens the project you are in.
+On site pages, the **Site** menu has **Projects** and **Site settings**. On a
+project's pages, the **Project** menu has **Radargram catalog**, **Layers**,
+**Processing** and **Project settings**, then **All projects**, which leaves
+the project for the site's list of projects, and **Site settings** when you
+are signed in. The Ridal logo always opens the project you are in. Your name
+is at the right, with **Sign out** under it.
 
 ## Who may do what
 

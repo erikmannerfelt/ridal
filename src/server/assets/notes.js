@@ -300,12 +300,12 @@
   /* An entry's ⋯ menu. Placed fixed, from its button, because the list it
    * sits in scrolls and would clip it otherwise. */
   function entryMenu(items, symbol = "more", title = "More") {
-    const menu = el("details", "site-menu note-menu");
+    const menu = el("details", "ui-menu note-menu");
     const summary = el("summary", "note-icon-button");
     summary.append(icon(symbol));
     summary.title = title;
     summary.setAttribute("aria-label", title);
-    const list = el("ul");
+    const list = el("ul", "ui-menu__list");
     for (const [label, onClick] of items) {
       const item = el("li");
       item.append(

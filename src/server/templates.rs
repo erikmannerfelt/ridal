@@ -292,14 +292,15 @@ mod tests {
             "the quotes must be escaped so the attribute cannot be closed: {out}"
         );
 
-        // And a free-text project name, which reaches the settings page
+        // And a free-text project name, which reaches every page's menu bar
         // from `ridal.toml` rather than from a request.
         let out = env
             .get_template("settings.html.jinja")
             .unwrap()
             .render(minijinja::context! {
                 project => true,
-                project_name => "<script>alert(1)</script>",
+                project_title => "<script>alert(1)</script>",
+                in_project => true,
                 project_root => "/tmp",
             })
             .unwrap();

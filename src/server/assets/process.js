@@ -1067,7 +1067,7 @@
     viewerOpen.addEventListener('click', () => {
       // In the viewer's Edit menu (#431), which would otherwise stay open
       // behind the dialog.
-      const menu = viewerOpen.closest('details.site-menu');
+      const menu = viewerOpen.closest('details.ui-menu');
       if (menu) menu.open = false;
       begin(!hasSource);
     });

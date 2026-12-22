@@ -1662,10 +1662,6 @@ pub async fn settings_page(
             can_edit_access => caller.may(crate::project::roles::Role::Admin),
             signed_in => caller.is_authenticated(),
             active_profile => active_profile,
-            project_name => state
-                .project
-                .as_ref()
-                .and_then(|p| p.config().project.name.clone()),
             project_root => state
                 .project
                 .as_ref()
@@ -1703,6 +1699,13 @@ fn caller_context(state: &AppState, caller: &Caller) -> minijinja::Value {
         // Every page this renders is a project's, which is what the menu
         // branches on; the site's own pages leave it unset.
         in_project => true,
+        // What the menu bar calls the project: its name, or its key on a
+        // site. A lone unnamed project has neither worth showing.
+        project_title => state
+            .project
+            .as_ref()
+            .and_then(|p| p.config().project.name.clone())
+            .or_else(|| state.site.is_some().then(|| state.key.to_string())),
         // The site's own settings page, which sits at the root rather than
         // under a project key. A template cannot build it from `page_base`
         // without hard-coding `/settings`, which the anti-hardcoding test

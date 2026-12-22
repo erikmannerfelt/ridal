@@ -3,11 +3,6 @@
 Rules for anyone changing Ridal's browser GUI, so that a new page looks and
 works like the others.
 
-:::{note}
-The GUI is moving to this design one page at a time. Pages that have not moved
-yet look different, and are styled by `src/server/assets/app.css`.
-:::
-
 ## The idea
 
 Ridal is a tool that people sit with for hours, so it is built like a desktop
@@ -59,6 +54,8 @@ building anything. Look there before making something new.
 
 ## Words
 
+- A setting says what it follows when it is left alone, and has a way back to
+  that beside it once it does not.
 - Help is one line under the name of the setting. What needs more belongs in
   this documentation, with a link.
 - Options that few people need are folded in (`ui-more`), under a name that
@@ -80,7 +77,8 @@ building anything. Look there before making something new.
 
 Tests check these, in `src/server/ui_tests.rs`:
 
-- Classes in `ui.css` start with `ui-`, and its rules apply to nothing else.
+- Classes in `ui.css` start with `ui-`, and its rules apply only inside
+  `.ui`, which every page's `<body>` is.
 - Colours are tokens with a light and a dark value, at the top of the file. A
   rule does not have a colour of its own.
 - There are no transitions or animations.
@@ -91,7 +89,11 @@ Tests check these, in `src/server/ui_tests.rs`:
 
 And these are for whoever writes and reviews a change:
 
-- A page's own CSS only places things. If it needs a new look for a button, a
+- An element without a class looks like the component it stands for, so what a
+  script builds with a bare `button`, `select` or `table` matches the rest. A
+  form's submit button is its main action, and the class `danger` marks a
+  button that removes something. Do not style them again for one page.
+- A page's own CSS, in `app.css`, only places things. If it needs a new look for a button, a
   field or a table, that is a new component or a mistake.
 - A component is one class, with variants after `--` and its parts after `__`,
   as in `ui-button--main` and `ui-dialog__foot`.

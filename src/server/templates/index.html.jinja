@@ -32,14 +32,14 @@
       <a class="notes-badge" data-notes-badge="radargram:{{ e.radargram_id }}"
          href="{{ page_base|safe }}/view/{{ e.radargram_id }}?profile={{ profile }}#notes" hidden></a>
       {#- One menu per card, because what it acts on is this radargram: a
-          page-level menu would have to ask which. `site-menu` is the whole
+          page-level menu would have to ask which. `ui-menu` is the whole
           behaviour -- app.js closes every one of them on an outside click
           or Escape -- so replace and remove (#147) are new <li>s here and
           nothing else. -#}
       {% if can_edit_project %}
-      <details class="site-menu card-menu">
+      <details class="ui-menu card-menu">
         <summary>Edit</summary>
-        <ul>
+        <ul class="ui-menu__list">
           <li>
             <button type="button"
                     data-edit-properties="{{ e.radargram_id }}"
@@ -157,10 +157,10 @@
   {% macro download_menu(id, base, label, summary, project) %}
   {%- set merged_points = project and current_user and can_download_derived -%}
   {% if merged_points or can_download_all %}
-  <details class="site-menu download-menu" id="download-menu-{{ id }}"
+  <details class="ui-menu download-menu" id="download-menu-{{ id }}"
            data-download-base="{{ base|safe }}" data-download-label="{{ label }}">
     <summary>{{ summary }}</summary>
-    <ul>
+    <ul class="ui-menu__list">
       {% if merged_points %}
         <li><button type="button" data-download="level2">Picked layer points</button></li>
         <li><button type="button" data-download="derived">Derived layer points</button></li>
@@ -215,9 +215,9 @@
         it had as a button, and the menu goes when none applies. index.js
         closes it when an item is chosen. -#}
     {% if can_edit_project %}
-    <details class="site-menu add-menu" id="add-data-menu">
+    <details class="ui-menu add-menu" id="add-data-menu">
       <summary>Add data</summary>
-      <ul>
+      <ul class="ui-menu__list">
         <li><button type="button" id="add-radargram">Add processed radargram&hellip;</button></li>
         {#- A new radargram processed on the server from its raw data
             (#382), through the same dialog the viewer processes with. -#}
@@ -328,9 +328,9 @@
         {#- "Ungrouped" is not a group, it is the radargrams in none, so
             there is nothing about it to edit. -#}
         {% if can_edit_project and group.id != "_none" %}
-        <details class="site-menu group-menu">
+        <details class="ui-menu group-menu">
           <summary>Edit</summary>
-          <ul>
+          <ul class="ui-menu__list">
             <li>
               <button type="button"
                       data-edit-group="{{ group.id }}"

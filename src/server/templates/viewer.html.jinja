@@ -39,7 +39,7 @@
         the render profile already clipped. A server-side dial that can is
         #297. Their rows are hidden until viewer.js wires them, so a page
         without JavaScript does not offer dead controls. -#}
-    <details class="site-menu display-menu" id="display-menu">
+    <details class="ui-menu display-menu" id="display-menu">
       <summary>Display: {{ active_label }}</summary>
       {#- `autocomplete="off"` on the profile, the scale and the topographic
           correction: what the page opens with is the server's to say, and a
@@ -47,7 +47,7 @@
           an edit to the radargram's horizontal scale the page reloaded at the
           old one, and the topographic correction came back ticked over an
           uncorrected view. -#}
-      <ul>
+      <ul class="ui-menu__list">
         <li><label>Render profile
           <select id="profile-select" autocomplete="off">
             {% for g in profile_groups %}
@@ -140,9 +140,9 @@
     {%- set show_download = (own_picks and (can_download_derived or can_download_picks))
                             or can_download_derived or can_download_all -%}
     {% if show_download %}
-    <details class="site-menu download-menu" id="download-menu">
+    <details class="ui-menu download-menu" id="download-menu">
       <summary>Download</summary>
-      <ul>
+      <ul class="ui-menu__list">
         {% if own_picks and can_download_derived %}
           <li><button type="button" id="dl-points">Picked layer points</button></li>
         {% endif %}
@@ -175,9 +175,9 @@
         showing nothing. For an operator, as there; replacing and processing
         only for a radargram the project owns, since both write its file. -#}
     {% if project and can_operate %}
-    <details class="site-menu edit-menu" id="edit-menu">
+    <details class="ui-menu edit-menu" id="edit-menu">
       <summary>Edit</summary>
-      <ul>
+      <ul class="ui-menu__list">
         <li>
           <button type="button"
                   data-edit-properties="{{ radargram_id }}"

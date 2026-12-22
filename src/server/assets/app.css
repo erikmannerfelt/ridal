@@ -1,48 +1,35 @@
-/* Ridal web GUI styles (#115, #121).
+/* Styles of particular pages and parts of Ridal's GUI (#115, #121).
+ *
+ * What a button, a field, a table or a dialog looks like is in ui.css, which
+ * is loaded after this file. What is here places things on one page, or
+ * draws something only that page has. See docs/project/gui-design.md.
  *
  * First-party, embedded in the binary via assets.rs. Deliberately NOT under
  * assets/vendor/ -- scripts/vendor_leaflet.sh does `rm -rf` on that
- * directory, so anything first-party placed there would be silently
- * deleted on the next Leaflet refresh.
- *
- * Every colour is a token with both a light and a dark value. Nothing
- * below hardcodes a colour, so `prefers-color-scheme: dark` is a real
- * theme rather than a declaration that leaves light-only values in place.
+ * directory.
  */
 
 :root {
-  color-scheme: light dark;
+  /* The colours of ui.css, under the names this file was written with. */
+  --color-bg: var(--ui-well);
+  --color-surface: var(--ui-well);
+  --color-surface-sunken: var(--ui-panel);
+  --color-text: var(--ui-ink);
+  --color-text-muted: var(--ui-muted);
+  --color-border: var(--ui-line);
+  --color-border-strong: var(--ui-edge);
+  --color-accent: var(--ui-act);
+  --color-accent-hover: var(--ui-act);
+  --color-warning-bg: var(--ui-warning-bg);
+  --color-warning-border: var(--ui-warning-edge);
+  --color-warning-text: var(--ui-warning);
+  --color-danger-bg: var(--ui-danger-bg);
+  --color-danger-border: var(--ui-danger);
+  --color-danger-text: var(--ui-danger);
+  --color-done: var(--ui-done);
 
-  --color-bg: #fcfcfb;
-  --color-surface: #ffffff;
-  --color-surface-sunken: #eceae6;
-  --color-text: #1b1b1a;
-  --color-text-muted: #5f5e5a;
-  --color-border: #d9d7d2;
-  --color-border-strong: #b6b3ac;
-  --color-accent: #1f6f8b;
-  --color-accent-hover: #14556c;
-  --color-warning-bg: #fdf0d5;
-  --color-warning-border: #e0b23c;
-  --color-warning-text: #5a4310;
-  /* Distinct from warning, and deliberately so: warning means "look at
-   * this", danger means "this did not happen". The carry banner uses the
-   * two for exactly that difference. */
-  --color-danger-bg: #fbe4e1;
-  --color-danger-border: #c2452f;
-  --color-danger-text: #6d1f14;
-  /* Done: a resolved task's tick (#587). Green, apart from warning's
-   * yellow, which marks a task still to do. */
-  --color-done: #2e7d3c;
-
-  /* Map-popup background. PFA_website's style.css:632-637 uses
-   * rgba(255,255,255,0.3) + backdrop-filter blur, ported faithfully in
-   * an earlier round -- but 30% alpha cannot guarantee legibility
-   * against arbitrary satellite imagery underneath (PFA_website has the
-   * same flaw for the same reason), and blur fixes texture, not
-   * contrast. Near-opaque instead; the small blur below is now purely a
-   * soft-edge touch, not what legibility depends on. */
-  --color-popup-bg: rgb(255 255 255 / 92%);
+  /* A popup over satellite imagery has to be nearly opaque to be read. */
+  --color-popup-bg: var(--ui-panel);
 
   /* Theme-independent on purpose: this is the letterbox behind grayscale
    * radargram chunks. A light backdrop around a grayscale section
@@ -52,20 +39,20 @@
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --space-6: 2rem;
+  --space-4: 0.875rem;
+  --space-5: 1.25rem;
+  --space-6: 1.75rem;
 
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  --text-sm: 0.85rem;
-  --text-base: 1rem;
-  --text-lg: 1.25rem;
-  --text-xl: 1.6rem;
-  --line-base: 1.5;
+  --font-sans: var(--ui-font);
+  --font-mono: var(--ui-mono);
+  --text-sm: var(--ui-text-small);
+  --text-base: var(--ui-text);
+  --text-lg: 0.92rem;
+  --text-xl: var(--ui-text-title);
+  --line-base: 1.4;
 
-  --radius-sm: 3px;
-  --radius-md: 6px;
+  --radius-sm: var(--ui-radius);
+  --radius-md: var(--ui-radius);
   --table-cell-pad: 2px var(--space-3) 2px 0;
   --map-height-group: 320px;
   /* `vh` is the fallback; the `@supports` block below prefers `svh`. See
@@ -152,164 +139,6 @@
   :root {
     --map-height-viewer: 70svh;
   }
-}
-
-/* The dark tokens, in two places on purpose (#141).
- *
- * A person can now override what their device asks for, and CSS has no way
- * to share one declaration block between a media query and an attribute
- * selector -- so the values are written twice and pinned equal by
- * `the_two_dark_theme_blocks_agree` in assets.rs, which fails if one is
- * edited without the other.
- *
- * The media block is guarded: someone who asked for light on a device set
- * to dark means it. `color-scheme` follows the choice as well, so form
- * controls, scrollbars and the browser's own surfaces match the page
- * instead of staying whatever the device said.
- */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --color-bg: #16171a;
-    --color-surface: #1e2024;
-    --color-surface-sunken: #26282d;
-    --color-text: #e6e5e1;
-    --color-text-muted: #a3a19b;
-    --color-border: #34373d;
-    --color-border-strong: #4b4f57;
-    --color-accent: #6fb7cf;
-    --color-accent-hover: #9ad2e6;
-    --color-warning-bg: #3a2f14;
-    --color-warning-border: #8a6a20;
-    --color-warning-text: #f2dfae;
-    --color-danger-bg: #3d1a14;
-    --color-danger-border: #b04a34;
-    --color-danger-text: #f5cfc7;
-    --color-done: #62c072;
-    --color-popup-bg: rgb(30 32 36 / 92%);
-  }
-}
-
-:root[data-theme="dark"] {
-  --color-bg: #16171a;
-  --color-surface: #1e2024;
-  --color-surface-sunken: #26282d;
-  --color-text: #e6e5e1;
-  --color-text-muted: #a3a19b;
-  --color-border: #34373d;
-  --color-border-strong: #4b4f57;
-  --color-accent: #6fb7cf;
-  --color-accent-hover: #9ad2e6;
-  --color-warning-bg: #3a2f14;
-  --color-warning-border: #8a6a20;
-  --color-warning-text: #f2dfae;
-  --color-danger-bg: #3d1a14;
-  --color-danger-border: #b04a34;
-  --color-danger-text: #f5cfc7;
-  --color-done: #62c072;
-  --color-popup-bg: rgb(30 32 36 / 92%);
-  color-scheme: dark;
-}
-
-:root[data-theme="light"] {
-  color-scheme: light;
-}
-
-/* ---------- base ---------- */
-
-body {
-  margin: 0;
-  padding: 0;
-  background: var(--color-bg);
-  color: var(--color-text);
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  line-height: var(--line-base);
-}
-
-header {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-  background: var(--color-surface);
-}
-
-header a {
-  text-decoration: none;
-  font-weight: 600;
-  color: var(--color-accent);
-}
-
-header a:hover {
-  color: var(--color-accent-hover);
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.brand-logo {
-  height: 1.5em;
-  width: auto;
-}
-
-/* A word too long for its line breaks rather than pushing the page sideways
- * on a phone (#465), wherever it is, so a new section does not have to
- * remember to ask. `break-word` rather than `anywhere`: it leaves min-content
- * widths alone, so a table's columns keep their width and the table pans in
- * its `.table-scroll` instead of wrapping each cell a letter to a line. */
-main {
-  padding: var(--space-4);
-  overflow-wrap: break-word;
-}
-
-h1 {
-  font-size: var(--text-xl);
-  margin: 0 0 var(--space-4);
-}
-
-h2 {
-  font-size: var(--text-lg);
-  margin: 0 0 var(--space-3);
-}
-
-a {
-  color: var(--color-accent);
-}
-
-a:hover {
-  color: var(--color-accent-hover);
-}
-
-code {
-  font-family: var(--font-mono);
-  font-size: var(--text-sm);
-}
-
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-.warning {
-  background: var(--color-warning-bg);
-  border: 1px solid var(--color-warning-border);
-  color: var(--color-warning-text);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  margin-bottom: var(--space-3);
-}
-
-/* The text a message quotes, kept as written so a `^^^` underline lines
- * up with what it points at (RIDAL.setMessage). */
-.warning > p:first-child {
-  margin-top: 0;
-}
-.warning > :last-child {
-  margin-bottom: 0;
 }
 .message-quote {
   font-family: var(--font-mono);
@@ -876,23 +705,6 @@ section.group {
   object-fit: contain;
 }
 
-table.meta {
-  border-collapse: collapse;
-  margin-bottom: var(--space-3);
-}
-
-table.meta th,
-table.meta td {
-  text-align: left;
-  padding: var(--table-cell-pad);
-  vertical-align: top;
-}
-
-table.meta th {
-  color: var(--color-text-muted);
-  font-weight: 600;
-}
-
 /* `hidden` must actually hide.
  *
  * The UA stylesheet's `[hidden] { display: none }` loses to any author rule
@@ -913,26 +725,6 @@ table.meta th {
   align-items: center;
   flex-wrap: wrap;
   margin-bottom: var(--space-3);
-}
-
-.controls button,
-.controls select {
-  font: inherit;
-  font-size: var(--text-sm);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.controls button {
-  cursor: pointer;
-}
-
-.controls button:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
 }
 
 /* Its own row, always exactly one line tall, scrolled horizontally.
@@ -973,47 +765,6 @@ table.meta th {
   border-radius: var(--radius-sm);
 }
 
-/* ---------- metadata dialog ---------- */
-
-dialog {
-  max-width: 90vw;
-  max-height: 80vh;
-  overflow: auto;
-  background: var(--color-surface);
-  color: var(--color-text);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  padding: var(--space-4);
-}
-
-dialog::backdrop {
-  background: rgb(0 0 0 / 45%);
-}
-
-dialog h2 {
-  margin-top: 0;
-}
-
-dialog table {
-  border-collapse: collapse;
-  font-size: var(--text-sm);
-}
-
-dialog th,
-dialog td {
-  text-align: left;
-  padding: var(--table-cell-pad);
-  border-bottom: 1px solid var(--color-border);
-  vertical-align: top;
-  overflow-wrap: anywhere;
-}
-
-dialog th {
-  color: var(--color-text-muted);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
 /* Shared by every collapsible section of the metadata dialog (currently
  * processing steps/log and original filepaths) so they stay visually
  * consistent without duplicating the rules per section. */
@@ -1049,19 +800,6 @@ dialog th {
   padding: var(--space-2);
 }
 
-/* --- Layer management page (/layers) ------------------------------------
- *
- * The vocabulary is small -- a handful of rows -- so this is a plain table
- * rather than a card grid: the columns invite comparison across layers,
- * which is exactly what someone reviewing a vocabulary is doing.
- */
-
-.site-nav {
-  margin-left: auto;
-  display: flex;
-  gap: var(--space-4);
-}
-
 .lede {
   color: var(--color-text-muted);
   max-width: 60ch;
@@ -1085,12 +823,6 @@ dialog th {
   line-height: 1;
   text-decoration: none;
   vertical-align: middle;
-}
-
-.docs-help:hover,
-.docs-help:focus {
-  color: var(--color-accent);
-  border-color: var(--color-accent);
 }
 
 /* The landing page's project list (#214). A card per project rather than a
@@ -1233,58 +965,6 @@ dialog th {
   max-width: 100%;
 }
 
-.layers-table {
-  border-collapse: collapse;
-  width: 100%;
-  margin: var(--space-4) 0;
-}
-
-.layers-table th,
-.layers-table td {
-  text-align: left;
-  padding: var(--space-2) var(--space-3) var(--space-2) 0;
-  border-bottom: 1px solid var(--color-border);
-  vertical-align: middle;
-}
-
-.layers-table th {
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-  font-weight: 600;
-}
-
-/* Text inputs sit inside cells, so they get no border until focused --
- * a table of bordered boxes reads as a form, not as data. */
-.layers-table input[type="text"] {
-  width: 100%;
-  min-width: 8rem;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
-
-.layers-table input[type="text"]:hover {
-  border-color: var(--color-border);
-}
-
-.layers-table input[type="text"]:focus {
-  border-color: var(--color-accent);
-  background: var(--color-surface);
-  outline: none;
-}
-
-.layers-table input[type="color"] {
-  width: 2.5rem;
-  height: 1.6rem;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: none;
-}
-
 .layer-swatch {
   display: inline-block;
   width: 1.6rem;
@@ -1304,11 +984,6 @@ dialog th {
   padding: var(--space-4);
   background: var(--color-surface-sunken);
   border-radius: var(--radius-md);
-}
-
-.add-layer h2 {
-  margin-top: 0;
-  font-size: var(--text-lg);
 }
 
 .add-layer-fields {
@@ -1338,47 +1013,6 @@ dialog th {
   flex-basis: 100%;
 }
 
-.add-layer-fields input[type="text"] {
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-}
-
-/* A disabled field must read as inert: the rule above sets a surface colour
- * and full-strength text, so without this a disabled prefix looks editable. */
-.add-layer-fields input:disabled,
-.add-layer-fields select:disabled {
-  background: var(--color-surface-sunken);
-  color: var(--color-text-muted);
-  cursor: not-allowed;
-}
-
-/* The page-level actions that are plain buttons rather than menus. Sized
- * like the menus beside them so the row reads as one set of controls. */
-.controls button {
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-accent);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.controls button:hover:not(:disabled) {
-  border-color: var(--color-accent);
-}
-
-.controls button:disabled {
-  color: var(--color-text-muted);
-  cursor: default;
-}
-
 /* Stacked rather than the wrapping row `.add-layer-fields` uses: each
  * control here is followed by a line saying what the field would be
  * without it, and that line has to sit under its own control rather than
@@ -1404,21 +1038,6 @@ dialog th {
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-3);
-}
-
-.properties-fields input[type="text"],
-.properties-fields input[type="number"],
-.properties-fields select {
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  /* Number inputs size themselves from a default `size` rather than from
-   * the flex row, so without this the two sit at their intrinsic width
-   * with a gap of dead space after them instead of splitting the row. */
-  min-width: 0;
 }
 
 /* Two controls that are one setting, side by side: a floor and a cap are
@@ -1464,96 +1083,6 @@ dialog th {
   font-size: var(--text-sm);
 }
 
-button.danger {
-  border-color: var(--color-warning-border);
-  color: var(--color-warning-text);
-  background: var(--color-warning-bg);
-}
-
-/* Every dialog's actions, and the ones that share their shape.
- *
- * `dialog > p > button` is the row of actions each dialog ends with (in the
- * process dialog, inside its pinned `.process-footer`). Only
- * `.danger` was styled before, so the removal dialog put a styled Remove
- * next to a browser-default Cancel — two controls of visibly different
- * shape offering one choice, which reads as one of them being an
- * afterthought. The other dialogs were consistent only because neither of
- * their buttons was styled at all. The selection panel's "Delete this
- * line?" is the same pair: its Delete is `.danger`, and its Cancel would
- * otherwise take the panel's `.controls button` look. */
-.add-layer button,
-#groups-actions button,
-#derived-actions button,
-.group-draft button,
-dialog > p > button,
-.process-footer > p > button,
-.process-steps-help > button,
-.process-standing > button,
-.process-offer > p > button,
-.batch-banner button,
-.processing-actions button,
-.processing-add button,
-.processing-edit button,
-.processing-members button,
-#token-result button,
-#pick-delete-cancel,
-.figure-buttons button,
-button.danger {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.add-layer button:hover:not(:disabled),
-#groups-actions button:hover:not(:disabled),
-#derived-actions button:hover:not(:disabled),
-.group-draft button:hover:not(:disabled),
-dialog > p > button:hover:not(:disabled),
-.process-footer > p > button:hover:not(:disabled),
-.process-steps-help > button:hover:not(:disabled),
-.process-standing > button:hover:not(:disabled),
-.process-offer > p > button:hover:not(:disabled),
-.batch-banner button:hover:not(:disabled),
-.processing-actions button:hover:not(:disabled),
-.processing-add button:hover:not(:disabled),
-.processing-edit button:hover:not(:disabled),
-.processing-members button:hover:not(:disabled),
-#token-result button:hover:not(:disabled),
-#pick-delete-cancel:hover,
-.figure-buttons button:hover:not(:disabled),
-button.danger:hover:not(:disabled) {
-  border-color: var(--color-accent);
-}
-
-/* A disabled dialog action has to *look* disabled.
- *
- * The replace dialog's confirm button was already disabled while an
- * upload was in flight and while a refusal stood, but nothing styled
- * `:disabled` for these buttons -- so it was indistinguishable from a
- * live one, and the only way to find out was to click it and have
- * nothing happen. `.controls button` had this rule all along; the dialog
- * actions did not. */
-.add-layer button:disabled,
-#groups-actions button:disabled,
-#derived-actions button:disabled,
-.group-draft button:disabled,
-dialog > p > button:disabled,
-dialog button:disabled,
-.processing-actions button:disabled,
-.processing-add button:disabled,
-.processing-edit button:disabled,
-.processing-members button:disabled,
-button.danger:disabled {
-  color: var(--color-text-muted);
-  border-color: var(--color-border);
-  background: var(--color-surface-muted, var(--color-surface));
-  cursor: not-allowed;
-}
-
 /* Actions inside a table row.
  *
  * One shape for every one of them, so a row reads as a set of choices
@@ -1568,34 +1097,6 @@ button.danger:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-
-/* A link styled as one of the buttons, for an action that is a download. */
-.row-actions button,
-.row-actions a.button {
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  font-size: var(--text-sm);
-  white-space: nowrap;
-  cursor: pointer;
-  text-decoration: none;
-}
-
-.row-actions button:hover,
-.row-actions a.button:hover {
-  border-color: var(--color-accent);
-}
-
-.row-actions button.danger {
-  /* Colour only. Padding, size and shape come from the rule above, which
-     this deliberately does not override. */
-  border-color: var(--color-warning-border);
-  color: var(--color-warning-text);
-  background: var(--color-warning-bg);
 }
 
 /* Exclusivity groups (#208, #247). One card per group: a name and id field
@@ -1613,13 +1114,6 @@ button.danger:disabled {
   background: var(--color-surface);
   padding: var(--space-3);
   margin-bottom: var(--space-3);
-}
-
-/* The id is referenced by `layer.groups` and does not move once the group
- * exists, so it reads as inert rather than as a second editable field. */
-.group-card input[readonly] {
-  background: var(--color-surface-sunken);
-  color: var(--color-text-muted);
 }
 
 .group-chips {
@@ -1650,14 +1144,6 @@ button.danger:disabled {
   color: var(--color-warning-text);
 }
 
-/* The pick manager (#178). Contributor chips are buttons that filter. */
-button.group-chip {
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
 button.group-chip:hover,
 .group-chip-active {
   border-color: var(--color-accent);
@@ -1683,39 +1169,9 @@ button.group-chip:hover,
   color: var(--color-text-muted);
 }
 
-/* The same small controls as the catalog's `.controls`. */
-.picks-filters select,
-.picks-filters input,
-.picks-filters button {
-  font: inherit;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.picks-filters button {
-  cursor: pointer;
-}
-
-.picks-filters button:hover:not(:disabled) {
-  border-color: var(--color-accent);
-}
-
 /* A date or a percentage broken over two lines reads as two values. */
 .picks-nowrap {
   white-space: nowrap;
-}
-
-/* Sortable headers: the button is the header's text, not a control box. */
-.picks-table th[data-sort] button {
-  padding: 0;
-  border: none;
-  background: none;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
 }
 
 .picks-table th[aria-sort="ascending"] button::after {
@@ -1809,16 +1265,6 @@ button.group-chip:hover,
   margin-top: var(--space-2);
 }
 
-.group-add {
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: inherit;
-  font: inherit;
-  font-size: var(--text-sm);
-}
-
 #groups-actions {
   margin-top: var(--space-3);
 }
@@ -1889,18 +1335,6 @@ button.group-chip:hover,
 
 #map.picking .leaflet-interactive {
   cursor: crosshair;
-}
-
-#download-dialog {
-  max-width: 32rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-#download-dialog select {
-  padding: var(--space-1) var(--space-2);
 }
 
 /* An overlay on the map (#239), so it needs an opaque surface and an edge
@@ -2192,194 +1626,6 @@ button.group-chip:hover,
   }
 }
 
-/* --- Header menu ---------------------------------------------------------
- *
- * A `<details>` disclosure, so it opens and closes with no JavaScript and is
- * keyboard-operable for free. app.js only adds dismissal on Escape or an
- * outside click, which `<details>` does not do on its own. */
-
-.site-menu {
-  position: relative;
-}
-
-.site-menu > summary {
-  list-style: none;
-  cursor: pointer;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-accent);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  user-select: none;
-}
-
-/* Safari still paints the default triangle without this. */
-.site-menu > summary::-webkit-details-marker {
-  display: none;
-}
-
-.site-menu > summary::before {
-  content: "\2261"; /* identical-to: three bars, without needing an icon font */
-  margin-right: var(--space-2);
-  font-size: 1.1em;
-  line-height: 1;
-}
-
-.site-menu > summary:hover,
-.site-menu[open] > summary {
-  border-color: var(--color-accent);
-}
-
-/* A group's "Hide all" / "Show all" (#314) and "Hide map" / "Show map"
- * sit between its Download and Edit menus, so they wear their summary's
- * look -- minus the three bars, since pressing one opens no menu. A plain
- * button otherwise gets the browser's default, which made it the odd one
- * out in the row. */
-.group-toggle,
-.group-map-toggle {
-  cursor: pointer;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-accent);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: inherit;
-}
-
-.group-toggle:hover,
-.group-map-toggle:hover {
-  border-color: var(--color-accent);
-}
-
-/* Above Leaflet's control corners, which sit at 1000 and would otherwise
- * win on DOM order alone -- the map comes after this row in the document,
- * so its zoom buttons painted straight through the open panel. Below
- * nothing in particular: this is the topmost thing on the page while it is
- * open, which is what a menu should be. */
-.site-menu > ul {
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--space-1));
-  z-index: 1200;
-  margin: 0;
-  padding: var(--space-1);
-  min-width: 12rem;
-  list-style: none;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 22%);
-}
-
-.site-menu > ul a {
-  display: block;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  text-decoration: none;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.site-menu > ul a:hover,
-.site-menu > ul a:focus-visible {
-  background: var(--color-surface-sunken);
-}
-
-/* The items are buttons, not links: some of them open a dialog rather than
- * navigating, and a link that does not navigate is a lie to anyone
- * middle-clicking it.
- *
- * On `.site-menu` rather than `.download-menu`, which is where it started:
- * the reasoning above is about menu items in general, and the second menu
- * to use buttons (a card's Edit) should not have to restate it to look the
- * same. Matches `.site-menu > ul a` above, so a menu of links and a menu
- * of buttons are indistinguishable to look at -- which is the point, since
- * the difference is about what the item does, not what it is. */
-.site-menu > ul button {
-  display: block;
-  width: 100%;
-  text-align: left;
-  padding: var(--space-2) var(--space-3);
-  border: none;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--color-accent);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.site-menu > ul button:hover,
-.site-menu > ul button:focus-visible {
-  background: var(--color-surface-sunken);
-}
-
-/* A destructive item keeps the menu's shape and changes only its colour.
- * The full warning treatment belongs on the button that actually does the
- * thing -- this one opens a confirmation, and dressing it as the deed
- * itself would cry wolf. */
-.site-menu > ul button.danger {
-  color: var(--color-warning-text);
-}
-
-/* The account block at the foot of the menu.
- *
- * Its first row is a caption rather than a link, which is the one thing in
- * this list that cannot be clicked. Left unstyled it inherited neither the
- * links' horizontal padding nor their colour, so it sat out of alignment
- * between two identical-looking rows and read as a link that had broken.
- * Same padding, muted, and a rule above the whole block so the boundary
- * between "where to go" and "who you are" is visible rather than implied. */
-.site-menu-note,
-.site-menu-separated {
-  margin-top: var(--space-1);
-  padding-top: var(--space-1);
-  border-top: 1px solid var(--color-border);
-}
-
-.site-menu-note {
-  padding-right: var(--space-3);
-  padding-bottom: var(--space-1);
-  padding-left: var(--space-3);
-  font-size: var(--text-sm);
-  line-height: var(--line-base);
-  white-space: nowrap;
-  cursor: default;
-}
-
-.site-menu-note-label {
-  color: var(--color-text-muted);
-}
-
-/* --- Back link -----------------------------------------------------------
- *
- * Styled as a control rather than a bare link: it sits alone above the
- * heading, where an unstyled anchor reads as leftover markup. */
-.back-link {
-  display: inline-block;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-accent);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.back-link:hover,
-.back-link:focus-visible {
-  border-color: var(--color-accent);
-  color: var(--color-accent-hover);
-}
-
 /* The picking toast, when it is explaining rather than complaining. Same
  * element and same fixed position, so it still costs no layout. */
 #pick-error.toast-info {
@@ -2439,6 +1685,62 @@ button.group-chip:hover,
 
 /* --- Project settings ---------------------------------------------------- */
 
+/* The project's settings page. */
+[data-page] {
+  max-width: 920px;
+}
+
+[data-page] > .ui-title {
+  font-size: var(--ui-text-title);
+}
+
+[data-page] .table-scroll {
+  margin: 12px 0;
+}
+
+[data-page] .settings-message,
+[data-page] .settings-note {
+  max-width: 44rem;
+  margin: 10px 0;
+}
+
+.settings-message > p {
+  margin: 0 0 6px;
+}
+
+.settings-block {
+  display: grid;
+  gap: 12px;
+  max-width: 34rem;
+  padding: 12px 0;
+}
+
+.settings-items > .ui-panel {
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.settings-items .ui-panel__body {
+  max-width: 40rem;
+  grid-template-columns: 130px minmax(0, 1fr);
+}
+
+.settings-add {
+  padding: 10px 0;
+}
+
+/* An address is long, and the start of it says enough. */
+.settings-address {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.is-finding [data-page]:not([data-found-whole]) > :not(.ui-title, form),
+.is-finding [data-page]:not([data-found-whole]) > form > :not([data-setting]),
+[data-unfound] {
+  display: none !important;
+}
+
 .settings-summary {
   margin-bottom: var(--space-5);
 }
@@ -2455,14 +1757,6 @@ button.group-chip:hover,
 
 .settings-section:last-child {
   border-bottom: none;
-}
-
-.settings-section h2 {
-  font-size: var(--text-lg);
-}
-
-.settings-section h3 {
-  font-size: var(--text-base);
 }
 
 /* A settings section holding edits the server has not seen (#177 review).
@@ -2523,11 +1817,6 @@ button.group-chip:hover,
   max-width: 44rem;
 }
 
-.settings-form h2 {
-  margin-top: 0;
-  font-size: var(--text-lg);
-}
-
 .settings-field {
   display: flex;
   flex-direction: column;
@@ -2537,32 +1826,6 @@ button.group-chip:hover,
 
 .settings-label {
   font-weight: 600;
-}
-
-.settings-field select {
-  align-self: flex-start;
-  min-width: 14rem;
-  font: inherit;
-  font-size: var(--text-sm);
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-.settings-form button {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  cursor: pointer;
-}
-
-.settings-form button:hover {
-  border-color: var(--color-accent);
 }
 
 /* One basemap's fields (#177). A card rather than a table row: there are
@@ -2582,22 +1845,6 @@ button.group-chip:hover,
   padding: 0 var(--space-2);
   font-size: var(--text-sm);
   color: var(--color-text-muted);
-}
-
-.basemap-card input[type="text"],
-.basemap-card input[type="number"] {
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-}
-
-/* Tile size, max zoom and zoom offset are two or three characters wide;
- * left at the browser's default they take as much room as the address. */
-.basemap-card input.narrow-number {
-  width: 6rem;
 }
 
 /* Leaflet's layer control is a white panel with dark text of its own, in
@@ -2725,37 +1972,10 @@ button.group-chip:hover,
   max-width: none;
 }
 
-/* The compact variants: the Edit menus (a card's and the viewer's) and the
- * download menus. Smaller
- * than the header's because they sit inside content rather than in a bar of
- * their own, and identical to each other because there is no reason for a
- * reader to have to notice which one they are looking at. */
-.card-menu > summary,
-.edit-menu > summary,
-.group-menu > summary,
-.download-menu > summary,
-.add-menu > summary,
-.display-menu > summary {
-  font-size: var(--text-sm);
-  padding: var(--space-1) var(--space-2);
-}
-
-.download-menu > summary::before {
-  content: "\2193"; /* downwards arrow, in place of the header's bars */
-}
-
-.add-menu > summary::before {
-  content: "+";
-}
-
 /* Its one link (a page of its own) sized as the buttons beside it, which
  * are compact; the header menu's links keep the body size. */
 .add-menu > ul a {
   font-size: var(--text-sm);
-}
-
-.display-menu > summary::before {
-  content: "\25D0"; /* circle with left half black: a contrast symbol */
 }
 
 /* A panel of settings rather than a list of actions, so the rows are laid
@@ -2811,18 +2031,6 @@ button.group-chip:hover,
   image-rendering: pixelated;
 }
 
-#image-dialog {
-  max-width: 34rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-#image-dialog select {
-  padding: var(--space-1) var(--space-2);
-}
-
 /* A group's name with its controls on the line beneath it (#320). They
  * were pushed to opposite ends of one row (margin-left: auto), which on a
  * wide screen left the name and the buttons that act on it far apart. A
@@ -2848,8 +2056,7 @@ button.group-chip:hover,
   gap: var(--space-2);
 }
 
-.group-menu,
-.group-toggle {
+.group-menu {
   flex: none;
 }
 
@@ -2863,18 +2070,6 @@ button.group-chip:hover,
  * near the left of the page, so opening leftward would run off screen. */
 .group-heading .download-menu {
   position: relative;
-}
-
-#group-download-dialog {
-  max-width: 34rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-text);
-}
-
-#group-download-dialog select {
-  padding: var(--space-1) var(--space-2);
 }
 
 /* What carrying picks onto this revision cost (#148).
@@ -3137,9 +2332,6 @@ a.processing-state:hover {
 .batch-banner p:last-child {
   margin: 0;
 }
-.batch-banner button {
-  margin-left: var(--space-2);
-}
 /* The viewer's "Anna is processing this": a note, not a warning. */
 .processing-activity {
   margin: var(--space-2) 0;
@@ -3202,9 +2394,6 @@ a.processing-state:hover {
   align-items: center;
   gap: var(--space-2);
   margin: var(--space-2) 0 0;
-}
-.process-steps-help button {
-  margin-right: auto;
 }
 /* Where the radargram stands against its profile: plain when current,
    a warning box when stale (process.js adds `.warning`). */
@@ -3562,27 +2751,6 @@ pre.steps-highlight {
   padding: var(--space-2);
 }
 
-/* --- Layer panel disclosure and derived management (#209) ---------------- */
-
-/* The panel is a `<details>`, closed by default. Reusing the header menu's
- * pattern means the open/close is keyboard-accessible with no JavaScript; it
- * deliberately does not close on an outside click, because the map is what is
- * being looked at while layers are toggled. */
-.layer-panel > summary {
-  cursor: pointer;
-  font-weight: 600;
-  padding: var(--space-1) var(--space-2);
-  list-style: none;
-}
-
-.layer-panel > summary::-webkit-details-marker {
-  display: none;
-}
-
-.layer-panel > summary::marker {
-  content: "";
-}
-
 .layer-panel-body {
   padding: 0 var(--space-2) var(--space-2);
   max-height: 60vh;
@@ -3646,25 +2814,6 @@ pre.steps-highlight {
 
 #derived-range-fields.is-disabled .add-layer-fields {
   opacity: 0.5;
-}
-
-#derived-editor input[type="color"] {
-  padding: 0;
-  width: 2.2rem;
-  height: 1.6rem;
-  vertical-align: middle;
-}
-
-/* The disclosure summary ("Layers (N)") is the control people click on the
- * map, and the only one that opens and folds the panel, so it gets a hover
- * affordance of its own rather than relying on the cursor alone. */
-.layer-panel > summary {
-  border-radius: var(--radius, 4px);
-  transition: background-color 0.12s ease;
-}
-
-.layer-panel > summary:hover {
-  background: var(--color-surface-sunken);
 }
 
 /* API tokens on the site settings page (#341). The secret is one long
@@ -4020,15 +3169,6 @@ pre.steps-highlight {
   flex: 1;
 }
 
-/* Download spec: useful, but rarer than the figure itself, so smaller and
- * away from the main actions. Two selectors for specificity over the
- * `.figure-buttons button` rule above. */
-.figure-buttons button.figure-minor {
-  padding: var(--space-1) var(--space-2);
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
-}
-
 .figure-controls fieldset.figure-layer-controls {
   border: 0;
   margin: 0;
@@ -4162,16 +3302,6 @@ pre.steps-highlight {
   pointer-events: auto;
 }
 
-.figure-draw-banner button {
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  cursor: pointer;
-}
-
 #fig-update.is-stale {
   outline: 2px solid var(--color-warning-border);
 }
@@ -4200,16 +3330,6 @@ pre.steps-highlight {
   grid-template-columns: 5rem 3rem auto;
   gap: var(--space-2);
   align-items: center;
-}
-
-.profile-stop input[type="color"] {
-  width: 3rem;
-  height: 1.8rem;
-  padding: 0;
-}
-
-.profile-stop button {
-  justify-self: start;
 }
 
 #profile-dialog .figure-grid label > span {
@@ -4282,29 +3402,6 @@ pre.steps-highlight {
 
 .notes-body {
   margin-top: var(--space-2);
-}
-
-/* The page's buttons are styled by where they sit; these sit in the notes,
-   and look like the group headings' own. */
-.notes-open,
-.notes-box button,
-.notes-dialog button {
-  cursor: pointer;
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-accent);
-  font: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  line-height: inherit;
-}
-
-.notes-open:hover,
-.notes-box button:hover,
-.notes-dialog button:hover {
-  border-color: var(--color-accent);
 }
 
 .notes-box button.notes-action,

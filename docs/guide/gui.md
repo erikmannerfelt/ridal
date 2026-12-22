@@ -26,9 +26,9 @@ being looked at, so a radargram that is larger than what the browser could
 hold is no problem. Files processed by a Ridal old enough to predate
 radargram ids are listed as needing reprocessing.
 
-The menu at the top left leads to the pages described below and to this
-documentation, and the **?** beside a heading opens the part of the
-documentation that describes it.
+The bar at the top of every page says where you are and has the menus:
+**Project** leads to the pages described below, and **Help** to this
+documentation.
 
 Anyone at your computer can use `ridal gui` without signing in, so it takes
 care that other web pages cannot. It answers only to the addresses
@@ -50,9 +50,8 @@ clicking a radargram opens it in the viewer.
   processing date, and whether it has been picked.
 - **Hide all** / **Show all** and **Hide map** / **Show map** on a group
   hide or show its radargrams and its map on this page. Which way the page
-  opens is set under **Radargrams in the catalog** and **Maps in the
-  catalog** in your settings, with a default for the project in its
-  settings. A map is only loaded once it is shown and scrolled to, so hiding
+  opens is set under **Opening the catalog** in your settings, with a
+  default for the project in its settings. A map is only loaded once it is shown and scrolled to, so hiding
   the maps makes a large catalog quicker to open on a slow connection.
   **Hide where all are unlisted** hides only the maps of groups whose
   radargrams are all unlisted.
@@ -235,10 +234,15 @@ radargrams, which can be restored once the radargram is back.
   processed yet gives its files as a zip, and beside a DEM gives its file.
 
 **Project settings**
-: Your own preferences, such as the render profile and horizontal scale that
-  radargrams open with, and, for an `admin`, the project's description,
-  basemaps, overlays, members, access and history (see
-  {doc}`../deploy/accounts`).
+: **My settings** are yours alone, such as the render profile and horizontal
+  scale that radargrams open with. What you leave alone follows the project,
+  and **Use the project's** beside a setting goes back to that. Below them
+  are the project's own: its defaults, render profiles, basemaps and
+  overlays, and for an `admin` its description, members, access, storage and
+  history (see {doc}`../deploy/accounts`). **Find a setting** searches all of
+  them. Changes are kept when you press **Save** at the bottom, which saves
+  every page of the settings at once; only Members applies each change as it
+  is made.
 
 ## Adding raw data in bulk
 

@@ -2494,7 +2494,7 @@ const RIDAL = Object.freeze({
  * which is wrong for a menu: tapping the page elsewhere should close it.
  * That is the only reason this file knows menus exist.
  *
- * Applies to every `.site-menu` rather than one by id, so the header menu
+ * Applies to every `.ui-menu` rather than one by id, so the header menu
  * and the viewer's download menu behave the same and a third would too.
  *
  * The outside-click listener runs in the capture phase, which no handler
@@ -2505,7 +2505,7 @@ const RIDAL = Object.freeze({
  * does not, measured by counting document listeners in both phases. Capture
  * costs nothing and removes the question. */
 (function setupMenus() {
-  const menus = [...document.querySelectorAll("details.site-menu")];
+  const menus = [...document.querySelectorAll("details.ui-menu")];
   if (menus.length === 0) return;
 
   document.addEventListener(
@@ -2537,7 +2537,7 @@ const RIDAL = Object.freeze({
   const GUTTER = 8;
   for (const menu of menus) {
     menu.addEventListener("toggle", () => {
-      const panel = menu.querySelector(":scope > ul");
+      const panel = menu.querySelector(":scope > .ui-menu__list");
       if (!panel) return;
       panel.style.translate = "";
       if (!menu.open) return;

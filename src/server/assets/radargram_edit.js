@@ -144,7 +144,7 @@ function reloadAfterEdit() {
     button.addEventListener('click', () => {
       // Close the menu it came out of, the way the download menus do:
       // leaving it open behind a modal is a second thing to dismiss.
-      const menu = button.closest('details.site-menu');
+      const menu = button.closest('details.ui-menu');
       if (menu) menu.open = false;
       open(button.dataset.editProperties, button.dataset.editLabel || '');
     });
@@ -377,7 +377,7 @@ function reloadAfterEdit() {
 
   for (const button of buttons) {
     button.addEventListener('click', () => {
-      const menu = button.closest('details.site-menu');
+      const menu = button.closest('details.ui-menu');
       if (menu) menu.open = false;
       discard();
       reset();

@@ -18,9 +18,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Ridal{% endblock %}</title>
   <link rel="icon" href="/favicon.ico" type="image/png">
-  {# app.css must come after leaflet.css so our .leaflet-* overrides win. #}
+  {# app.css must come after leaflet.css so our .leaflet-* overrides win,
+     and ui.css last, so a component looks the same on every page. #}
   <link rel="stylesheet" href="/static/leaflet.css">
   <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/ui.css">
   {% block extrahead %}{% endblock %}
 </head>
 {#- The basemaps every map on this page may draw on, and which one it opens
@@ -37,108 +39,104 @@
     under a reverse-proxy subpath, without editing every caller. `|safe`
     because these are server-chosen bases, never user input, and escaping
     their slashes would fill every URL with `&#x2f;`. -#}
-<body data-api-base="{{ api_base|safe }}" data-site-api-base="{{ site_api_base|safe }}" data-page-base="{{ page_base|safe }}" data-docs-base="{{ docs_base|safe }}"{% if basemaps_json %} data-basemaps="{{ basemaps_json }}" data-basemap="{{ active_basemap }}" data-overlays="{{ overlays_json }}"{% endif %}>
-  <header>
-    {#- Same reasoning as the menu links below: the logo is another way home,
-        and it should not be the one that quietly resets the profile. -#}
-    {%- set profile_query = "?profile=" ~ active_profile if active_profile else "" %}
-    <a href="{{ page_base|safe }}/{{ profile_query }}" class="brand">
-      <img src="/static/images/logo.svg" alt="" class="brand-logo">
-      Ridal
-    </a>
-    {#- A menu rather than a row of links: project settings, sign in/out and
-        whatever else follows all belong here, and a header that grows a link
-        per page stops working quickly on a phone. `<details>` gives a
-        keyboard-accessible disclosure with no JavaScript; app.js only adds
-        closing it on Escape or an outside click. -#}
-    <nav class="site-nav">
-      <details class="site-menu" id="site-menu">
-        <summary aria-label="Menu">Menu</summary>
-        {#- The render profile is a viewing preference, so it rides along
-            through every page rather than resetting whenever the menu is
-            used. `active_profile` is undefined on pages that have none (the
-            error page), which minijinja treats as falsy -- so the links
-            simply come out bare there. -#}
-        <ul>
-          {%- if in_project %}
-            {#- Project pages: the catalog, its layers and its own settings,
-                then back to the site. The site link used to come first, at
-                the top of the menu where the pointer lands, and was clicked
-                by mistake when the catalog was meant (#373); below a rule
-                it reads as leaving the project, which is what it does. It
-                is absent for a lone project, which has no site root to
-                return to. The brand link above still goes to this project's
-                catalog.
-
-                Both settings pages and the way out are named for what they
-                belong to (#426): two pages called "Settings", and a
-                "Projects" that meant "leave this one", did not say where
-                they went.
-
-                Site settings sit with the way out (#446), since they belong
-                to the site and not to this project, and only for someone
-                signed in: the page sends anyone else to the login. -#}
-            <li><a href="{{ page_base|safe }}/{{ profile_query }}">Radargram catalog</a></li>
-            <li><a href="{{ page_base|safe }}/layers{{ profile_query }}">Layers</a></li>
-            <li><a href="{{ page_base|safe }}/processing{{ profile_query }}">Processing</a></li>
-            <li><a href="{{ page_base|safe }}/settings{{ profile_query }}">Project settings</a></li>
-            {%- if site_managed %}
-              <li class="site-menu-separated"><a href="/">All projects</a></li>
-              {%- if current_user %}
-                <li><a href="{{ site_settings_href|safe }}">Site settings</a></li>
-              {%- endif %}
-            {%- endif %}
-          {%- elif current_user %}
-            {#- Site pages (#214): there is no project to catalog, layer or
-                configure, so the menu offers the site home and the site's
-                own settings instead of links that go nowhere. -#}
-            <li><a href="{{ page_base|safe }}/">Projects</a></li>
-            <li><a href="{{ page_base|safe }}/settings">Site settings</a></li>
-          {%- endif %}
-          {#- The sign-in control is offered only where signing in can
-              succeed. A project with no accounts has nothing to sign in to,
-              and a link to a login page that always fails is worse than no
-              link -- the same rule the picking toolbar follows. Both
-              variables are undefined on pages that do not resolve a caller
-              (the error page), which minijinja treats as falsy, so nothing
-              is shown there rather than something wrong. -#}
-          {% if authentication_configured %}
-            {% if current_user %}
-              {#- A caption for the item below it, not a menu item of its
-                  own: it is the only line here that cannot be clicked, so
-                  it is set apart by a rule and muted rather than left to
-                  look like a link that stopped working. -#}
-              <li class="site-menu-note">
-                <span class="site-menu-note-label">Signed in as</span>
-                <strong>{{ current_user }}</strong>
-                <span class="site-menu-note-label">({{ current_role }})</span>
-              </li>
-              <li><a href="/login">Sign out</a></li>
-            {% else %}
-              <li class="site-menu-separated"><a href="/login">Sign in</a></li>
-            {% endif %}
-          {% endif %}
-          {#- Last, and always present: the documentation is not a page of
-              this server, so it does not move with the menu's signed-in and
-              site/project branches (#293). Opens in a new tab so a
-              half-written pick is not navigated away from. -#}
-          <li class="site-menu-separated">
-            <a href="{{ docs_base|safe }}" target="_blank" rel="noopener">Documentation</a>
-          </li>
-        </ul>
-      </details>
-    </nav>
+<body class="ui ui-window {% block bodyclass %}{% endblock %}" data-api-base="{{ api_base|safe }}" data-site-api-base="{{ site_api_base|safe }}" data-page-base="{{ page_base|safe }}" data-docs-base="{{ docs_base|safe }}"{% if basemaps_json %} data-basemaps="{{ basemaps_json }}" data-basemap="{{ active_basemap }}" data-overlays="{{ overlays_json }}"{% endif %}>
+{#- The render profile is a viewing preference, so it rides along through
+    every link rather than resetting whenever the menu is used.
+    `active_profile` is undefined on pages that have none (the error page),
+    which minijinja treats as falsy, so the links simply come out bare. -#}
+{%- set profile_query = "?profile=" ~ active_profile if active_profile else "" %}
+  {#- The menu bar: where you are, then every action that is not used all
+      the time (docs/project/gui-design.md). Each menu is a `<details>`, so
+      it opens without a script; app.js only closes it again on Escape or a
+      click elsewhere. -#}
+  <header class="ui-menubar">
+    {#- Another way home, to this project's catalog rather than to the site,
+        which was clicked by mistake when it was there (#373). -#}
+    <a class="ui-brand" href="{{ page_base|safe }}/{{ profile_query }}" title="{% if in_project %}Radargram catalog{% else %}Projects{% endif %}"><img src="/static/images/logo.svg" alt="Ridal"></a>
+    <span class="ui-crumb">
+      {%- if in_project %}<a href="{{ page_base|safe }}/{{ profile_query }}">{{ project_title or "Radargrams" }}</a>
+      {%- elif site_name %}<a href="{{ page_base|safe }}/">{{ site_name }}</a>
+      {%- else %}Ridal{% endif %}
+      {%- block crumb %}{% endblock -%}
+    </span>
+    {%- if in_project %}
+    <details class="ui-menu" id="site-menu">
+      <summary>Project</summary>
+      {#- Named for what they belong to (#426), with the way out of the
+          project below a rule (#373), which is absent for a lone project.
+          Site settings sit with it (#446), and only for someone signed in:
+          the page sends anyone else to the login. -#}
+      <div class="ui-menu__list">
+        <a href="{{ page_base|safe }}/{{ profile_query }}">Radargram catalog</a>
+        <a href="{{ page_base|safe }}/layers{{ profile_query }}">Layers</a>
+        <a href="{{ page_base|safe }}/processing{{ profile_query }}">Processing</a>
+        <a href="{{ page_base|safe }}/settings{{ profile_query }}">Project settings</a>
+        {%- if site_managed %}
+        <hr>
+        <a href="/">All projects</a>
+        {%- if current_user %}
+        <a href="{{ site_settings_href|safe }}">Site settings</a>
+        {%- endif %}
+        {%- endif %}
+      </div>
+    </details>
+    {%- elif current_user %}
+    {#- Site pages (#214): there is no project to list, layer or configure. -#}
+    <details class="ui-menu" id="site-menu">
+      <summary>Site</summary>
+      <div class="ui-menu__list">
+        <a href="{{ page_base|safe }}/">Projects</a>
+        <a href="{{ page_base|safe }}/settings">Site settings</a>
+      </div>
+    </details>
+    {%- endif %}
+    {%- block menus %}{% endblock %}
+    {#- The documentation is not a page of this server, so it is here for
+        everyone, signed in or not (#293), and opens in a new tab so a
+        half-written pick is not navigated away from. -#}
+    <details class="ui-menu">
+      <summary>Help</summary>
+      <div class="ui-menu__list">
+        {%- block help %}{% endblock %}
+        <a href="{{ docs_base|safe }}" target="_blank" rel="noopener">Documentation</a>
+      </div>
+    </details>
+    <span class="ui-push"></span>
+    {#- The sign-in control is offered only where signing in can succeed. A
+        project with no accounts has nothing to sign in to. Both variables
+        are undefined on pages that do not resolve a caller (the error
+        page), so nothing is shown there rather than something wrong. -#}
+    {%- if authentication_configured %}
+    {%- if current_user %}
+    <details class="ui-menu">
+      <summary>{{ current_user }}, {{ current_role }}</summary>
+      <div class="ui-menu__list ui-menu__list--end">
+        <a href="/login">Sign out</a>
+      </div>
+    </details>
+    {%- else %}
+    <a class="ui-button" href="/login">Sign in</a>
+    {%- endif %}
+    {%- endif %}
   </header>
-  <main>
-    {#- A batch someone started has finished (#382): told once, on whatever
-        page of the project they open next, until they dismiss it. app.js
-        fills it in. Only for whoever may process, the only ones who start
-        batches. -#}
-    {% if in_project and may_process %}
-    <div id="batch-banner" class="batch-banner" role="status" hidden></div>
-    {% endif %}
-    {% block content %}{% endblock %}
-  </main>
+  {%- block toolbar %}{% endblock %}
+  {% block page -%}
+  <div class="ui-main">
+    <main class="ui-well ui-well--form">
+      {% block banner %}
+      {#- A batch someone started has finished (#382): told once, on whatever
+          page of the project they open next, until they dismiss it. app.js
+          fills it in. Only for whoever may process, the only ones who start
+          batches. -#}
+      {% if in_project and may_process %}
+      <div id="batch-banner" class="batch-banner" role="status" hidden></div>
+      {% endif %}
+      {% endblock %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  {%- endblock %}
+  {%- block bar %}{% endblock %}
   {# app.js after leaflet.js, so both L and RIDAL exist before page scripts. #}
   <script src="/static/leaflet.js"></script>
   <script src="/static/app.js"></script>

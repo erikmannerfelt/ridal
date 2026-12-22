@@ -184,10 +184,10 @@ and how an operator shares a profile of their own with the project. The
 viewer then draws with the saved profile. **Delete** removes the profile
 being edited, unless it is the project's default.
 
-On the settings page, **My render profiles** lists your own, with a
-**Delete** for each, also while the project does not allow them. An
-operator can hide built-ins, delete the project's profiles and turn
-personal profiles off there.
+On the settings page, **My render profiles** lists your own, also while the
+project does not allow them. Each has a **Delete** and the overview profile
+that goes with it. **Render profiles** is the same for the project, where an
+operator can also hide built-ins and turn personal profiles off.
 
 ## Horizontal scale
 

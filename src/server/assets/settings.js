@@ -1,12 +1,14 @@
-/* The settings page: my preferences, the project defaults, and access.
+/* The settings page: my settings, the project's, and who may do what.
  *
  * First-party, embedded via assets.rs, loaded after app.js. Deliberately
  * NOT under assets/vendor/ -- scripts/vendor_leaflet.sh does `rm -rf` on
  * that directory.
  *
- * Three sections in one file because they share one load: the settings
- * endpoint already answers what every one of them needs to render, and
- * splitting them would mean three requests to draw one page.
+ * One page of the many is shown at a time, but there is one save bar for all
+ * of them: each form is compared with what the server last said, whatever
+ * differs is unsaved, and Save sends each form that has something to send.
+ * What cannot wait, such as removing a member, applies at once and is not
+ * part of that.
  *
  * Wrapped in an IIFE so it declares nothing globally; `assets.rs` has a
  * test that fails if any two scripts on a page collide.
@@ -16,11 +18,8 @@
 
   const byId = (id) => document.getElementById(id);
 
-  const projectForm = byId("settings-form");
-  const myForm = byId("my-settings-form");
-  const accessSection = byId("access-section");
-  const storageForm = byId("storage-form");
-  if (!projectForm && !myForm && !accessSection) return; // Not a project.
+  const pages = [...document.querySelectorAll("[data-page]")];
+  if (pages.length === 0) return; // Not a project.
 
   const GIB = 1024 ** 3;
   /* Shared with the upload progress readout so both describe bytes the same
@@ -29,64 +28,48 @@
 
   const errorBox = byId("settings-error");
 
+  /* What the server last answered with. */
+  let settings = {};
   let canEditProject = false;
-  let canEditAccess = false;
-  /* May change what only an administrator may: the size cap and the
-   * descriptions (#173, #285). */
-  let canAdminister = false;
-  let xscales = [];
-  let profiles = [];
-  /* Offered by the server so a stored value always has an option to select,
-   * and so these lists cannot drift from the download dialogs' (#166). */
-  let spacings = [];
-  let formats = [];
   /* Two lists, as the settings endpoint answers them: `offeredBasemaps` is
    * what can be chosen (the project's, plus the built-in), and `basemaps` is
    * the project's own editable entries. Only the second is ever sent back. */
   let offeredBasemaps = [];
   let basemaps = [];
-  /* Which list-shaped sections hold edits the server has not seen (#177
-   * review). Adding a basemap puts a card on the page, which looks like it
-   * happened -- so the section says it has not, and leaving the page asks
-   * first. Keyed by section id so the two lists are tracked apart: saving
-   * the basemaps must not quietly claim the overlays are safe. */
-  const unsaved = new Set();
-  /* The project's vector overlays (#177). One list, unlike the basemaps:
-   * there is no built-in to offer alongside them. */
   let overlays = [];
-  /* The two render profiles as the server last answered them, so a save can
-   * tell whether either one changed (#432). */
-  let storedMyProfile = null;
-  let storedDefaultProfile = null;
-
-  /* Mark (or clear) a section as holding unsaved edits.
-   *
-   * The class drives the badge and the rule beside the heading in app.css;
-   * the `Set` drives the question asked on the way out. */
-  const setUnsaved = (sectionId, isUnsaved) => {
-    const section = byId(sectionId);
-    if (!section) return;
-    section.classList.toggle("is-unsaved", isUnsaved);
-    if (isUnsaved) unsaved.add(sectionId);
-    else unsaved.delete(sectionId);
-  };
-
-  /* A page with pending edits does not leave without asking. The same guard
-   * picker.js puts on unsaved picks, for the same reason: the work is in
-   * the page and nowhere else until Save. */
-  window.addEventListener("beforeunload", (event) => {
-    if (unsaved.size > 0) event.preventDefault();
-  });
+  /* The render profiles by name, for the overview profile a Save writes back
+   * into one: a profile is stored whole. */
+  let renderProfiles = new Map();
+  let personalProfiles = new Map();
 
   const showError = (message) => {
     RIDAL.setMessage(errorBox, message);
     errorBox.hidden = false;
+    errorBox.scrollIntoView({ block: "nearest" });
   };
   const clearError = () => {
     errorBox.hidden = true;
     errorBox.textContent = "";
   };
-  /* Take `?profile=` off this page's address and off the header's links
+
+  /* Send JSON and surface the server's own message on failure. */
+  async function send(method, url, body) {
+    const response = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 204) return null;
+    const parsed = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(
+        parsed?.error?.message || RIDAL.upstreamMessage(response.status),
+      );
+    }
+    return parsed;
+  }
+
+  /* Take `?profile=` off this page's address and off the menu's links
    * (#432). The menu carries the page's profile through every link so that
    * one chosen on the catalog survives a trip round the menu. After a
    * profile is changed here, that same carrying would take the old one
@@ -108,138 +91,296 @@
     }
   };
 
-  const setStatus = (id, message) => {
-    const element = byId(id);
-    if (element) element.textContent = message;
+  /* ---- Pages --------------------------------------------------------- *
+   *
+   * Which page is shown is in the address (`#members`), so it can be linked
+   * to and the Back button works. */
+
+  const pageLinks = [...document.querySelectorAll("[data-page-link]")];
+  const pageChoice = byId("page-choice");
+  const find = byId("find-setting");
+  let shownPage = pages[0].dataset.page;
+
+  function showPage(name) {
+    if (!pages.some((page) => page.dataset.page === name)) name = pages[0].dataset.page;
+    const changed = name !== shownPage;
+    shownPage = name;
+    for (const page of pages) page.hidden = page.dataset.page !== name;
+    for (const link of pageLinks) {
+      if (link.dataset.pageLink === name) link.setAttribute("aria-current", "true");
+      else link.removeAttribute("aria-current");
+    }
+    pageChoice.value = name;
+    byId("nothing-found").hidden = true;
+    if (changed) document.querySelector(".ui-well").scrollTop = 0;
+    if (name === "history") loadHistory();
+    showUnsaved();
+  }
+
+  for (const title of document.querySelectorAll("nav[aria-label='Settings'] .ui-panel")) {
+    const group = document.createElement("optgroup");
+    group.label = title.querySelector("h2").textContent;
+    for (const link of title.querySelectorAll("[data-page-link]")) {
+      group.append(new Option(link.textContent.trim(), link.dataset.pageLink));
+    }
+    pageChoice.append(group);
+  }
+  pageChoice.addEventListener("change", () => {
+    location.hash = pageChoice.value;
+  });
+  window.addEventListener("hashchange", () => {
+    stopFinding();
+    showPage(location.hash.slice(1));
+  });
+
+  /* Finding shows every page at once with only the settings that match, and
+   * goes back to the one page when the box is emptied. */
+  function stopFinding() {
+    find.value = "";
+    for (const row of document.querySelectorAll("[data-unfound]")) {
+      row.removeAttribute("data-unfound");
+    }
+    document.body.classList.remove("is-finding");
+  }
+
+  find.addEventListener("input", () => {
+    const wanted = find.value.trim().toLowerCase();
+    if (!wanted) {
+      stopFinding();
+      showPage(shownPage);
+      return;
+    }
+    document.body.classList.add("is-finding");
+    let found = 0;
+    for (const page of pages) {
+      const title = page.querySelector(".ui-title");
+      const whole = title.textContent.toLowerCase().includes(wanted);
+      let here = whole ? 1 : 0;
+      for (const row of page.querySelectorAll("[data-setting]")) {
+        const hit = whole || row.firstElementChild.textContent.toLowerCase().includes(wanted);
+        row.toggleAttribute("data-unfound", !hit);
+        if (hit) here += 1;
+      }
+      page.toggleAttribute("data-found-whole", whole);
+      page.hidden = here === 0;
+      found += here;
+    }
+    byId("nothing-found").hidden = found > 0;
+  });
+
+  /* ---- What is unsaved ------------------------------------------------ *
+   *
+   * Each entry is a form the save bar is about. `values` is what it says
+   * now, as a list to compare with the list it had when it was filled in;
+   * `save` sends it. */
+
+  const formValues = (form) =>
+    [...form.elements]
+      .filter((control) => control.matches("input, select, textarea"))
+      .map((control) => (control.type === "checkbox" ? control.checked : control.value));
+
+  const forms = [];
+  function register(id, page, save, values) {
+    const form = byId(id);
+    if (!form) return;
+    const entry = { form, page, save, values: values || (() => formValues(form)), saved: null };
+    forms.push(entry);
+    form.addEventListener("input", showUnsaved);
+    form.addEventListener("change", showUnsaved);
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveAll();
+    });
+  }
+
+  const remember = () => {
+    for (const entry of forms) entry.saved = entry.values().map(String);
+    showUnsaved();
   };
 
-  /* Send JSON and surface the server's own message on failure. */
-  async function send(method, url, body) {
-    const response = await fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+  const changesIn = (entry) => {
+    if (!entry.saved) return 0;
+    const now = entry.values().map(String);
+    let count = Math.abs(now.length - entry.saved.length);
+    now.forEach((value, i) => {
+      if (i < entry.saved.length && value !== entry.saved[i]) count += 1;
     });
-    if (response.status === 204) return null;
-    const parsed = await response.json().catch(() => null);
-    if (!response.ok) {
-      throw new Error(
-        parsed?.error?.message || RIDAL.upstreamMessage(response.status),
-      );
+    return count;
+  };
+
+  const saveBar = byId("save-bar");
+  let saving = false;
+
+  function showUnsaved() {
+    showSources();
+    const changed = new Map();
+    let total = 0;
+    for (const entry of forms) {
+      const count = changesIn(entry);
+      if (count) changed.set(entry.page, true);
+      total += count;
     }
-    return parsed;
-  }
-
-  /* Fill a <select> with profile names. `emptyLabel` names the "unset"
-   * choice, which is a real option rather than a placeholder: it clears
-   * the setting instead of storing the name of the fallback, which is what
-   * lets a later change to the layer below reach whoever never chose. */
-  function fillProfiles(select, emptyLabel, selected, sharedOnly) {
-    if (!select) return;
-    const options = [new Option(emptyLabel, "")];
-    for (const name of profiles) {
-      // A personal profile is one person's, so never the project's default.
-      if (sharedOnly && name.startsWith("personal-")) continue;
-      options.push(new Option(name, name));
+    for (const link of pageLinks) {
+      link.toggleAttribute("data-unsaved", changed.has(link.dataset.pageLink));
     }
-    select.replaceChildren(...options);
-    select.value = selected || "";
+    if (!saveBar || saving) return total;
+    saveBar.toggleAttribute("data-unsaved", total > 0);
+    byId("save-state").textContent = total
+      ? `${total} unsaved ${total === 1 ? "change" : "changes"}`
+      : shownPage === "members"
+        ? "Changes here apply at once"
+        : "All changes saved";
+    return total;
   }
 
-  /* Offered scales come from the server, so a stored value always has an
-   * entry to select.
-   *
-   * `emptyLabel` is what makes this a choice rather than a value (#176):
-   * every dropdown in "My settings" offers the layer below it -- "Project
-   * default" -- because that is how a person stops having an opinion, and
-   * it is what lets a later project change reach them. 1x used to be
-   * treated as the same thing as no preference, which made "I want 1x"
-   * unsayable in a project whose default was 2x.
-   *
-   * The project's own select passes no `emptyLabel`: under it is Ridal's
-   * built-in 1x, and an unset project default already shows as 1x. */
-  function fillScales(select, selected, emptyLabel) {
-    if (!select) return;
-    const options = emptyLabel === undefined ? [] : [new Option(emptyLabel, "")];
-    options.push(...xscales.map((s) => new Option(s.label, s.text)));
-    select.replaceChildren(...options);
-    select.value =
-      selected === null || selected === undefined
-        ? emptyLabel === undefined
-          ? "1"
-          : ""
-        : String(selected);
+  async function saveAll() {
+    if (saving || !saveBar) return;
+    const changed = forms.filter((entry) => changesIn(entry) > 0);
+    if (changed.length === 0) return;
+    clearError();
+    saving = true;
+    byId("save-state").textContent = "Saving…";
+    byId("save-settings").disabled = true;
+    let problem = null;
+    for (const entry of changed) {
+      try {
+        await entry.save();
+        entry.saved = entry.values().map(String);
+      } catch (error) {
+        // The rest are still tried: they are about other things, and stopping
+        // would leave it unclear which of them were saved.
+        problem ??= { entry, message: error.message };
+      }
+    }
+    saving = false;
+    byId("save-settings").disabled = false;
+    if (problem) {
+      if (problem.entry.page !== shownPage) {
+        stopFinding();
+        location.hash = problem.entry.page;
+        showPage(problem.entry.page);
+      }
+      showUnsaved();
+      showError(problem.message);
+      return;
+    }
+    await load();
+    byId("save-state").textContent = "Saved";
   }
 
-  /* Fill a <select> from the server's `{value, label}` list. `emptyLabel`,
-   * when given, is the "no choice" option -- a real entry rather than a
-   * placeholder, since choosing it clears the setting instead of storing
-   * the name of the fallback. */
-  function fillOptions(select, options, selected, emptyLabel) {
+  if (saveBar) {
+    byId("save-settings").addEventListener("click", saveAll);
+    byId("discard-settings").addEventListener("click", () => load());
+  }
+
+  /* A page with pending edits does not leave without asking. The same guard
+   * picker.js puts on unsaved picks, for the same reason: the work is in
+   * the page and nowhere else until Save. */
+  window.addEventListener("beforeunload", (event) => {
+    if (forms.some((entry) => changesIn(entry) > 0)) event.preventDefault();
+  });
+
+  /* Read the settings again after something that applied at once, and put
+   * back what was being edited. */
+  async function reload() {
+    const edited = [];
+    for (const entry of forms) {
+      if (!changesIn(entry)) continue;
+      for (const control of entry.form.querySelectorAll("[id]")) {
+        if (!control.matches("input, select, textarea")) continue;
+        edited.push([control.id, control.type === "checkbox" ? control.checked : control.value]);
+      }
+    }
+    const lists = { basemaps, overlays };
+    const listsChanged = ["basemap-form", "overlay-form"].some((id) => {
+      const entry = forms.find((one) => one.form.id === id);
+      return entry && changesIn(entry) > 0;
+    });
+    await load();
+    if (listsChanged) {
+      ({ basemaps, overlays } = lists);
+      renderBasemaps();
+      renderOverlays();
+    }
+    for (const [id, value] of edited) {
+      const control = byId(id);
+      if (!control) continue;
+      if (control.type === "checkbox") control.checked = value;
+      else control.value = value;
+    }
+    showUnsaved();
+  }
+
+  /* ---- Filling in ----------------------------------------------------- */
+
+  const setValue = (id, value) => {
+    const control = byId(id);
+    if (!control) return;
+    if (control.type === "checkbox") control.checked = value;
+    else control.value = value;
+  };
+
+  /* Fill a <select>. `empty` names the "unset" choice, which is a real
+   * option rather than a placeholder: choosing it clears the setting instead
+   * of storing the name of the fallback, which is what lets a later change
+   * to the layer below reach whoever never chose. */
+  function fill(id, options, selected, empty) {
+    const select = byId(id);
     if (!select) return;
-    const entries = emptyLabel === undefined ? [] : [new Option(emptyLabel, "")];
-    for (const option of options) {
-      entries.push(new Option(option.label, option.value));
+    const entries = empty === undefined ? [] : [new Option(empty, "")];
+    entries.push(...options.map(([value, label]) => new Option(label, value)));
+    const wanted = selected === null || selected === undefined ? "" : String(selected);
+    // A stored name that is no longer offered would otherwise show as the
+    // first option. The server already falls back, and this is the page to
+    // learn it on.
+    if (wanted && !entries.some((option) => option.value === wanted)) {
+      entries.push(new Option(`${wanted} (no longer offered)`, wanted));
     }
     select.replaceChildren(...entries);
-    select.value = selected || "";
+    select.value = wanted;
   }
 
-  /* A yes/no setting shown as a dropdown, so that "Project default" can be
+  const named = (names) => names.map((name) => [name, name.replace(/^personal-/, "")]);
+  const listed = (options) => options.map((option) => [option.value, option.label]);
+  const labelOf = (options, value, otherwise) =>
+    options.find((option) => String(option.value) === String(value))?.label || otherwise;
+
+  /* A yes/no setting shown as a dropdown, so that "as the project" can be
    * a third entry (#314): `true`/`false` as the option values, and "" for
-   * unset. */
-  function boolChoice(value) {
-    return value === true || value === false ? String(value) : "";
-  }
-
-  function parseBoolChoice(value) {
-    return value === "" ? null : value === "true";
-  }
-
-  /* The maps setting is a boolean with a third answer (#447): "listed"
+   * unset. The maps setting has a fourth answer, "listed" (#447), which
    * shows only the maps of groups with a listed radargram. */
-  function mapsChoice(value) {
-    return value === "listed" ? value : boolChoice(value);
-  }
+  const toChoice = (value) => (value === null || value === undefined ? "" : String(value));
+  const fromChoice = (value) =>
+    value === "" ? null : value === "true" ? true : value === "false" ? false : value;
+  const CHOICES = { "": "shown", true: "shown", false: "hidden", listed: "hidden where all are unlisted" };
 
-  function parseMapsChoice(value) {
-    return value === "listed" ? value : parseBoolChoice(value);
-  }
-
-  /* Fill a <select> with the basemaps that can be chosen. Named by `name`
-   * but valued by `id`, which is what a preference and the project default
-   * both store -- a rename must not silently repoint either. */
-  function fillBasemaps(select, emptyLabel, selected) {
-    if (!select) return;
-    const options = [new Option(emptyLabel, "")];
-    for (const map of offeredBasemaps) options.push(new Option(map.name, map.id));
-    select.replaceChildren(...options);
-    // A stored id the project no longer offers has no option to select, so
-    // the control would silently show the first one. Say so instead: the
-    // server is already falling back, and this is the page to learn it on.
-    if (selected && !offeredBasemaps.some((map) => map.id === selected)) {
-      select.appendChild(new Option(`${selected} (no longer offered)`, selected));
+  /* Beside a personal setting that is not the project's: a way back to it. */
+  function showSources() {
+    for (const cell of document.querySelectorAll("[data-source]")) {
+      const control = byId(cell.dataset.source);
+      if (!control || control.options.length === 0) continue;
+      if (control.value === "") {
+        cell.replaceChildren();
+        delete cell.dataset.shows;
+      } else if (cell.dataset.shows !== "own") {
+        const back = document.createElement("button");
+        back.type = "button";
+        back.className = "ui-link";
+        back.textContent = "Use the project’s";
+        back.addEventListener("click", () => {
+          control.value = "";
+          control.focus();
+          showUnsaved();
+        });
+        cell.replaceChildren(back);
+        cell.dataset.shows = "own";
+      }
     }
-    select.value = selected || "";
   }
 
-  function fillNames(select, names, selected) {
-    if (!select) return;
-    select.replaceChildren(...names.map((name) => new Option(name, name)));
-    if (selected) select.value = selected;
-  }
-
-  /* Read everything the page shows and redraw it.
-   *
-   * `keep` names a section whose in-memory list and unsaved marker must
-   * survive -- a save in one list-shaped section must not quietly replace
-   * the other section's pending edits with the server's older copy, and
-   * then clear the warning that said they were pending. The saved section
-   * always takes the server's answer, because that is what was just
-   * normalised and stored. */
-  async function load(keep) {
+  /* Read everything the page shows and redraw it. */
+  async function load() {
     clearError();
-    let settings;
     try {
       settings = await RIDAL.fetchJson(RIDAL.apiPath("settings"));
     } catch (error) {
@@ -247,131 +388,242 @@
       return;
     }
     canEditProject = Boolean(settings.can_edit_project);
-    canEditAccess = Boolean(settings.can_edit_access);
-    canAdminister = Boolean(settings.can_administer);
-    profiles = settings.profiles || [];
-    xscales = settings.xscales || [];
-    // The *offered* list always refreshes: both dropdowns are built from
-    // it, and a basemap just saved has to be selectable.
+    const { xscales = [], spacings = [], formats = [], profiles = [] } = settings;
     offeredBasemaps = settings.basemaps || [];
-    if (keep !== "basemaps-section") {
-      basemaps = settings.project_basemaps || [];
-      showBasemapProblems(settings.basemap_problems || []);
-    }
+    basemaps = structuredClone(settings.project_basemaps || []);
+    overlays = structuredClone(settings.overlays || []);
+    const shared = profiles.filter((name) => !name.startsWith("personal-"));
+    const overviews = [["auto", "Auto"], ...named(settings.overview_profiles || [])];
+    const scales = xscales.map((scale) => [scale.text, scale.label]);
+    const maps = offeredBasemaps.map((map) => [map.id, map.name]);
+    const theirs = (what) => `Project: ${what}`;
 
-    fillBasemaps(byId("my-basemap"), "Project default", settings.my_basemap);
-
-    fillBasemaps(byId("default-basemap"), "First in the list", settings.default_basemap);
-    const builtIn = byId("built-in-basemap");
-    if (builtIn) builtIn.checked = settings.built_in_basemap !== false;
-    renderBasemaps();
-
-    // A section showing what the server just answered with has nothing
-    // pending; one being kept keeps whatever state it had.
-    if (keep !== "basemaps-section") setUnsaved("basemaps-section", false);
-    if (keep !== "overlays-section") setUnsaved("overlays-section", false);
-
-    if (keep !== "overlays-section") {
-      overlays = settings.overlays || [];
-      showOverlayProblems(settings.overlay_problems || []);
-    }
-    renderOverlays();
-    spacings = settings.spacings || [];
-    formats = settings.formats || [];
-
-    fillProfiles(byId("my-profile"), "Project default", settings.my_profile);
-    storedMyProfile = settings.my_profile || null;
-    storedDefaultProfile = settings.default_profile || null;
-    fillScales(byId("my-xscale"), settings.my_xscale, "Project default");
-    // Absent means shown, which is what the viewer did before the toggle
-    // existed -- so only an explicit `false` unticks it.
-    const showPicks = byId("my-show-picks");
-    if (showPicks) showPicks.checked = settings.my_show_picks !== false;
-    // Only `true` is ever stored; absent means zoomed in.
-    const zoomedOut = byId("my-open-zoomed-out");
-    if (zoomedOut) zoomedOut.checked = settings.my_open_zoomed_out === true;
-    // Only `false` is ever stored; absent means shown.
-    const vertexTooltips = byId("my-show-vertex-tooltips");
-    if (vertexTooltips) {
-      vertexTooltips.checked = settings.my_show_vertex_tooltips !== false;
-    }
-    const myGroups = byId("my-show-group-radargrams");
-    if (myGroups) myGroups.value = boolChoice(settings.my_show_group_radargrams);
-    const myMaps = byId("my-show-group-maps");
-    if (myMaps) myMaps.value = mapsChoice(settings.my_show_group_maps);
-    fillOptions(byId("my-spacing"), spacings, settings.my_spacing, "Project default");
-    fillOptions(byId("my-format"), formats, settings.my_format, "Project default");
-
-    fillProfiles(
-      byId("default-profile"),
-      "Ridal default",
-      settings.default_profile,
-      true,
+    fill("my-profile", named(profiles), settings.my_profile, theirs(settings.default_profile || "default"));
+    fill(
+      "my-overview",
+      overviews,
+      settings.my_overview_profile,
+      theirs(settings.default_overview_profile || "Auto"),
     );
-    fillScales(byId("default-xscale"), settings.default_xscale);
-    fillOptions(byId("default-spacing"), spacings, settings.default_spacing, "Ridal default");
-    fillOptions(byId("default-format"), formats, settings.default_format, "Ridal default");
-    const defaultGroups = byId("default-show-group-radargrams");
-    if (defaultGroups) {
-      defaultGroups.value = boolChoice(settings.default_show_group_radargrams);
-    }
-    const defaultMaps = byId("default-show-group-maps");
-    if (defaultMaps) defaultMaps.value = mapsChoice(settings.default_show_group_maps);
-    for (const id of [
-      "default-profile",
-      "default-xscale",
-      "default-spacing",
-      "default-format",
-      "default-show-group-radargrams",
-      "default-show-group-maps",
+    fill(
+      "my-xscale",
+      scales,
+      settings.my_xscale,
+      theirs(labelOf(xscales, settings.default_xscale ?? 1, "1×")),
+    );
+    fill(
+      "my-basemap",
+      maps,
+      settings.my_basemap,
+      theirs((offeredBasemaps.find((map) => map.id === settings.default_basemap) || offeredBasemaps[0])?.name || "none"),
+    );
+    fill("my-spacing", listed(spacings), settings.my_spacing, theirs(labelOf(spacings, settings.default_spacing, spacings[0]?.label)));
+    fill("my-format", listed(formats), settings.my_format, theirs(labelOf(formats, settings.default_format, formats[0]?.label)));
+    for (const [id, value, theirsNow] of [
+      ["my-show-group-radargrams", settings.my_show_group_radargrams, settings.default_show_group_radargrams],
+      ["my-show-group-maps", settings.my_show_group_maps, settings.default_show_group_maps],
     ]) {
       const select = byId(id);
-      if (select) select.disabled = !canEditProject;
+      if (!select) continue;
+      select.options[0].textContent = theirs(CHOICES[toChoice(theirsNow)]);
+      select.value = toChoice(value);
     }
+    // Absent means shown, which is what the viewer did before the toggles
+    // existed, so only an explicit `false` unticks these two. Of zoomed out,
+    // only `true` is ever stored.
+    setValue("my-show-picks", settings.my_show_picks !== false);
+    setValue("my-show-vertex-tooltips", settings.my_show_vertex_tooltips !== false);
+    setValue("my-open-zoomed-out", settings.my_open_zoomed_out === true);
 
-    setStatus("settings-status", "");
-    setStatus("my-settings-status", "");
+    // A personal profile is one person's, so never the project's default.
+    fill("default-profile", named(shared), settings.default_profile, "Ridal: default");
+    fill("default-overview", overviews.slice(1), settings.default_overview_profile, "Auto");
+    fill("default-xscale", scales, settings.default_xscale ?? 1);
+    fill("default-spacing", listed(spacings), settings.default_spacing, `Ridal: ${spacings[0]?.label || ""}`);
+    fill("default-format", listed(formats), settings.default_format, `Ridal: ${formats[0]?.label || ""}`);
+    setValue("default-show-group-radargrams", toChoice(settings.default_show_group_radargrams));
+    setValue("default-show-group-maps", toChoice(settings.default_show_group_maps));
+
+    fill("default-basemap", maps, settings.default_basemap, "First in the list");
+    setValue("built-in-basemap", settings.built_in_basemap !== false);
+    showProblems("basemap-problems", "basemap", settings.basemap_problems || []);
+    showProblems("overlay-problems", "overlay", settings.overlay_problems || []);
+    renderBasemaps();
+    renderOverlays();
 
     // Storage (#173). `size_bytes`/`max_bytes` are only present for an
-    // operator or above, which is also exactly when the section is rendered.
-    const storageUsed = byId("storage-used");
-    if (storageUsed) storageUsed.textContent = formatBytes(settings.size_bytes);
-    const storageCap = byId("storage-cap");
-    if (storageCap) storageCap.textContent = formatBytes(settings.max_bytes);
-    const storageMax = byId("storage-max");
-    if (storageMax) {
-      storageMax.value =
+    // operator or above, which is also exactly when the page is rendered.
+    if (byId("storage-used")) {
+      byId("storage-used").textContent = formatBytes(settings.size_bytes);
+      byId("storage-cap").textContent = formatBytes(settings.max_bytes);
+      byId("storage-meter").style.setProperty(
+        "--part",
+        `${Math.min(100, (100 * settings.size_bytes) / settings.max_bytes || 0)}%`,
+      );
+      setValue(
+        "storage-max",
         settings.max_bytes === null || settings.max_bytes === undefined
           ? ""
-          : String(Math.round((settings.max_bytes / GIB) * 100) / 100);
+          : String(Math.round((settings.max_bytes / GIB) * 100) / 100),
+      );
     }
-    setStatus("storage-status", "");
 
     // Description (#285). Only present for an administrator, which is also
-    // when the section is rendered.
-    const descriptionShort = byId("description-short");
-    if (descriptionShort) descriptionShort.value = settings.description || "";
-    const descriptionLong = byId("description-long");
-    if (descriptionLong) descriptionLong.value = settings.description_long || "";
-    setStatus("description-status", "");
+    // when the form is rendered.
+    setValue("description-short", settings.description || "");
+    setValue("description-long", settings.description_long || "");
 
     await loadMyRenderProfiles();
-    if (canEditProject) await loadRenderProfiles(settings);
-    if (canEditAccess) await loadMembers();
+    if (canEditProject) await loadRenderProfiles();
+    if (settings.can_edit_access) await loadMembers(true);
+    remember();
   }
 
-  /* --- My render profiles (#183) -------------------------------------------
+  /* ---- Saving --------------------------------------------------------- */
+
+  /* The theme is a site-wide, personal setting (#214), so it has its own
+   * endpoint. Under `ridal gui` the site is this one project, and the same
+   * endpoint keeps the theme with it. */
+  const siteTheme = byId("site-theme");
+  const drawTheme = (theme) => {
+    if (theme) document.documentElement.dataset.theme = theme;
+    else delete document.documentElement.dataset.theme;
+  };
+  register("my-site-settings-form", "mine", async () => {
+    const saved = await send("PUT", RIDAL.siteApiPath("site", "preferences"), {
+      theme: siteTheme.value || null,
+    });
+    savedTheme = saved.theme || "";
+  });
+  /* Shown at once, since it is chosen by looking; Discard puts it back. */
+  let savedTheme = siteTheme ? siteTheme.value : "";
+  if (siteTheme) {
+    siteTheme.addEventListener("change", () => drawTheme(siteTheme.value));
+    byId("discard-settings").addEventListener("click", () => {
+      siteTheme.value = savedTheme;
+      drawTheme(savedTheme);
+    });
+  }
+
+  register("my-settings-form", "mine", async () => {
+    const saved = await send("PUT", RIDAL.apiPath("preferences"), {
+      render_profile: byId("my-profile").value || null,
+      overview_profile: byId("my-overview").value || null,
+      x_scale: Number(byId("my-xscale").value) || null,
+      show_picks: byId("my-show-picks").checked,
+      open_zoomed_out: byId("my-open-zoomed-out").checked,
+      show_vertex_tooltips: byId("my-show-vertex-tooltips").checked,
+      show_group_radargrams: fromChoice(byId("my-show-group-radargrams").value),
+      show_group_maps: fromChoice(byId("my-show-group-maps").value),
+      level2_spacing: byId("my-spacing").value || null,
+      level2_format: byId("my-format").value || null,
+      basemap: byId("my-basemap").value || null,
+    });
+    if ((saved.render_profile || null) !== (settings.my_profile || null)) dropProfileOverride();
+  });
+
+  if (!byId("default-profile")?.disabled) {
+    register("settings-form", "defaults", async () => {
+      const saved = await send("PUT", RIDAL.apiPath("settings"), {
+        default_profile: byId("default-profile").value || null,
+        default_overview_profile: byId("default-overview").value || null,
+        default_xscale: Number(byId("default-xscale").value) || null,
+        default_spacing: byId("default-spacing").value || null,
+        default_format: byId("default-format").value || null,
+        default_show_group_radargrams: fromChoice(byId("default-show-group-radargrams").value),
+        default_show_group_maps: fromChoice(byId("default-show-group-maps").value),
+      });
+      if ((saved.default_profile || null) !== (settings.default_profile || null)) {
+        dropProfileOverride();
+      }
+    });
+  }
+
+  register("storage-form", "storage", async () => {
+    const raw = byId("storage-max").value.trim();
+    const bytes = raw === "" ? null : Math.round(Number(raw) * GIB);
+    if (bytes !== null && (!Number.isFinite(bytes) || bytes < 0)) {
+      throw new Error("The size limit must be a number of gigabytes, or empty for Ridal’s own.");
+    }
+    await send("PUT", RIDAL.apiPath("settings"), { max_bytes: bytes });
+  });
+
+  register("description-form", "description", () =>
+    send("PUT", RIDAL.apiPath("settings"), {
+      description: byId("description-short").value,
+      description_long: byId("description-long").value,
+    }),
+  );
+
+  /* ---- Render profiles (#183) ----------------------------------------- *
    *
-   * The caller's personal profiles, each with a Delete button. Listed even
-   * while the project does not allow them: they are kept then, unused, and
-   * this is the one place left to clear them out. */
-  const myProfilesBox = byId("my-render-profiles");
-  const MY_PROFILES_NOTE = myProfilesBox
-    ? byId("my-render-profiles-note").innerHTML
-    : "";
+   * The built-ins, each with whether it is offered, then the project's own,
+   * each with the overview profile that goes with it and a Delete button. A
+   * delete applies at once, since it asks first. */
+
+  /* What the colours of a profile look like, from its weakest to its
+   * strongest. */
+  function ramp(profile) {
+    const bar = document.createElement("span");
+    bar.className = "ui-ramp";
+    const colour = (rgb) => `rgb(${rgb.join(" ")})`;
+    const stops = profile.colormap?.stops || [
+      { position: 0, color: [0, 0, 0] },
+      { position: 1, color: [255, 255, 255] },
+    ];
+    bar.style.setProperty(
+      "--ramp",
+      `linear-gradient(to right, ${stops
+        .map((stop) => `${colour(stop.color)} ${Math.round(stop.position * 1000) / 10}%`)
+        .join(", ")})`,
+    );
+    return bar;
+  }
+
+  const cell = (...content) => {
+    const td = document.createElement("td");
+    td.append(...content);
+    return td;
+  };
+
+  const groupRow = (text, columns) => {
+    const row = document.createElement("tr");
+    row.className = "ui-table__group";
+    const td = document.createElement("td");
+    td.colSpan = columns;
+    td.textContent = text;
+    row.append(td);
+    return row;
+  };
+
+  /* A list of the profiles that may draw overviews, with what leaving it
+   * alone means first. */
+  function overviewSelect(profile, empty) {
+    const select = document.createElement("select");
+    select.dataset.overviewOf = profile.name;
+    select.id = `overview-of-${profile.name}`;
+    select.setAttribute("aria-label", `Overview profile of ${profile.name}`);
+    select.autocomplete = "off";
+    select.append(new Option(empty, ""));
+    for (const [value, label] of named(settings.overview_profiles || [])) {
+      if (value !== profile.name) select.append(new Option(label, value));
+    }
+    select.value = profile.thumbnail_profile || "";
+    return select;
+  }
+
+  const removeButton = (label, onClick) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "ui-link ui-link--danger";
+    button.textContent = label;
+    button.addEventListener("click", onClick);
+    return button;
+  };
 
   async function loadMyRenderProfiles() {
-    if (!myProfilesBox) return;
+    const table = byId("my-render-profiles-table");
+    if (!table) return;
     let list;
     try {
       list = await RIDAL.fetchJson(RIDAL.apiPath("preferences", "render-profiles"));
@@ -380,75 +632,34 @@
       return;
     }
     const note = byId("my-render-profiles-note");
-    if (list.allowed) {
-      note.innerHTML = MY_PROFILES_NOTE;
-    } else {
-      note.textContent =
-        "This project does not let people keep render profiles of their own at " +
+    note.dataset.allowed ??= note.textContent;
+    note.textContent = list.allowed
+      ? note.dataset.allowed
+      : "This project does not let people keep render profiles of their own at " +
         "the moment. Yours are kept, unused, and come back if an operator " +
         "allows them again.";
-    }
-    const body = byId("my-render-profiles-table").querySelector("tbody");
-    const rows = (list.profiles || []).map((profile) => {
-      const row = document.createElement("tr");
-      const name = document.createElement("td");
-      name.textContent = profile.name.replace(/^personal-/, "");
-      const thumbnails = document.createElement("td");
-      thumbnails.textContent = profile.thumbnail_profile || "Project default";
-      const action = document.createElement("td");
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.textContent = "Delete";
-      remove.addEventListener("click", () => deleteMyRenderProfile(profile.name));
-      action.appendChild(remove);
-      row.append(name, thumbnails, action);
-      return row;
-    });
-    if (rows.length === 0) {
-      const row = document.createElement("tr");
-      const cell = document.createElement("td");
-      cell.colSpan = 3;
-      cell.className = "hint";
-      cell.textContent = "None yet.";
-      row.appendChild(cell);
-      rows.push(row);
-    }
-    body.replaceChildren(...rows);
+    const profiles = list.profiles || [];
+    personalProfiles = new Map(profiles.map((profile) => [profile.name, profile]));
+    table.closest(".table-scroll").hidden = profiles.length === 0;
+    table.querySelector("tbody").replaceChildren(
+      ...profiles.map((profile) => {
+        const row = document.createElement("tr");
+        const bare = profile.name.replace(/^personal-/, "");
+        row.append(
+          cell(bare),
+          cell(ramp(profile)),
+          cell(overviewSelect(profile, "As the project’s viewer profile")),
+          cell(removeButton("Delete…", () => deleteRenderProfile(profile.name, bare, ["preferences", "render-profiles"]))),
+        );
+        return row;
+      }),
+    );
   }
 
-  async function deleteMyRenderProfile(name) {
-    const bare = name.replace(/^personal-/, "");
-    if (
-      !window.confirm(
-        `Delete your render profile "${bare}"? Pages and settings that use it ` +
-          "fall back to the next profile they would have used.",
-      )
-    ) {
-      return;
-    }
-    clearError();
-    try {
-      await send("DELETE", RIDAL.apiPath("preferences", "render-profiles", name));
-    } catch (error) {
-      showError(error.message);
-      return;
-    }
-    await load();
-    setStatus("my-render-profiles-status", `Deleted ${bare}.`);
-  }
-
-  /* --- Render profiles (#183) ----------------------------------------------
-   *
-   * The built-ins, each with whether it is offered, and the project's own,
-   * each with a Delete button. Hiding is saved with the switch for personal
-   * profiles by the section's own button, as `hidden_profiles` and
-   * `personal_profiles`; a delete applies at once, since it asks first. */
-  const profilesForm = byId("render-profiles-form");
-
-  async function loadRenderProfiles(settings) {
-    if (!profilesForm) return;
-    const personal = byId("personal-profiles");
-    personal.checked = settings.personal_profiles !== false;
+  async function loadRenderProfiles() {
+    const table = byId("render-profiles-table");
+    if (!table) return;
+    setValue("personal-profiles", settings.personal_profiles !== false);
     let list;
     try {
       list = await RIDAL.fetchJson(RIDAL.apiPath("render-profiles"));
@@ -456,50 +667,58 @@
       showError(`Could not load the render profiles: ${error.message}`);
       return;
     }
-    const body = byId("render-profiles-table").querySelector("tbody");
-    body.replaceChildren();
-    for (const profile of list.profiles) {
-      if (profile.scope === "personal") continue;
-      body.appendChild(renderProfileRow(profile, profile.name === list.default));
+    renderProfiles = new Map(list.profiles.map((profile) => [profile.name, profile]));
+    const own = list.profiles.filter((profile) => profile.scope === "project");
+    const builtIn = list.profiles.filter((profile) => profile.scope === "built_in");
+    const rows = [];
+    if (own.length) {
+      rows.push(groupRow("The project’s own", 5));
+      rows.push(...own.map((profile) => renderProfileRow(profile, profile.name === list.default)));
     }
-    setStatus("render-profiles-status", "");
+    rows.push(groupRow("Built in", 5));
+    rows.push(...builtIn.map((profile) => renderProfileRow(profile, profile.name === list.default)));
+    table.querySelector("tbody").replaceChildren(...rows);
   }
 
   function renderProfileRow(profile, isDefault) {
     const row = document.createElement("tr");
-    const name = document.createElement("td");
-    name.textContent = isDefault ? `${profile.name} (default)` : profile.name;
-    const kind = document.createElement("td");
-    kind.textContent = profile.scope === "built_in" ? "Built-in" : "Project";
-    const offered = document.createElement("td");
-    const action = document.createElement("td");
+    const name = cell(profile.name);
+    if (isDefault) {
+      const note = document.createElement("small");
+      note.textContent = "The default";
+      name.append(note);
+    }
+    row.append(name, cell(ramp(profile)));
     if (profile.scope === "built_in") {
       const box = document.createElement("input");
       box.type = "checkbox";
       box.dataset.profile = profile.name;
+      box.id = `offer-${profile.name}`;
+      box.autocomplete = "off";
       box.checked = !profile.hidden;
       box.disabled = isDefault;
       if (isDefault) box.title = "The default is always offered.";
       box.setAttribute("aria-label", `Offer ${profile.name}`);
-      offered.appendChild(box);
+      row.append(
+        cell(profile.overview_profile === profile.name ? "Itself" : profile.overview_profile),
+        cell(box),
+        cell(),
+      );
     } else {
-      offered.textContent = "Yes";
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.textContent = "Delete";
+      const remove = removeButton("Delete…", () =>
+        deleteRenderProfile(profile.name, profile.name, ["render-profiles"]),
+      );
       remove.disabled = isDefault;
       if (isDefault) remove.title = "Choose another default before deleting this one.";
-      remove.addEventListener("click", () => deleteRenderProfile(profile.name));
-      action.appendChild(remove);
+      row.append(cell(overviewSelect(profile, "Itself")), cell("Yes"), cell(remove));
     }
-    row.append(name, kind, offered, action);
     return row;
   }
 
-  async function deleteRenderProfile(name) {
+  async function deleteRenderProfile(name, label, path) {
     if (
       !window.confirm(
-        `Delete the render profile "${name}"? Links and settings that name it ` +
+        `Delete the render profile "${label}"? Links and settings that name it ` +
           "fall back to the next profile they would have used.",
       )
     ) {
@@ -507,632 +726,281 @@
     }
     clearError();
     try {
-      await send("DELETE", RIDAL.apiPath("render-profiles", name));
+      await send("DELETE", RIDAL.apiPath(...path, name));
     } catch (error) {
       showError(error.message);
       return;
     }
-    await load();
+    await reload();
   }
 
-  if (profilesForm) {
-    profilesForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      clearError();
-      setStatus("render-profiles-status", "Saving…");
-      const hidden = [...profilesForm.querySelectorAll("input[data-profile]")]
+  /* A profile is stored whole, so the one the list has is sent back with the
+   * new overview profile in it. */
+  async function saveOverviews(form, profiles, path) {
+    for (const select of form.querySelectorAll("select[data-overview-of]")) {
+      const profile = profiles.get(select.dataset.overviewOf);
+      if (!profile || (profile.thumbnail_profile || "") === select.value) continue;
+      const { scope, hidden, overview_profile, ...stored } = profile;
+      await send("PUT", RIDAL.apiPath(...path, profile.name), {
+        ...stored,
+        thumbnail_profile: select.value || null,
+      });
+      profile.thumbnail_profile = select.value || null;
+    }
+  }
+
+  register("my-render-profiles", "mine", () =>
+    saveOverviews(byId("my-render-profiles"), personalProfiles, ["preferences", "render-profiles"]),
+  );
+
+  register("render-profiles-form", "render-profiles", async () => {
+    const form = byId("render-profiles-form");
+    await saveOverviews(form, renderProfiles, ["render-profiles"]);
+    await send("PUT", RIDAL.apiPath("settings"), {
+      hidden_profiles: [...form.querySelectorAll("input[data-profile]")]
         .filter((box) => !box.checked)
-        .map((box) => box.dataset.profile);
-      try {
-        await send("PUT", RIDAL.apiPath("settings"), {
-          hidden_profiles: hidden,
-          personal_profiles: byId("personal-profiles").checked,
-        });
-      } catch (error) {
-        showError(error.message);
-        setStatus("render-profiles-status", "");
-        return;
-      }
-      await load();
-      setStatus("render-profiles-status", "Saved to ridal.toml");
+        .map((box) => box.dataset.profile),
+      personal_profiles: byId("personal-profiles").checked,
     });
-  }
+  });
 
-  /* The theme is a site-wide, personal setting (#214), so it has its own
-   * form and its own endpoint. "My project settings" carries the rest.
-   * Under `ridal gui` the site is this one project, and the same endpoint
-   * keeps the theme with it. */
-  const siteSettingsForm = byId("my-site-settings-form");
-  if (siteSettingsForm) {
-    siteSettingsForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      clearError();
-      setStatus("site-settings-status", "Saving…");
-      const theme = byId("site-theme").value || null;
-      try {
-        const saved = await send(
-          "PUT",
-          RIDAL.siteApiPath("site", "preferences"),
-          { theme },
-        );
-        if (saved.theme) {
-          document.documentElement.dataset.theme = saved.theme;
-        } else {
-          delete document.documentElement.dataset.theme;
-        }
-        setStatus("site-settings-status", "Saved");
-      } catch (error) {
-        showError(error.message);
-        setStatus("site-settings-status", "");
-      }
-    });
-  }
-
-  if (myForm) {
-    myForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      clearError();
-      setStatus("my-settings-status", "Saving…");
-      // The theme is set in "My site settings", so this body never mentions
-      // it and a save here leaves the theme alone.
-      const body = {
-        render_profile: byId("my-profile").value || null,
-        x_scale: Number(byId("my-xscale").value) || null,
-        show_picks: byId("my-show-picks").checked,
-        open_zoomed_out: byId("my-open-zoomed-out").checked,
-        show_vertex_tooltips: byId("my-show-vertex-tooltips").checked,
-        show_group_radargrams: parseBoolChoice(byId("my-show-group-radargrams").value),
-        show_group_maps: parseMapsChoice(byId("my-show-group-maps").value),
-        level2_spacing: byId("my-spacing").value || null,
-        level2_format: byId("my-format").value || null,
-        basemap: byId("my-basemap").value || null,
-      };
-      try {
-        const saved = await send("PUT", RIDAL.apiPath("preferences"), body);
-        byId("my-profile").value = saved.render_profile || "";
-        if ((saved.render_profile || null) !== storedMyProfile) dropProfileOverride();
-        storedMyProfile = saved.render_profile || null;
-        // Read back as sent, including an explicit 1x -- and as "Project
-        // default" when it was cleared.
-        byId("my-xscale").value = saved.x_scale ? String(saved.x_scale) : "";
-        byId("my-show-picks").checked = saved.show_picks !== false;
-        byId("my-open-zoomed-out").checked = saved.open_zoomed_out === true;
-        byId("my-show-vertex-tooltips").checked =
-          saved.show_vertex_tooltips !== false;
-        byId("my-show-group-radargrams").value = boolChoice(saved.show_group_radargrams);
-        byId("my-show-group-maps").value = mapsChoice(saved.show_group_maps);
-        byId("my-spacing").value = saved.level2_spacing || "";
-        byId("my-format").value = saved.level2_format || "";
-        byId("my-basemap").value = saved.basemap || "";
-        setStatus("my-settings-status", "Saved");
-      } catch (error) {
-        showError(error.message);
-        setStatus("my-settings-status", "");
-      }
-    });
-  }
-
-  if (projectForm) {
-    projectForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (!canEditProject) return;
-      clearError();
-      setStatus("settings-status", "Saving…");
-      try {
-        const saved = await send("PUT", RIDAL.apiPath("settings"), {
-          default_profile: byId("default-profile").value || null,
-          default_xscale: Number(byId("default-xscale").value) || null,
-          default_spacing: byId("default-spacing").value || null,
-          default_format: byId("default-format").value || null,
-          default_show_group_radargrams: parseBoolChoice(
-            byId("default-show-group-radargrams").value,
-          ),
-          default_show_group_maps: parseMapsChoice(byId("default-show-group-maps").value),
-        });
-        byId("default-profile").value = saved.default_profile || "";
-        if ((saved.default_profile || null) !== storedDefaultProfile) dropProfileOverride();
-        storedDefaultProfile = saved.default_profile || null;
-        byId("default-xscale").value = String(saved.default_xscale || 1);
-        // Both are stored as absent when they are the neutral answer, so
-        // they read back as the "Ridal default" option rather than as the
-        // value that was sent.
-        byId("default-spacing").value = saved.default_spacing || "";
-        byId("default-format").value = saved.default_format || "";
-        byId("default-show-group-radargrams").value = boolChoice(
-          saved.default_show_group_radargrams,
-        );
-        byId("default-show-group-maps").value = mapsChoice(saved.default_show_group_maps);
-        // Naming the file is the point: the change lands somewhere the user
-        // can go and look at, which is not obvious from a dropdown.
-        setStatus("settings-status", "Saved to ridal.toml");
-      } catch (error) {
-        showError(error.message);
-        setStatus("settings-status", "");
-      }
-    });
-  }
-
-  /* The project size cap (#173). Its own form so a save sends only
-   * `max_bytes` and cannot disturb the render defaults the form above is
-   * editing. The server checks `admin` separately; this merely hides the
-   * control from an operator who could not use it. */
-  if (storageForm) {
-    storageForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (!canEditAccess) return;
-      clearError();
-      setStatus("storage-status", "Saving\u2026");
-      const raw = byId("storage-max").value.trim();
-      const bytes = raw === "" ? null : Math.round(Number(raw) * GIB);
-      if (bytes !== null && (!Number.isFinite(bytes) || bytes < 0)) {
-        showError(
-          "The size limit must be a number of gigabytes, or empty for the " +
-            "built-in default.",
-        );
-        setStatus("storage-status", "");
-        return;
-      }
-      try {
-        const saved = await send("PUT", RIDAL.apiPath("settings"), {
-          max_bytes: bytes,
-        });
-        byId("storage-used").textContent = formatBytes(saved.size_bytes);
-        byId("storage-cap").textContent = formatBytes(saved.max_bytes);
-        byId("storage-max").value = String(
-          Math.round((saved.max_bytes / GIB) * 100) / 100,
-        );
-        setStatus("storage-status", "Saved to ridal.toml");
-      } catch (error) {
-        showError(error.message);
-        setStatus("storage-status", "");
-      }
-    });
-  }
-
-  /* The project description (#285). Its own form so a save sends only the
-   * two description keys and cannot disturb the forms around it. The server
-   * checks `admin` separately; this merely hides the control from an
-   * operator who could not use it. */
-  const descriptionForm = byId("description-form");
-  if (descriptionForm) {
-    descriptionForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (!canAdminister) return;
-      clearError();
-      setStatus("description-status", "Saving\u2026");
-      try {
-        const saved = await send("PUT", RIDAL.apiPath("settings"), {
-          description: byId("description-short").value,
-          description_long: byId("description-long").value,
-        });
-        // An emptied box is stored as absent, so it reads back empty.
-        byId("description-short").value = saved.description || "";
-        byId("description-long").value = saved.description_long || "";
-        setStatus("description-status", "Saved to ridal.toml");
-      } catch (error) {
-        showError(error.message);
-        setStatus("description-status", "");
-      }
-    });
-  }
+  /* ---- Basemaps and overlays (#177) ----------------------------------- *
+   *
+   * Two lists held here, edited in place and sent whole: a half-typed tile
+   * address saved field by field would be refused on the way, and the
+   * default can name a basemap that is only being added now. */
 
   /* Show, in the id box's placeholder, the id a name would produce.
    *
    * The id is how a stored preference and the project default refer to an
    * entry, so it has to exist -- but almost nobody wants to think about it,
-   * and "OpenStreetMap" answers it already. The box is therefore optional
-   * and greyed with what will be used, rather than required and empty.
-   *
-   * `RIDAL.slugify` is the twin of the rule Ridal already derives ids by,
-   * so what is shown here is what gets stored. */
+   * and "OpenStreetMap" answers it already. `RIDAL.slugify` is the twin of
+   * the rule Ridal already derives ids by, so what is shown is what gets
+   * stored. */
   function updateDerivedId(form) {
-    const derived = RIDAL.slugify(form.elements.name.value);
-    form.elements.id.placeholder = derived || "id";
+    form.elements.id.placeholder = RIDAL.slugify(form.elements.name.value) || "id";
   }
 
-  /* The id to store for a newly added entry: what was typed, or what the
-   * name derives to. */
-  function chosenId(form) {
-    return form.elements.id.value.trim() || RIDAL.slugify(form.elements.name.value);
-  }
-
-  /* ---- Basemaps (#177) ----------------------------------------------- *
-   *
-   * Edited as a list held here and sent whole, rather than saved field by
-   * field the way the layers page does: a half-typed tile URL saved on blur
-   * would be refused by the server on every keystroke that left a box, and
-   * the default below can name a basemap that is only being added now.
-   */
-
-  function showBasemapProblems(problems) {
-    const box = byId("basemap-problems");
+  function showProblems(boxId, what, problems) {
+    const box = byId(boxId);
     if (!box) return;
+    box.hidden = problems.length === 0;
     if (problems.length === 0) {
-      box.hidden = true;
       box.replaceChildren();
       return;
     }
     const intro = document.createElement("p");
     intro.textContent =
       problems.length === 1
-        ? "One basemap in ridal.toml cannot be used, so it is not offered:"
-        : `${problems.length} basemaps in ridal.toml cannot be used, so they are not offered:`;
+        ? `One ${what} in ridal.toml cannot be used, so it is not drawn:`
+        : `${problems.length} ${what}s in ridal.toml cannot be used, so they are not drawn:`;
     const list = document.createElement("ul");
     for (const problem of problems) {
       const item = document.createElement("li");
       item.textContent = problem;
-      list.appendChild(item);
+      list.append(item);
     }
     box.replaceChildren(intro, list);
-    box.hidden = false;
   }
 
-  /* One labelled input, bound to `field` on `map`. `parse` turns the typed
-   * text into what the API takes; an empty box always means "unset", which
-   * is what lets a basemap fall back to Ridal's defaults rather than
-   * storing them. */
-  function basemapField(map, field, label, options) {
-    const { parse = (value) => value || undefined, type = "text", size } = options || {};
-    const wrapper = document.createElement("label");
-    wrapper.appendChild(document.createTextNode(label));
-    const input = document.createElement("input");
-    input.type = type;
-    input.value = map[field] === undefined || map[field] === null ? "" : String(map[field]);
-    if (size) input.size = size;
-    if (type === "number") input.className = "narrow-number";
-    input.disabled = !canEditProject;
-    input.setAttribute("aria-label", `${label} for ${map.id}`);
-    input.addEventListener("change", () => {
-      map[field] = parse(input.value.trim());
-      setUnsaved("basemaps-section", true);
-    });
-    wrapper.appendChild(input);
-    return wrapper;
-  }
-
+  const text = (value) => value || undefined;
   const wholeNumber = (value) => (value === "" ? undefined : Number(value));
+  const BASEMAP_FIELDS = [
+    ["name", "Name"],
+    ["url", "Address"],
+    ["attribution", "Attribution"],
+    ["attribution_url", "Attribution link"],
+    ["max_zoom", "Deepest zoom", { type: "number", parse: wholeNumber }],
+    ["tile_size", "Tile size", { type: "number", parse: wholeNumber }],
+    ["zoom_offset", "Zoom offset", { type: "number", parse: wholeNumber }],
+    ["subdomains", "Subdomains"],
+  ];
+  // The two popup fields are named after what they hold: whoever fills them
+  // in is reading their own GeoJSON's property names.
+  const OVERLAY_FIELDS = [
+    ["name", "Name"],
+    ["url", "Address"],
+    ["name_field", "Popup title from", { placeholder: "name" }],
+    ["description_field", "Popup text from", { placeholder: "description" }],
+    ["color", "Colour", { type: "color", fallback: "#3aa3e3" }],
+  ];
 
-  function basemapCard(map, index) {
-    const card = document.createElement("fieldset");
-    card.className = "basemap-card";
+  /* One entry of a list, folded, with a field for each thing it holds. An
+   * emptied box always means "unset", which is what lets a basemap fall back
+   * to Ridal's defaults rather than storing them. */
+  function listItem(entry, fields, remove) {
+    const item = document.createElement("details");
+    item.className = "ui-panel";
+    item.open = entry === openItem;
+    const summary = document.createElement("summary");
+    summary.className = "ui-panel__title";
+    const name = document.createElement("b");
+    const where = document.createElement("span");
+    where.className = "ui-muted settings-address";
+    const title = () => {
+      name.textContent = entry.name || entry.id;
+      where.textContent = entry.url || "";
+    };
+    title();
+    summary.append(name, where);
 
-    const legend = document.createElement("legend");
+    const body = document.createElement("div");
+    body.className = "ui-panel__body ui-pairs";
+    for (const [field, label, options = {}] of fields) {
+      const { type = "text", parse = text, placeholder, fallback } = options;
+      const input = document.createElement("input");
+      input.id = `${entry.id}-${field}`;
+      input.type = type;
+      input.className = type === "number" ? "ui-input ui-input--short" : "ui-input";
+      input.value = String(entry[field] ?? fallback ?? "");
+      input.autocomplete = "off";
+      if (placeholder) input.placeholder = placeholder;
+      input.disabled = !canEditProject;
+      input.addEventListener("input", () => {
+        entry[field] = parse(input.value.trim());
+        title();
+      });
+      const caption = document.createElement("label");
+      caption.htmlFor = input.id;
+      caption.textContent = label;
+      body.append(caption, input);
+    }
+    const idLabel = document.createElement("span");
+    idLabel.textContent = "ID";
     const id = document.createElement("code");
     // Immutable, for the same reason a layer id is: this string is what a
     // person's saved preference and the project default point at.
-    id.textContent = map.id;
-    legend.appendChild(id);
-    card.appendChild(legend);
-
-    const fields = document.createElement("div");
-    fields.className = "add-layer-fields";
-    fields.append(
-      basemapField(map, "name", "Name"),
-      basemapField(map, "url", "Address", { size: 42 }),
-      basemapField(map, "attribution", "Attribution"),
-      basemapField(map, "attribution_url", "Attribution link", { size: 28 }),
-      basemapField(map, "tile_size", "Tile size", { type: "number", parse: wholeNumber }),
-      basemapField(map, "max_zoom", "Max zoom", { type: "number", parse: wholeNumber }),
-      basemapField(map, "zoom_offset", "Zoom offset", { type: "number", parse: wholeNumber }),
-      basemapField(map, "subdomains", "Subdomains"),
-    );
-    card.appendChild(fields);
-
+    id.textContent = entry.id;
+    body.append(idLabel, id);
     if (canEditProject) {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "danger";
-      remove.textContent = "Remove";
-      remove.addEventListener("click", () => {
-        basemaps.splice(index, 1);
-        renderBasemaps();
-        setUnsaved("basemaps-section", true);
-        setStatus("basemap-status", "Removed — not saved yet");
+      const button = removeButton("Remove", () => {
+        remove();
+        showUnsaved();
       });
-      card.appendChild(remove);
+      const place = document.createElement("div");
+      place.className = "ui-pairs__wide";
+      place.append(button);
+      body.append(place);
     }
-
-    return card;
+    item.append(summary, body);
+    return item;
   }
 
-  function renderBasemaps() {
-    const list = byId("basemaps-list");
+  /* The entry just added, so it is drawn open. */
+  let openItem = null;
+
+  function renderList(listId, entries, fields, none, redraw) {
+    const list = byId(listId);
     if (!list) return;
-    if (basemaps.length === 0) {
+    if (entries.length === 0) {
       const note = document.createElement("p");
-      note.className = "hint";
-      note.textContent =
-        "This project defines no basemaps of its own, so the maps draw on " +
-        "Ridal's built-in ESRI World Imagery.";
+      note.className = "ui-hint settings-note";
+      note.textContent = none;
       list.replaceChildren(note);
       return;
     }
-    list.replaceChildren(...basemaps.map(basemapCard));
+    list.replaceChildren(
+      ...entries.map((entry, index) =>
+        listItem(entry, fields, () => {
+          entries.splice(index, 1);
+          redraw();
+        }),
+      ),
+    );
   }
 
-  const addBasemapForm = byId("add-basemap");
-  if (addBasemapForm) {
-    addBasemapForm.elements.name.addEventListener("input", () =>
-      updateDerivedId(addBasemapForm),
+  const renderBasemaps = () =>
+    renderList(
+      "basemaps-list",
+      basemaps,
+      BASEMAP_FIELDS,
+      "None of the project’s own, so the maps draw on ESRI World Imagery, which comes with Ridal.",
+      renderBasemaps,
     );
-    addBasemapForm.addEventListener("submit", (event) => {
+  const renderOverlays = () =>
+    renderList("overlays-list", overlays, OVERLAY_FIELDS, "None yet.", renderOverlays);
+
+  function setUpAdding(formId, what, entries, redraw) {
+    const form = byId(formId);
+    if (!form) return;
+    form.elements.name.addEventListener("input", () => updateDerivedId(form));
+    form.addEventListener("submit", (event) => {
       event.preventDefault();
       clearError();
-      const name = addBasemapForm.elements.name.value.trim();
-      const url = addBasemapForm.elements.url.value.trim();
-      const id = chosenId(addBasemapForm);
+      const name = form.elements.name.value.trim();
+      const url = form.elements.url.value.trim();
+      const id = form.elements.id.value.trim() || RIDAL.slugify(name);
       if (!name || !url) {
-        showError("A basemap needs a name and an address.");
+        showError(`Write a name and an address for the ${what}.`);
         return;
       }
       if (!id) {
         // Only reachable from a name with no letters or digits in it at
         // all, where there is nothing to derive an id from.
-        showError(
-          `No id could be derived from "${name}". Type one in the Id box.`,
-        );
+        showError(`No ID could be made from "${name}". Type one in the ID box.`);
         return;
       }
-      if (basemaps.some((map) => map.id === id)) {
-        showError(`This project already has a basemap called '${id}'.`);
+      if (entries().some((entry) => entry.id === id)) {
+        showError(`This project already has the ID '${id}' among its ${what}s.`);
         return;
       }
-      basemaps.push({ id, name, url });
-      addBasemapForm.reset();
-      updateDerivedId(addBasemapForm);
-      renderBasemaps();
-      // Added to the list, not to the project: the server has not seen it
-      // yet, and saying so is the difference between a pending edit and a
-      // save that silently did not happen.
-      setUnsaved("basemaps-section", true);
-      setStatus("basemap-status", "Added — press Save basemaps to keep it");
+      openItem = { id, name, url };
+      entries().push(openItem);
+      form.reset();
+      updateDerivedId(form);
+      form.closest("details").open = false;
+      redraw();
+      openItem = null;
+      showUnsaved();
     });
   }
+  setUpAdding("add-basemap", "basemap", () => basemaps, () => renderBasemaps());
+  setUpAdding("add-overlay", "overlay", () => overlays, () => renderOverlays());
 
-  const basemapForm = byId("basemap-form");
-  if (basemapForm) {
-    basemapForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (!canEditProject) return;
-      clearError();
-      setStatus("basemap-status", "Saving…");
-      try {
-        const saved = await send("PUT", RIDAL.apiPath("settings"), {
-          // Only the basemap half is sent; the render defaults above have
-          // their own form, and the API leaves alone what a request does
-          // not mention.
+  if (byId("default-basemap")) {
+    register(
+      "basemap-form",
+      "maps",
+      () =>
+        send("PUT", RIDAL.apiPath("settings"), {
           basemaps,
           default_basemap: byId("default-basemap").value || null,
           built_in_basemap: byId("built-in-basemap").checked,
-        });
-        // Reloaded rather than patched: saving normalises what was typed,
-        // and the offered list -- which both dropdowns are built from --
-        // has just changed. The overlays are left as they are on screen,
-        // pending edits included.
-        await load("overlays-section");
-        setStatus(
-          "basemap-status",
-          saved.project_basemaps.length === 0
-            ? "Saved to ridal.toml"
-            : `Saved ${saved.project_basemaps.length} to ridal.toml`,
-        );
-      } catch (error) {
-        showError(error.message);
-        // Named rather than blanked, unlike the forms above: this one sits
-        // at the bottom of a long page, its error box is at the top, and a
-        // status that simply goes quiet reads as "nothing happened". The
-        // refusal is often about a *different* basemap than the one just
-        // edited -- one already in `ridal.toml` that cannot be drawn -- so
-        // the pointer to where the explanation is matters.
-        setStatus("basemap-status", "Not saved — see the message at the top of the page");
-      }
-    });
-  }
-
-  /* ---- Overlays (#177) ------------------------------------------------ *
-   *
-   * The same shape as the basemaps above -- a list held here, edited in
-   * place and sent whole -- because it is the same kind of editing, and two
-   * different interactions for two lists on one page would be a distinction
-   * without a reason.
-   */
-
-  function showOverlayProblems(problems) {
-    const box = byId("overlay-problems");
-    if (!box) return;
-    if (problems.length === 0) {
-      box.hidden = true;
-      box.replaceChildren();
-      return;
-    }
-    const intro = document.createElement("p");
-    intro.textContent =
-      problems.length === 1
-        ? "One overlay in ridal.toml cannot be used, so it is not drawn:"
-        : `${problems.length} overlays in ridal.toml cannot be used, so they are not drawn:`;
-    const list = document.createElement("ul");
-    for (const problem of problems) {
-      const item = document.createElement("li");
-      item.textContent = problem;
-      list.appendChild(item);
-    }
-    box.replaceChildren(intro, list);
-    box.hidden = false;
-  }
-
-  function overlayField(overlay, field, label, options) {
-    const { size, placeholder, type = "text" } = options || {};
-    const wrapper = document.createElement("label");
-    wrapper.appendChild(document.createTextNode(label));
-    const input = document.createElement("input");
-    input.type = type;
-    input.value = overlay[field] === undefined || overlay[field] === null
-      ? ""
-      : String(overlay[field]);
-    if (size) input.size = size;
-    if (placeholder) input.placeholder = placeholder;
-    input.disabled = !canEditProject;
-    input.setAttribute("aria-label", `${label} for ${overlay.id}`);
-    input.addEventListener("change", () => {
-      const value = input.value.trim();
-      // An emptied box means "no field" rather than "a property called
-      // nothing", which the server refuses -- so it is cleared here.
-      overlay[field] = value === "" ? undefined : value;
-      setUnsaved("overlays-section", true);
-    });
-    wrapper.appendChild(input);
-    return wrapper;
-  }
-
-  function overlayCard(overlay, index) {
-    const card = document.createElement("fieldset");
-    card.className = "basemap-card";
-
-    const legend = document.createElement("legend");
-    const id = document.createElement("code");
-    id.textContent = overlay.id;
-    legend.appendChild(id);
-    card.appendChild(legend);
-
-    const fields = document.createElement("div");
-    fields.className = "add-layer-fields";
-    fields.append(
-      overlayField(overlay, "name", "Layer name"),
-      overlayField(overlay, "url", "Address", { size: 42 }),
-      // The two popup dials. Named after what they hold rather than what
-      // they are: someone filling these in is reading their own GeoJSON's
-      // property names, not Ridal's vocabulary.
-      overlayField(overlay, "name_field", "Name property", {
-        placeholder: "name",
-      }),
-      overlayField(overlay, "description_field", "Description property", {
-        placeholder: "description",
-      }),
-      overlayField(overlay, "color", "Colour", { size: 9, placeholder: "#3aa3e3" }),
+        }),
+      () => [
+        byId("default-basemap").value,
+        byId("built-in-basemap").checked,
+        ...basemaps.map((map) => JSON.stringify(map)),
+      ],
     );
-    card.appendChild(fields);
-
-    const hint = document.createElement("span");
-    hint.className = "hint";
-    hint.textContent =
-      "The name property titles each popup; the description property is " +
-      "shown below it as HTML.";
-    card.appendChild(hint);
-
-    if (canEditProject) {
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "danger";
-      remove.textContent = "Remove";
-      remove.addEventListener("click", () => {
-        overlays.splice(index, 1);
-        renderOverlays();
-        setUnsaved("overlays-section", true);
-        setStatus("overlay-status", "Removed — not saved yet");
-      });
-      card.appendChild(remove);
-    }
-
-    return card;
-  }
-
-  function renderOverlays() {
-    const list = byId("overlays-list");
-    if (!list) return;
-    if (overlays.length === 0) {
-      const note = document.createElement("p");
-      note.className = "hint";
-      note.textContent =
-        "This project has no overlays, so the maps show the radargram " +
-        "tracks alone.";
-      list.replaceChildren(note);
-      return;
-    }
-    list.replaceChildren(...overlays.map(overlayCard));
-  }
-
-  const addOverlayForm = byId("add-overlay");
-  if (addOverlayForm) {
-    addOverlayForm.elements.name.addEventListener("input", () =>
-      updateDerivedId(addOverlayForm),
+    register(
+      "overlay-form",
+      "maps",
+      () => send("PUT", RIDAL.apiPath("settings"), { overlays }),
+      () => overlays.map((overlay) => JSON.stringify(overlay)),
     );
-    addOverlayForm.addEventListener("submit", (event) => {
-      event.preventDefault();
-      clearError();
-      const name = addOverlayForm.elements.name.value.trim();
-      const url = addOverlayForm.elements.url.value.trim();
-      const id = chosenId(addOverlayForm);
-      if (!name || !url) {
-        showError("An overlay needs a layer name and an address.");
-        return;
-      }
-      if (!id) {
-        showError(
-          `No id could be derived from "${name}". Type one in the Id box.`,
-        );
-        return;
-      }
-      if (overlays.some((overlay) => overlay.id === id)) {
-        showError(`This project already has an overlay called '${id}'.`);
-        return;
-      }
-      overlays.push({ id, name, url });
-      addOverlayForm.reset();
-      updateDerivedId(addOverlayForm);
-      renderOverlays();
-      setUnsaved("overlays-section", true);
-      setStatus("overlay-status", "Added — press Save overlays to keep it");
-    });
-  }
-
-  const overlayForm = byId("overlay-form");
-  if (overlayForm) {
-    overlayForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      if (!canEditProject) return;
-      clearError();
-      setStatus("overlay-status", "Saving…");
-      try {
-        const saved = await send("PUT", RIDAL.apiPath("settings"), { overlays });
-        await load("basemaps-section");
-        setStatus(
-          "overlay-status",
-          `Saved ${saved.overlays.length} to ridal.toml`,
-        );
-      } catch (error) {
-        showError(error.message);
-        setStatus(
-          "overlay-status",
-          "Not saved — see the message at the top of the page",
-        );
-      }
-    });
   }
 
   /* ---- Members and access ------------------------------------------- *
    *
    * A project holds memberships, not passwords (#214): who may do what
    * here names an account on the site, which is created and reset on the
-   * site home. Role and download apply on change, the way the old people
-   * table worked; the policy form at the bottom is the one setting with a
-   * Save button.
+   * site home. Role and download apply on change; the access policy is on
+   * its own page and waits for Save.
    *
    * Only in a site: a project served by `ridal gui` has no accounts, so the
    * page leaves both sections out there.
    */
 
-  const membersSection = byId("members-section");
   const membersForm = byId("add-member");
   const bulkForm = byId("bulk-member-form");
-  const accessForm = byId("access-form");
   const memberError = byId("member-error");
   let members = [];
   let roles = [];
   let downloadScopes = [];
 
-  /* Members failures are shown beside the Members section. The page is long,
-   * and `#settings-error` sits at the top where nobody looking at the table
-   * or the form would see it (#214 feedback). */
+  /* Members failures are shown at the top of the Members page, beside the
+   * table they are about (#214 feedback). */
   const showMemberError = (message) => {
     if (!memberError) return;
     RIDAL.setMessage(memberError, message);
@@ -1147,9 +1015,17 @@
     membersForm.elements.name.addEventListener("input", clearMemberError);
   }
 
+  function fillNames(select, names, selected) {
+    if (!select) return;
+    select.replaceChildren(...names.map((name) => new Option(name, name)));
+    if (selected) select.value = selected;
+  }
+
   /* Read the membership list, which also carries the access policy and the
-   * role/download vocabularies the controls are built from. */
-  async function loadMembers() {
+   * role/download vocabularies the controls are built from. The policy is
+   * only drawn when the whole page is, or a role changed here would undo
+   * what is being edited there. */
+  async function loadMembers(withPolicy = false) {
     let access;
     try {
       access = await RIDAL.fetchJson(RIDAL.apiPath("members"));
@@ -1170,13 +1046,11 @@
       fillNames(bulkForm.elements.role, roles, "picker");
       fillNames(bulkForm.elements.download, downloadScopes, "all");
     }
-    fillNames(
-      byId("anonymous-download"),
-      downloadScopes,
-      access.anonymous_download,
-    );
-    byId("require-auth").checked = Boolean(access.require_auth_to_read);
-    if (byId("notes-read-role")) byId("notes-read-role").value = access.notes_read_role || "operator";
+    if (withPolicy) {
+      fillNames(byId("anonymous-download"), downloadScopes, access.anonymous_download);
+      setValue("require-auth", Boolean(access.require_auth_to_read));
+      setValue("notes-read-role", access.notes_read_role || "operator");
+    }
 
     renderMembers();
   }
@@ -1197,12 +1071,11 @@
     row.appendChild(name);
 
     /* Both selects apply on change rather than waiting for a Save, so
-     * each carries its own confirmation: there is no button to go quiet
-     * afterwards, and the only Save button on this page belongs to a
-     * different setting entirely. */
-    const cellWithSelect = (options, selected, change) => {
+     * each carries its own confirmation. */
+    const cellWithSelect = (what, options, selected, change) => {
       const cell = document.createElement("td");
       const select = document.createElement("select");
+      select.setAttribute("aria-label", `${what} of ${member.name}`);
       fillNames(select, options, selected);
       const status = document.createElement("span");
       status.className = "row-status";
@@ -1214,10 +1087,10 @@
     };
 
     row.appendChild(
-      cellWithSelect(roles, member.role, (value) => ({ role: value })),
+      cellWithSelect("Role", roles, member.role, (value) => ({ role: value })),
     );
     row.appendChild(
-      cellWithSelect(downloadScopes, member.download, (value) => ({
+      cellWithSelect("Downloads", downloadScopes, member.download, (value) => ({
         download: value,
       })),
     );
@@ -1226,15 +1099,8 @@
      * kind of control, and a change to the membership rather than to the
      * account. */
     const actions = document.createElement("td");
-    const group = document.createElement("div");
-    group.className = "row-actions";
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "danger";
-    remove.textContent = "Remove";
-    remove.addEventListener("click", () => removeMember(member.name));
-    group.appendChild(remove);
-    actions.appendChild(group);
+    const remove = removeButton("Remove…", () => removeMember(member.name));
+    actions.appendChild(remove);
     row.appendChild(actions);
 
     return row;
@@ -1361,7 +1227,7 @@
       mode === "passwords" ? "Generated passwords" : "Invite links";
     box.appendChild(heading);
     const note = document.createElement("p");
-    note.className = "hint";
+    note.className = "ui-hint";
     note.textContent =
       mode === "passwords"
         ? `${result.advisory} These passwords are shown once and are not stored.`
@@ -1396,7 +1262,7 @@
     }
     box.appendChild(scroller);
     const actions = document.createElement("div");
-    actions.className = "bulk-actions";
+    actions.className = "ui-actions bulk-actions";
     const print = document.createElement("button");
     print.type = "button";
     print.textContent = "Print";
@@ -1485,43 +1351,27 @@
     });
   }
 
-  if (accessForm) {
-    accessForm.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      clearError();
-      setStatus("access-status", "Saving…");
-      try {
-        await send("PUT", RIDAL.apiPath("access"), {
-          require_auth_to_read: byId("require-auth").checked,
-          anonymous_download: byId("anonymous-download").value,
-          notes_read_role: byId("notes-read-role").value,
-        });
-        setStatus("access-status", "Saved");
-      } catch (error) {
-        showError(error.message);
-        setStatus("access-status", "");
-      }
-    });
+  register("access-form", "access", () =>
+    send("PUT", RIDAL.apiPath("access"), {
+      require_auth_to_read: byId("require-auth").checked,
+      anonymous_download: byId("anonymous-download").value,
+      notes_read_role: byId("notes-read-role").value,
+    }),
+  );
+
+  /* This project's slice of the site ledger, read each time its page is
+   * opened. */
+  async function loadHistory() {
+    const box = byId("history-table");
+    try {
+      const body = await RIDAL.fetchJson(RIDAL.apiPath("audit"));
+      box.replaceChildren(RIDAL.historyTable(body.entries || []));
+    } catch (error) {
+      box.replaceChildren();
+      showError(`Could not load the history: ${error.message}`);
+    }
   }
 
-  /* This project's slice of the site ledger, loaded when first opened. */
-  const history = byId("history");
-  if (history) {
-    let loaded = false;
-    history.addEventListener("toggle", async () => {
-      if (!history.open || loaded) return;
-      loaded = true;
-      const box = byId("history-table");
-      try {
-        const body = await RIDAL.fetchJson(RIDAL.apiPath("audit"));
-        box.replaceChildren(RIDAL.historyTable(body.entries || []));
-      } catch (error) {
-        loaded = false;
-        box.replaceChildren();
-        showError(`Could not load the history: ${error.message}`);
-      }
-    });
-  }
-
+  showPage(location.hash.slice(1));
   load();
 })();
