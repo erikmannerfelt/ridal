@@ -122,6 +122,15 @@ fn colours_are_tokens() {
     );
 }
 
+/// A fade makes a button feel slow, however short it is.
+#[test]
+fn nothing_fades_or_slides() {
+    let (_, rules) = tokens_and_rules();
+    for property in ["transition", "animation", "@keyframes"] {
+        assert!(!rules.contains(property), "ui.css uses `{property}`");
+    }
+}
+
 /// What cannot be seen cannot be reused, so somebody would write it again.
 #[test]
 fn every_component_is_on_the_component_page() {
@@ -207,6 +216,9 @@ fn text_and_outlines_stand_out_in_both_themes() {
         ("ink", surfaces, 4.5),
         ("muted", surfaces, 4.5),
         ("act", &["frame", "panel", "well", "chosen", "hover"], 4.5),
+        ("ink", &["press"], 4.5),
+        ("act", &["press"], 3.0),
+        ("danger", &["press"], 3.0),
         ("on-act", &["act"], 4.5),
         ("danger", &["frame", "panel", "well", "danger-bg"], 4.5),
         ("ink", &["danger-bg", "line"], 4.5),

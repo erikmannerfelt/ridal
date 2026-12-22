@@ -5,7 +5,7 @@
   const colours = {
     frame: "Bars around the page", panel: "Docks, toolbar, dialogs", well: "The middle, and fields",
     group: "Group rows", ink: "Text", muted: "Text that explains", line: "Separates", edge: "Outlines a field",
-    act: "Can be acted on", chosen: "Chosen, or on", hover: "Under the pointer", mark: "Cursor, and unsaved",
+    act: "Can be acted on", chosen: "Chosen, or on", hover: "Under the pointer", press: "Held down", mark: "Cursor, and unsaved",
     danger: "Removes, or failed", "warning-edge": "Needs a look", done: "Finished",
   };
   for (const [name, use] of Object.entries(colours)) {

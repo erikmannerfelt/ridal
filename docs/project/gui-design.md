@@ -42,6 +42,8 @@ building anything. Look there before making something new.
 
 - **At most one main button is in sight**, and it is what the page or dialog
   is for. The others have no outline or fill until the pointer is on them.
+- **A click shows at once.** Nothing fades or slides, and a button looks
+  different when the pointer is on it, when it is held down and when it is on.
 - **Name the action**, not "OK" or "Submit". An action that asks for more
   first ends in "…".
 - **Red text means that something is removed.** It is never the main button.
@@ -81,6 +83,7 @@ Tests check these, in `src/server/ui_tests.rs`:
 - Classes in `ui.css` start with `ui-`, and its rules apply to nothing else.
 - Colours are tokens with a light and a dark value, at the top of the file. A
   rule does not have a colour of its own.
+- There are no transitions or animations.
 - Text has a contrast of at least 4.5 to what is behind it in both themes, and
   outlines have at least 3.
 - Every component has an example on the component page, and every `ui-` class

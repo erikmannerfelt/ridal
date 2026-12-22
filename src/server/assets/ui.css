@@ -40,6 +40,8 @@
   --ui-on-act: light-dark(#ffffff, #10242c);
   --ui-chosen: light-dark(#d3e5eb, #213e4a);
   --ui-hover: light-dark(#e6eef1, #22333a);
+  /* While the button is held down. */
+  --ui-press: light-dark(#b9d5de, #2f5666);
 
   /* The cursor, its place on the map, and "not saved yet". Nothing else. */
   --ui-mark: light-dark(#d9431c, #f0542d);
@@ -90,6 +92,11 @@
   background: var(--ui-frame);
   color: var(--ui-ink);
   font: var(--ui-text) / 1.4 var(--ui-font);
+  /* Everything answers at once: no waiting for a double tap, and `:active`
+   * in place of the browser's own highlight, which fades out slowly on a
+   * phone. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .ui *,
@@ -166,17 +173,19 @@
   text-decoration: none;
 }
 
-.ui-crumb a:hover {
-  color: var(--ui-act);
+@media (hover: hover) {
+  .ui-crumb a:hover {
+    color: var(--ui-act);
+  }
 }
 
 .ui-toolbar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 2px;
   min-height: 44px;
-  padding: 0 var(--ui-gap);
-  overflow-x: auto;
+  padding: 4px var(--ui-gap);
   border-block: 1px solid var(--ui-line);
   background: var(--ui-panel);
 }
@@ -186,6 +195,9 @@
 }
 
 .ui-toolbar > label {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap);
   padding-inline: 6px;
 }
 
@@ -318,8 +330,10 @@
   height: var(--ui-tap-tool);
 }
 
-.ui-button:hover {
-  background: var(--ui-chosen);
+@media (hover: hover) {
+  .ui-button:hover {
+    background: var(--ui-hover);
+  }
 }
 
 /* A tool in use, or a view that is on. */
@@ -335,8 +349,10 @@
   color: var(--ui-on-act);
 }
 
-.ui-button--main:hover {
-  background: color-mix(in srgb, var(--ui-act) 86%, var(--ui-ink));
+@media (hover: hover) {
+  .ui-button--main:hover {
+    background: color-mix(in srgb, var(--ui-act) 86%, var(--ui-ink));
+  }
 }
 
 /* Removes something. */
@@ -344,8 +360,10 @@
   color: var(--ui-danger);
 }
 
-.ui-button--danger:hover {
-  background: var(--ui-danger-bg);
+@media (hover: hover) {
+  .ui-button--danger:hover {
+    background: var(--ui-danger-bg);
+  }
 }
 
 .ui-button:disabled {
@@ -386,9 +404,11 @@
   cursor: pointer;
 }
 
-.ui-link:hover {
-  color: var(--ui-act);
-  text-decoration: underline;
+@media (hover: hover) {
+  .ui-link:hover {
+    color: var(--ui-act);
+    text-decoration: underline;
+  }
 }
 
 .ui-link--danger,
@@ -425,7 +445,12 @@
   display: none;
 }
 
-.ui-menu > summary:hover,
+@media (hover: hover) {
+  .ui-menu > summary:hover {
+    background: var(--ui-hover);
+  }
+}
+
 .ui-menu[open] > summary {
   background: var(--ui-chosen);
 }
@@ -472,9 +497,11 @@
   cursor: pointer;
 }
 
-.ui-menu__item:hover {
-  background: var(--ui-chosen);
-  color: inherit;
+@media (hover: hover) {
+  .ui-menu__item:hover {
+    background: var(--ui-hover);
+    color: inherit;
+  }
 }
 
 .ui-menu__item--danger,
@@ -611,8 +638,10 @@ textarea.ui-input {
   border-left: 1px solid var(--ui-line);
 }
 
-.ui-choice button:hover {
-  background: var(--ui-hover);
+@media (hover: hover) {
+  .ui-choice button:hover {
+    background: var(--ui-hover);
+  }
 }
 
 .ui-choice button[aria-pressed="true"] {
@@ -725,8 +754,10 @@ summary.ui-panel__title::-webkit-details-marker,
   display: none;
 }
 
-summary.ui-panel__title:hover {
-  background: var(--ui-hover);
+@media (hover: hover) {
+  summary.ui-panel__title:hover {
+    background: var(--ui-hover);
+  }
 }
 
 summary.ui-panel__title::before {
@@ -750,8 +781,10 @@ details[open] > summary.ui-panel__title::before {
   color: var(--ui-act);
 }
 
-.ui-more > summary:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .ui-more > summary:hover {
+    text-decoration: underline;
+  }
 }
 
 /* Names and values that are read, not changed. */
@@ -790,9 +823,11 @@ details[open] > summary.ui-panel__title::before {
   cursor: pointer;
 }
 
-.ui-item:hover {
-  background: var(--ui-hover);
-  color: inherit;
+@media (hover: hover) {
+  .ui-item:hover {
+    background: var(--ui-hover);
+    color: inherit;
+  }
 }
 
 .ui-item[aria-current] {
@@ -845,8 +880,10 @@ details[open] > summary.ui-panel__title::before {
   cursor: pointer;
 }
 
-.ui-tabs button:hover {
-  color: var(--ui-ink);
+@media (hover: hover) {
+  .ui-tabs button:hover {
+    color: var(--ui-ink);
+  }
 }
 
 .ui-tabs button[aria-selected="true"] {
@@ -908,8 +945,10 @@ details[open] > summary.ui-panel__title::before {
   cursor: pointer;
 }
 
-.ui-table__row:hover {
-  background: var(--ui-hover);
+@media (hover: hover) {
+  .ui-table__row:hover {
+    background: var(--ui-hover);
+  }
 }
 
 .ui-table__row[aria-selected="true"] {
@@ -1085,6 +1124,23 @@ details[open] > summary.ui-panel__title::before {
 .ui-dialog--small .ui-dialog__body {
   display: block;
   padding: 14px 16px 16px;
+}
+
+/* ---------- held down ---------- */
+
+/* Last, so that it shows on top of hovered, chosen and on. */
+.ui-button:active:not(:disabled),
+.ui-menu > summary:active,
+.ui-menu__item:active,
+.ui-choice button:active,
+.ui-item:active,
+.ui-tabs button:active,
+summary.ui-panel__title:active {
+  background: var(--ui-press);
+}
+
+.ui-button--main:active:not(:disabled) {
+  background: color-mix(in srgb, var(--ui-act) 70%, var(--ui-ink));
 }
 
 /* ---------- narrow screens ---------- */
