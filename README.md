@@ -152,8 +152,11 @@ To share projects with colleagues over the network, see [Running a server](https
 
 ## Papers using Ridal
 
+Ridal does not have a paper of its own yet. Until it does, please cite [Mannerfelt et al. (2026)](https://doi.org/10.1017/jog.2026.10221), which explains most of its core, together with the version you used.
+
 - [Kleber et al. (2023): Groundwater springs formed during glacial retreat are a large source of methane in the high Arctic](https://doi.org/10.1038/s41561-023-01210-6)
 - [Harcourt et al. (2026): Surging glaciers in Svalbard: Observing their distribution, characteristics and evolution](https://doi.org/10.1016/j.earscirev.2026.105410)
 - [Kleber et al. (2026): Subglacial geology and thermal conditions regulate methane emissions from Svalbard glaciers](https://doi.org/10.1038/s41467-026-77190-z)
+- [Mannerfelt et al. (2026): Glacier thickness, thermal regime and subjective uncertainty from ground-penetrating radar of 25 Svalbard glaciers](https://doi.org/10.1017/jog.2026.10221)
 
 ... and many others in preparation/review
