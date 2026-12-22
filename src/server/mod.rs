@@ -118,6 +118,8 @@ pub mod templates;
 mod test_support;
 pub mod track;
 pub mod track_cache;
+#[cfg(test)]
+mod ui_tests;
 pub mod upload_routes;
 #[cfg(test)]
 mod upload_routes_tests;

@@ -10,4 +10,5 @@ upgrading
 faq
 citing
 contributing
+gui-design
 ```

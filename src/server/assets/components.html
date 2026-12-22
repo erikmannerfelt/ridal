@@ -1,0 +1,260 @@
+<!doctype html>
+<!-- Every component in ui.css, in use. Served at /static/components.html,
+     and works opened from disk too, so a change to ui.css can be looked at
+     without building Ridal. Everything here is an example: nothing is
+     saved or sent. The rules are in docs/project/gui-design.md. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Components - Ridal</title>
+  <link rel="stylesheet" href="ui.css">
+  <style>
+    /* Only what lays out the examples. */
+    .demo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; max-width: 920px; padding: 12px 0; justify-items: start; }
+    .demo > * { max-width: 100%; }
+    .demo-wide { width: 100%; }
+    .demo-dock { width: 336px; border: 1px solid var(--ui-line); }
+    .demo-bar { width: 100%; border: 1px solid var(--ui-line); }
+    .demo-window { width: 100%; height: 96px; border: 1px solid var(--ui-line); }
+    .demo-window .ui-dock, .demo-window .ui-well { padding: 8px 12px; }
+    .demo-colours { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px 14px; width: 100%; }
+    .demo-colours span { display: flex; align-items: center; gap: 8px; }
+    .demo-colours i { width: 34px; height: 22px; border: 1px solid var(--ui-edge); }
+    .demo-preview { display: grid; place-items: center; height: 280px; border: 1px solid var(--ui-line); background: var(--ui-well); }
+    @media (max-width: 760px) { .demo-nav { display: none; } .demo-preview { height: 34svh; } .demo-window { height: auto; } }
+  </style>
+</head>
+<body class="ui ui-window">
+  <nav class="ui-menubar" aria-label="Menu">
+    <span class="ui-crumb"><a href="#window">Ridal</a> / Components</span>
+    <details class="ui-menu">
+      <summary>Radargram</summary>
+      <div class="ui-menu__list">
+        <button type="button" class="ui-menu__item">Edit properties…</button>
+        <button type="button" class="ui-menu__item">Process… <kbd>P</kbd></button>
+        <hr>
+        <button type="button" class="ui-menu__item ui-menu__item--danger">Remove…</button>
+      </div>
+    </details>
+    <span class="ui-push"></span>
+    <details class="ui-menu">
+      <summary>Help</summary>
+      <div class="ui-menu__list ui-menu__list--end">
+        <a class="ui-menu__item" href="https://ridal.readthedocs.io">Documentation</a>
+      </div>
+    </details>
+  </nav>
+
+  <div class="ui-toolbar">
+    <button type="button" class="ui-button" aria-pressed="true" data-toggle>
+      <svg class="ui-icon" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2l9 8-4 .6L11.500 15l-2 1-2.300-4.600L4 14z"/></svg>Select
+    </button>
+    <button type="button" class="ui-button" aria-pressed="false" data-toggle>
+      <svg class="ui-icon" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 13l4-6 5 3 5-7"/></svg>Add line
+    </button>
+    <hr>
+    <button type="button" class="ui-button" disabled>
+      <svg class="ui-icon" viewBox="0 0 18 18" aria-hidden="true"><path d="M7 4L3 8l4 4M3 8h7a4 4 0 010 8H8"/></svg>Undo
+    </button>
+    <span class="ui-push"></span>
+    <label for="theme">Theme</label>
+    <select id="theme" class="ui-input ui-input--auto" autocomplete="off">
+      <option value="">Follow this device</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </div>
+
+  <div class="ui-main ui-main--left">
+    <nav class="ui-dock demo-nav" aria-label="Components">
+      <a class="ui-item" href="#window" aria-current="true">The window</a>
+      <a class="ui-item" href="#colours">Colours</a>
+      <a class="ui-item" href="#actions">Actions</a>
+      <a class="ui-item" href="#fields">Fields</a>
+      <a class="ui-item" href="#settings">Settings</a>
+      <a class="ui-item" href="#docks">Docks</a>
+      <a class="ui-item" href="#tables">Tables</a>
+      <a class="ui-item" href="#messages">Messages</a>
+      <a class="ui-item" href="#dialogs">Dialogs</a>
+      <a class="ui-item" href="#saving">Saving</a>
+    </nav>
+
+    <main class="ui-well ui-well--form">
+      <h1 class="ui-title">Components</h1>
+      <p class="ui-text ui-muted">What Ridal’s pages are built from. Everything here is an example, and nothing is saved.</p>
+
+      <h2 class="ui-heading" id="window">The window</h2>
+      <div class="demo">
+        <p class="ui-text">This page is one: a menu bar, a toolbar, a dock, the middle, and a bar at the bottom. Only the docks and the middle scroll. A page has a left dock, a right one, or both:</p>
+        <div class="ui-main ui-main--both demo-window"><div class="ui-dock">What is drawn, or where you are</div><div class="ui-well">The radargram, list or form</div><div class="ui-dock">What is chosen: read about it, change it</div></div>
+        <div class="ui-main ui-main--right demo-window"><div class="ui-well">The list</div><div class="ui-dock">The chosen row</div></div>
+        <p class="ui-text">In the viewer and the catalog the bottom bar says what is under the cursor:</p>
+        <div class="demo-bar"><div class="ui-status"><span>Trace <b>820</b></span><span>Distance <b>585 m</b></span><span>Depth <b>87.2 m</b></span></div></div>
+      </div>
+
+      <h2 class="ui-heading" id="colours">Colours</h2>
+      <div class="demo"><div class="demo-colours" id="colour-list"></div></div>
+
+      <h2 class="ui-heading" id="actions">Actions</h2>
+      <div class="demo">
+        <div class="ui-actions">
+          <button type="button" class="ui-button ui-button--main">Process</button>
+          <button type="button" class="ui-button">Cancel</button>
+          <button type="button" class="ui-button" aria-pressed="true" data-toggle>Picks</button>
+          <button type="button" class="ui-button ui-button--danger">Delete</button>
+        </div>
+        <div class="ui-actions">
+          <button type="button" class="ui-button ui-button--main" disabled>Process</button>
+          <button type="button" class="ui-button" disabled>Cancel</button>
+        </div>
+        <div class="ui-actions">
+          <button type="button" class="ui-link">Edit as text</button>
+          <a class="ui-link" href="#actions">Add a basemap</a>
+          <button type="button" class="ui-link ui-link--danger">Remove</button>
+        </div>
+      </div>
+
+      <h2 class="ui-heading" id="fields">Fields</h2>
+      <div class="demo">
+        <div class="ui-pairs demo-wide" style="max-width: 420px">
+          <label for="f-name">Name</label>
+          <input id="f-name" class="ui-input" type="text" value="Bed consensus">
+          <label for="f-find">Find</label>
+          <input id="f-find" class="ui-input" type="search" placeholder="Find a radargram">
+          <label for="f-profile">Profile</label>
+          <select id="f-profile" class="ui-input"><option>Drønbreen, 25 MHz</option><option>Default steps</option></select>
+          <label for="f-velocity">Velocity</label>
+          <span class="ui-unit"><input id="f-velocity" class="ui-input ui-input--short" type="number" step="0.001" value="0.168"> m/ns</span>
+          <label for="f-colour">Colour</label>
+          <input id="f-colour" class="ui-input" type="color" value="#ffc81e">
+          <label for="f-contrast">Contrast</label>
+          <span class="ui-range"><input id="f-contrast" type="range" min="0" max="2" step="0.1" value="1"><output for="f-contrast">1</output></span>
+          <span id="f-width">Width</span>
+          <span class="ui-choice" role="group" aria-labelledby="f-width">
+            <button type="button" aria-pressed="false">Fit</button><button type="button" aria-pressed="true">1×</button><button type="button" aria-pressed="false">2×</button><button type="button" disabled>4×</button>
+          </span>
+          <label class="ui-check ui-pairs__wide"><input type="checkbox" checked> Smooth when zoomed out</label>
+          <label for="f-id">ID</label>
+          <input id="f-id" class="ui-input" type="text" value="bed_consensus" disabled>
+        </div>
+      </div>
+
+      <h2 class="ui-heading" id="settings">Settings</h2>
+      <div class="ui-setting">
+        <div><label for="s-profile">Viewer profile</label><p class="ui-hint">How an opened radargram is drawn.</p></div>
+        <select id="s-profile" class="ui-input" data-save><option>default</option><option>seismic</option><option>light</option></select>
+        <span class="ui-setting__source">From the project</span>
+      </div>
+      <div class="ui-setting">
+        <div><label for="s-picks">Show picks</label><p class="ui-hint">Off opens on the radargram alone.</p></div>
+        <span class="ui-check"><input id="s-picks" type="checkbox" checked data-save></span>
+        <span class="ui-setting__source"><button type="button" class="ui-link">Use the project’s</button></span>
+      </div>
+
+      <h2 class="ui-heading" id="docks">Docks</h2>
+      <div class="demo">
+        <div class="ui-dock demo-dock">
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Layers <a class="ui-link" href="#docks">Edit</a></summary>
+            <label class="ui-item"><input type="checkbox" checked><span class="ui-swatch" style="--swatch: #ffc81e"></span>Bed</label>
+            <label class="ui-item"><input type="checkbox" checked><span class="ui-swatch" style="--swatch: #4db8f0"></span>Internal reflector</label>
+          </details>
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Spring 2025</summary>
+            <button type="button" class="ui-item">DAT_0007 <small>25 MHz</small></button>
+            <button type="button" class="ui-item" aria-current="true">DAT_0066 <small>25 MHz</small></button>
+          </details>
+        </div>
+        <div class="ui-dock demo-dock">
+          <div class="ui-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected="true">Properties</button><button type="button" role="tab" aria-selected="false">Notes</button><button type="button" role="tab" aria-selected="false">History</button>
+          </div>
+          <section class="ui-panel">
+            <h3 class="ui-panel__title">Recording</h3>
+            <div class="ui-panel__body">
+              <dl class="ui-facts"><dt>Date</dt><dd>2025-03-27</dd><dt>Antenna</dt><dd>25 MHz</dd><dt>Size</dt><dd>3548 × 707</dd></dl>
+            </div>
+          </section>
+          <section class="ui-panel">
+            <h3 class="ui-panel__title">Bed consensus</h3>
+            <div class="ui-panel__body">
+              <label class="ui-field"><span class="ui-label">Name</span><input class="ui-input" type="text" value="Bed consensus"><span class="ui-hint">Only for display. Renaming is safe.</span></label>
+              <label class="ui-field"><span class="ui-label">Expression</span><textarea class="ui-input ui-input--code" aria-invalid="true" aria-describedby="x-error" spellcheck="false">median(bedd)</textarea><span class="ui-error" id="x-error">Unknown name: bedd</span></label>
+              <details class="ui-more" style="margin-top: 9px"><summary>Line width and opacity</summary><label class="ui-check"><input type="checkbox"> Thinner when zoomed out</label></details>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <h2 class="ui-heading" id="tables">Tables</h2>
+      <div class="demo">
+        <div class="ui-scroll demo-wide">
+          <table class="ui-table">
+            <thead><tr><th>Radargram</th><th>Contributor</th><th class="ui-number">Lines</th><th class="ui-number">Coverage</th><th>Modified</th></tr></thead>
+            <tbody>
+              <tr class="ui-table__group"><td colspan="5">Spring 2025</td></tr>
+              <tr class="ui-table__row" tabindex="0" aria-selected="true"><td>DAT_0062<small>25 MHz</small></td><td>noterik</td><td class="ui-number">1</td><td class="ui-number">80%</td><td><time>2026-10-03</time></td></tr>
+              <tr class="ui-table__row" tabindex="0" aria-selected="false"><td>DAT_0065<small>25 MHz</small></td><td>erik</td><td class="ui-number">3</td><td class="ui-number">63%</td><td><time>2026-10-13</time></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="ui-empty demo-wide">No picks yet. Open a radargram and choose Add line.</p>
+      </div>
+
+      <h2 class="ui-heading" id="messages">Messages</h2>
+      <div class="demo">
+        <p class="ui-message demo-wide">A new version of this radargram was made while you were picking. <button type="button" class="ui-link">Compare</button></p>
+        <p class="ui-message ui-message--warning demo-wide">Two picks could not follow the new version. They are kept as they were.</p>
+        <p class="ui-message ui-message--danger demo-wide">Not saved: someone else changed this layer first. Reload to see their change.</p>
+        <p class="ui-message ui-message--done demo-wide">12 radargrams processed.</p>
+        <div class="demo-wide"><div class="ui-meter" role="meter" aria-label="Storage used" aria-valuemin="0" aria-valuemax="50" aria-valuenow="12.3"><span style="--part: 25%"></span></div><p class="ui-hint">12.3 GiB of 50 GiB used, in <span class="ui-code">ridal_data/</span></p></div>
+      </div>
+
+      <h2 class="ui-heading" id="dialogs">Dialogs</h2>
+      <div class="demo">
+        <div class="ui-actions">
+          <button type="button" class="ui-button" data-open="large">Figure…</button>
+          <button type="button" class="ui-button" data-open="small">Remove…</button>
+        </div>
+      </div>
+
+      <h2 class="ui-heading" id="saving">Saving</h2>
+      <div class="demo"><p class="ui-text">One bar for the page, at the bottom. Change one of the settings above and its buttons appear.</p></div>
+    </main>
+  </div>
+
+  <div class="ui-save" id="save">
+    <span class="ui-save__state" role="status">All changes saved</span>
+    <button type="button" class="ui-button" data-settle>Discard</button>
+    <button type="button" class="ui-button ui-button--main" data-settle>Save</button>
+  </div>
+
+  <dialog class="ui-dialog" id="large" aria-labelledby="large-title">
+    <div class="ui-dialog__head"><h2 id="large-title">Figure of DAT_0066</h2><span class="ui-muted">Drawn with the viewer profile light</span></div>
+    <div class="ui-dialog__body">
+      <div class="ui-dialog__preview"><div class="demo-preview ui-muted">The result, updated as the settings change</div></div>
+      <div class="ui-dialog__settings">
+        <section class="ui-panel"><h3 class="ui-panel__title">Size</h3><div class="ui-panel__body ui-pairs">
+          <label for="d-width">Width</label><span class="ui-unit"><input id="d-width" class="ui-input ui-input--short" type="number" value="16"><select class="ui-input ui-input--auto" aria-label="Unit"><option>cm</option><option>in</option></select></span>
+          <label for="d-dpi">DPI</label><input id="d-dpi" class="ui-input" type="number" value="300">
+        </div></section>
+        <section class="ui-panel"><h3 class="ui-panel__title">Axes</h3><div class="ui-panel__body">
+          <label class="ui-check"><input type="checkbox" checked> Axes and labels</label>
+          <details class="ui-more"><summary>Spacing, labels and direction</summary><p class="ui-hint">The options few people need.</p></details>
+        </div></section>
+      </div>
+    </div>
+    <div class="ui-dialog__foot"><button type="button" class="ui-button">Download the recipe</button><span class="ui-push"></span><button type="button" class="ui-button" data-close>Close</button><button type="button" class="ui-button ui-button--main" data-close>Download</button></div>
+  </dialog>
+
+  <dialog class="ui-dialog ui-dialog--small" id="small" aria-labelledby="small-title">
+    <div class="ui-dialog__head"><h2 id="small-title">Remove DAT_0066?</h2></div>
+    <div class="ui-dialog__body"><p class="ui-text">Its picks by 2 people go with it. The raw recording stays.</p></div>
+    <div class="ui-dialog__foot"><span class="ui-push"></span><button type="button" class="ui-button" data-close>Cancel</button><button type="button" class="ui-button ui-button--danger" data-close>Remove</button></div>
+  </dialog>
+
+  <!-- A file of its own: Ridal serves no inline scripts. -->
+  <script src="components.js"></script>
+</body>
+</html>

@@ -1185,7 +1185,13 @@ pub fn static_router() -> Router {
         .route("/static/leaflet.js", get(super::assets::leaflet_js))
         .route("/static/leaflet.css", get(super::assets::leaflet_css))
         .route("/static/app.css", get(super::assets::app_css))
+        .route("/static/ui.css", get(super::assets::ui_css))
+        .route(
+            "/static/components.html",
+            get(super::assets::components_html),
+        )
         .route("/static/app.js", get(super::assets::app_js))
+        .route("/static/components.js", get(super::assets::components_js))
         .route("/static/index.js", get(super::assets::index_js))
         .route("/static/viewer.js", get(super::assets::viewer_js))
         .route("/static/picker.js", get(super::assets::picker_js))
@@ -1746,6 +1752,9 @@ mod tests {
                 "/static/leaflet.js",
                 "/static/leaflet.css",
                 "/static/app.css",
+                "/static/ui.css",
+                "/static/components.html",
+                "/static/components.js",
                 "/static/app.js",
                 "/static/index.js",
                 "/static/viewer.js",

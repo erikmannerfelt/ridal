@@ -2000,6 +2000,14 @@ same way as the templates. **First-party assets must not live under
 so anything placed there is silently deleted on the next Leaflet
 refresh.
 
+**The GUI is moving to one set of components, a page at a time.** They are in
+`assets/ui.css`, every one is shown on `assets/components.html` (served at
+`/static/components.html`), and `docs/project/gui-design.md` has the rules for
+using them. `app.css` is the old stylesheet and shrinks as pages move: a new
+part goes in `ui.css`, not there. All of `ui.css`'s classes start with `ui-`,
+so it does nothing to a page that has not moved, and `ui_tests.rs` keeps it
+that way.
+
 Page-specific JavaScript lives in `assets/index.js` / `assets/viewer.js`
 (shared helpers in `assets/app.js`), not inline in the templates. The site
 pages have their own: `assets/site.js` for the landing and site settings

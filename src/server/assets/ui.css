@@ -1,0 +1,1183 @@
+/* Ridal's GUI components.
+ *
+ * The rules are in docs/project/gui-design.md, and every part is shown on
+ * components.html (served at /static/components.html, or opened straight
+ * from this directory). Tests in ui_tests.rs hold this file to them:
+ *
+ * - every class starts with `ui-`, so a page that has not been moved to
+ *   this design is not touched by it;
+ * - every colour is a token below, with a light and a dark value;
+ * - every component is shown on components.html.
+ *
+ * Pages load this after app.css, which goes away piece by piece as they
+ * move over. Selectors are single classes where they can be, which is
+ * enough to win over app.css's element rules (`header`, `dialog h2`).
+ */
+
+/* ---------- tokens ---------- */
+
+/* `light-dark()` follows `color-scheme`, which follows the device unless
+ * `data-theme` says otherwise, so each colour is written once. A browser
+ * without it (before 2024) falls back to its own colours: plain, but
+ * readable. */
+:root {
+  color-scheme: light dark;
+
+  /* Surfaces, from the frame inwards. */
+  --ui-frame: light-dark(#ececeb, #1b1c1d);
+  --ui-panel: light-dark(#f7f7f6, #242526);
+  --ui-well: light-dark(#ffffff, #191a1b);
+  --ui-group: light-dark(#e4e4e2, #2d2f30);
+
+  --ui-ink: light-dark(#1a1b1c, #e4e4e2);
+  --ui-muted: light-dark(#5b5d5f, #a3a5a6);
+  /* `line` separates; `edge` outlines something that can be operated. */
+  --ui-line: light-dark(#cbcbc8, #3a3c3d);
+  --ui-edge: light-dark(#8a8c8c, #717476);
+
+  /* One colour means "you can act on this" or "this is chosen". */
+  --ui-act: light-dark(#14657f, #7cc4dc);
+  --ui-on-act: light-dark(#ffffff, #10242c);
+  --ui-chosen: light-dark(#d3e5eb, #213e4a);
+  --ui-hover: light-dark(#e6eef1, #22333a);
+
+  /* The cursor, its place on the map, and "not saved yet". Nothing else. */
+  --ui-mark: light-dark(#d9431c, #f0542d);
+
+  --ui-danger: light-dark(#a3260f, #ff9d88);
+  --ui-danger-bg: light-dark(#fbe4e1, #3d1a14);
+  --ui-warning: light-dark(#5a4310, #f2dfae);
+  --ui-warning-bg: light-dark(#fdf0d5, #3a2f14);
+  --ui-warning-edge: light-dark(#a57c12, #a8842f);
+  --ui-done: light-dark(#256b31, #62c072);
+
+  --ui-shade: rgb(0 0 0 / 35%);
+  --ui-shadow: rgb(0 0 0 / 14%);
+
+  --ui-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ui-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ui-text: 0.85rem;
+  --ui-text-small: 0.78rem;
+  --ui-text-title: 1.25rem;
+
+  /* Heights of what is clicked. Larger where a finger does it, below. */
+  --ui-tap: 28px;
+  --ui-tap-tool: 32px;
+  --ui-radius: 2px;
+  --ui-gap: 8px;
+  --ui-pad: 12px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --ui-tap: 38px;
+    --ui-tap-tool: 42px;
+  }
+}
+
+/* ---------- base ---------- */
+
+.ui {
+  margin: 0;
+  background: var(--ui-frame);
+  color: var(--ui-ink);
+  font: var(--ui-text) / 1.4 var(--ui-font);
+}
+
+.ui *,
+.ui *::before,
+.ui *::after {
+  box-sizing: border-box;
+}
+
+.ui [hidden] {
+  display: none !important;
+}
+
+.ui :focus-visible {
+  outline: 2px solid var(--ui-act);
+  outline-offset: 1px;
+}
+
+.ui-muted {
+  color: var(--ui-muted);
+}
+
+.ui-number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-code {
+  font-family: var(--ui-mono);
+  font-size: var(--ui-text-small);
+}
+
+/* ---------- the window ---------- */
+
+/* Menu bar, toolbar, the page, a bar at the bottom. The middle scrolls and
+ * the bars do not. */
+.ui-window {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: 100vh;
+  height: 100svh;
+}
+
+/* The middle stays the part that grows when a page has no toolbar. */
+.ui-window > .ui-toolbar {
+  grid-row: 2;
+}
+
+.ui-window > .ui-main {
+  grid-row: 3;
+}
+
+.ui-window > .ui-status,
+.ui-window > .ui-save {
+  grid-row: 4;
+}
+
+.ui-menubar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 34px;
+  padding: 0 var(--ui-gap);
+}
+
+.ui-crumb {
+  padding: 0 var(--ui-pad) 0 4px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ui-crumb a {
+  color: var(--ui-muted);
+  font-weight: 400;
+  text-decoration: none;
+}
+
+.ui-crumb a:hover {
+  color: var(--ui-act);
+}
+
+.ui-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 0 var(--ui-gap);
+  overflow-x: auto;
+  border-block: 1px solid var(--ui-line);
+  background: var(--ui-panel);
+}
+
+.ui-toolbar > * {
+  flex: none;
+}
+
+.ui-toolbar > label {
+  padding-inline: 6px;
+}
+
+/* Between groups of tools. */
+.ui-toolbar > hr {
+  height: 24px;
+  margin: 0 7px;
+  border: 0;
+  border-left: 1px solid var(--ui-line);
+}
+
+/* Pushes what follows it to the far end of a bar. */
+.ui-push {
+  flex: 1 1 auto;
+}
+
+.ui-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.ui-main--left {
+  grid-template-columns: 236px minmax(0, 1fr);
+}
+
+.ui-main--right {
+  grid-template-columns: minmax(0, 1fr) 336px;
+}
+
+.ui-main--both {
+  grid-template-columns: 236px minmax(0, 1fr) 336px;
+}
+
+/* A side of the window. The left one says what is drawn or where you are,
+ * the right one tells about it and changes it. */
+.ui-dock {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: var(--ui-panel);
+}
+
+.ui-dock:first-child {
+  border-right: 1px solid var(--ui-line);
+}
+
+.ui-dock:last-child {
+  border-left: 1px solid var(--ui-line);
+}
+
+/* The middle: a form, a list, a radargram. */
+.ui-well {
+  min-width: 0;
+  overflow: auto;
+  background: var(--ui-well);
+}
+
+.ui-well--form {
+  padding: 0 28px 40px;
+}
+
+/* What is under the cursor, or how many rows are shown. */
+.ui-status {
+  display: flex;
+  align-items: center;
+  gap: 4px 20px;
+  min-height: 28px;
+  padding: 0 var(--ui-pad);
+  overflow: hidden;
+  border-top: 1px solid var(--ui-line);
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ui-status b {
+  display: inline-block;
+  min-width: 4em;
+  color: var(--ui-ink);
+  font-weight: 500;
+}
+
+/* ---------- headings ---------- */
+
+.ui-title {
+  margin: 0;
+  padding: 20px 0 2px;
+  font-size: var(--ui-text-title);
+  font-weight: 600;
+}
+
+.ui-heading {
+  margin: 0;
+  padding: 22px 0 7px;
+  border-bottom: 1px solid var(--ui-line);
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+
+.ui-text {
+  max-width: 44rem;
+  margin: 0;
+}
+
+/* ---------- actions ---------- */
+
+/* No outline: a row of outlined boxes is what this replaces. The label
+ * says it is an action, and hovering shows its extent. */
+.ui-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: var(--ui-tap);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-toolbar .ui-button {
+  height: var(--ui-tap-tool);
+}
+
+.ui-button:hover {
+  background: var(--ui-chosen);
+}
+
+/* A tool in use, or a view that is on. */
+.ui-button[aria-pressed="true"] {
+  background: var(--ui-chosen);
+  color: var(--ui-act);
+}
+
+/* The one thing a page or dialog is for. At most one in sight. */
+.ui-button--main {
+  padding: 0 14px;
+  background: var(--ui-act);
+  color: var(--ui-on-act);
+}
+
+.ui-button--main:hover {
+  background: color-mix(in srgb, var(--ui-act) 86%, var(--ui-ink));
+}
+
+/* Removes something. */
+.ui-button--danger {
+  color: var(--ui-danger);
+}
+
+.ui-button--danger:hover {
+  background: var(--ui-danger-bg);
+}
+
+.ui-button:disabled {
+  background: none;
+  color: var(--ui-muted);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ui-button--main:disabled {
+  background: var(--ui-line);
+  color: var(--ui-ink);
+}
+
+.ui-icon {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* An action inside text, a table row or a panel. */
+.ui-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-act);
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-link:hover {
+  color: var(--ui-act);
+  text-decoration: underline;
+}
+
+.ui-link--danger,
+.ui-link--danger:hover {
+  color: var(--ui-danger);
+}
+
+.ui-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+/* ---------- menus ---------- */
+
+/* A <details>, so it opens without a script. */
+.ui-menu {
+  position: relative;
+}
+
+.ui-menu > summary {
+  display: flex;
+  align-items: center;
+  height: var(--ui-tap);
+  padding: 0 10px;
+  border-radius: var(--ui-radius);
+  list-style: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ui-menu > summary:hover,
+.ui-menu[open] > summary {
+  background: var(--ui-chosen);
+}
+
+.ui-menu__list {
+  position: absolute;
+  z-index: 1000;
+  top: 100%;
+  left: 0;
+  min-width: 230px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--ui-edge);
+  background: var(--ui-well);
+  box-shadow: 0 3px 0 var(--ui-shadow);
+  list-style: none;
+}
+
+.ui-menu__list--end {
+  right: 0;
+  left: auto;
+}
+
+.ui-menu__list hr {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--ui-line);
+}
+
+.ui-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: 100%;
+  min-height: var(--ui-tap);
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ui-menu__item:hover {
+  background: var(--ui-chosen);
+  color: inherit;
+}
+
+.ui-menu__item--danger,
+.ui-menu__item--danger:hover {
+  color: var(--ui-danger);
+}
+
+.ui-menu__item kbd {
+  color: var(--ui-muted);
+  font: inherit;
+}
+
+/* ---------- fields ---------- */
+
+/* Every text box, number, list and date. */
+.ui-input {
+  width: 100%;
+  max-width: 100%;
+  height: var(--ui-tap);
+  margin: 0;
+  padding: 0 8px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  background: var(--ui-well);
+  color: inherit;
+  font: inherit;
+}
+
+.ui-input--short {
+  width: 84px;
+}
+
+.ui-input--auto {
+  width: auto;
+}
+
+.ui-input::placeholder {
+  color: var(--ui-muted);
+  opacity: 1;
+}
+
+.ui-input:disabled {
+  background: var(--ui-panel);
+  color: var(--ui-muted);
+  cursor: not-allowed;
+}
+
+.ui-input[aria-invalid="true"] {
+  border-color: var(--ui-danger);
+}
+
+textarea.ui-input {
+  height: auto;
+  min-height: 72px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+/* A list of files or steps typed as text. */
+.ui-input--code {
+  font-family: var(--ui-mono);
+  font-size: var(--ui-text-small);
+}
+
+.ui-input[type="color"] {
+  width: 52px;
+  padding: 2px;
+}
+
+/* A value with its unit. */
+.ui-unit {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.ui-check {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap);
+  min-height: var(--ui-tap);
+}
+
+.ui-check input {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--ui-act);
+}
+
+.ui-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: var(--ui-gap);
+  min-height: var(--ui-tap);
+}
+
+.ui-range input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--ui-act);
+}
+
+.ui-range output {
+  color: var(--ui-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Two to five choices, all in sight. */
+.ui-choice {
+  display: inline-flex;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-radius);
+  background: var(--ui-well);
+}
+
+.ui-choice button {
+  flex: 1;
+  height: calc(var(--ui-tap) - 2px);
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-choice button + button {
+  border-left: 1px solid var(--ui-line);
+}
+
+.ui-choice button:hover {
+  background: var(--ui-hover);
+}
+
+.ui-choice button[aria-pressed="true"] {
+  background: var(--ui-chosen);
+  color: var(--ui-act);
+  font-weight: 600;
+}
+
+.ui-choice button:disabled {
+  background: none;
+  color: var(--ui-muted);
+  cursor: not-allowed;
+}
+
+/* A label above its field, for the right dock and long text. */
+.ui-field {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ui-field + .ui-field {
+  margin-top: 11px;
+}
+
+.ui-label {
+  padding: 0;
+  font-weight: 600;
+}
+
+.ui-hint {
+  margin: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-small);
+}
+
+/* Under the field it is about. */
+.ui-error {
+  margin: 0;
+  color: var(--ui-danger);
+  font-size: var(--ui-text-small);
+}
+
+/* Labels beside their fields, for panels and dialogs. */
+.ui-pairs {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.ui-pairs__wide {
+  grid-column: 1 / -1;
+}
+
+/* One setting: what it is, its value, and where the value comes from. */
+.ui-setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 250px 130px;
+  align-items: center;
+  gap: 6px 24px;
+  max-width: 920px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.ui-setting__source {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-small);
+}
+
+/* ---------- panels ---------- */
+
+/* A part of a dock. A <details> when it can be folded. */
+.ui-panel + .ui-panel {
+  border-top: 1px solid var(--ui-line);
+}
+
+.ui-panel__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  margin: 0;
+  padding: 0 var(--ui-pad);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+/* The title is plain text, so what is in an element is at the far end. */
+.ui-panel__title > * {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.ui-panel__body {
+  padding: 3px var(--ui-pad) var(--ui-pad);
+}
+
+summary.ui-panel__title,
+.ui-more > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+summary.ui-panel__title::-webkit-details-marker,
+.ui-more > summary::-webkit-details-marker {
+  display: none;
+}
+
+summary.ui-panel__title:hover {
+  background: var(--ui-hover);
+}
+
+summary.ui-panel__title::before {
+  content: "";
+  width: 0;
+  flex: none;
+  border: 4px solid transparent;
+  border-right: 0;
+  border-left: 5px solid var(--ui-muted);
+}
+
+details[open] > summary.ui-panel__title::before {
+  transform: rotate(90deg);
+}
+
+/* The options few people need. */
+.ui-more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  color: var(--ui-act);
+}
+
+.ui-more > summary:hover {
+  text-decoration: underline;
+}
+
+/* Names and values that are read, not changed. */
+.ui-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 14px;
+  margin: 0;
+}
+
+.ui-facts dt {
+  color: var(--ui-muted);
+}
+
+.ui-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- lists ---------- */
+
+/* One per line: layers, sections of a page, lines of a survey. */
+.ui-item {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap);
+  width: 100%;
+  min-height: var(--ui-tap);
+  padding: 0 var(--ui-pad);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ui-item:hover {
+  background: var(--ui-hover);
+  color: inherit;
+}
+
+.ui-item[aria-current] {
+  background: var(--ui-chosen);
+  font-weight: 600;
+}
+
+.ui-item > small {
+  margin-left: auto;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-small);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-item input {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--ui-act);
+}
+
+/* A layer's colour. Set with `--swatch`, since it is data. */
+.ui-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border: 1px solid var(--ui-edge);
+  background: var(--swatch);
+}
+
+.ui-tabs {
+  display: flex;
+  overflow-x: auto;
+  border-block: 1px solid var(--ui-line);
+  background: var(--ui-frame);
+}
+
+.ui-tabs button {
+  min-height: calc(var(--ui-tap) + 4px);
+  padding: 0 14px;
+  border: 0;
+  border-right: 1px solid var(--ui-line);
+  background: none;
+  color: var(--ui-muted);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ui-tabs button:hover {
+  color: var(--ui-ink);
+}
+
+.ui-tabs button[aria-selected="true"] {
+  background: var(--ui-panel);
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+
+/* ---------- tables ---------- */
+
+/* Pans on its own when it is wider than its place, so the page does not. */
+.ui-scroll {
+  overflow-x: auto;
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ui-table th {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-panel);
+  color: var(--ui-muted);
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ui-table td {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--ui-line);
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-table .ui-number {
+  text-align: right;
+}
+
+/* A date is one word, even where the column is narrow. */
+.ui-table time {
+  white-space: nowrap;
+}
+
+.ui-table small {
+  display: block;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-small);
+}
+
+.ui-table__group td {
+  background: var(--ui-group);
+  font-weight: 600;
+}
+
+/* Rows that open in the right dock. */
+.ui-table__row {
+  cursor: pointer;
+}
+
+.ui-table__row:hover {
+  background: var(--ui-hover);
+}
+
+.ui-table__row[aria-selected="true"] {
+  background: var(--ui-chosen);
+}
+
+.ui-empty {
+  margin: 0;
+  padding: 28px var(--ui-pad);
+  color: var(--ui-muted);
+  text-align: center;
+}
+
+/* ---------- saving ---------- */
+
+/* One for the page. Its buttons show while something is unsaved, which is
+ * `data-unsaved` on the bar; its text always says how things stand. */
+.ui-save {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-gap);
+  min-height: 46px;
+  padding: 0 var(--ui-pad);
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-panel);
+}
+
+.ui-save__state {
+  margin-right: auto;
+  color: var(--ui-muted);
+}
+
+.ui-save .ui-button {
+  display: none;
+}
+
+.ui-save[data-unsaved] .ui-button {
+  display: inline-flex;
+}
+
+.ui-save[data-unsaved] .ui-save__state {
+  color: var(--ui-ink);
+}
+
+.ui-save[data-unsaved] .ui-save__state::before,
+.ui-item[data-unsaved]::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--ui-mark);
+}
+
+.ui-item[data-unsaved]::after {
+  margin: 0 0 0 auto;
+}
+
+/* ---------- messages ---------- */
+
+/* Beside what it is about. Says what happened, then what to do. */
+.ui-message {
+  margin: 0;
+  padding: 8px 12px;
+  border-left: 4px solid var(--ui-act);
+  background: var(--ui-chosen);
+}
+
+.ui-message--warning {
+  border-left-color: var(--ui-warning-edge);
+  background: var(--ui-warning-bg);
+  color: var(--ui-warning);
+}
+
+.ui-message--danger {
+  border-left-color: var(--ui-danger);
+  background: var(--ui-danger-bg);
+}
+
+.ui-message--done {
+  border-left-color: var(--ui-done);
+  background: var(--ui-panel);
+}
+
+/* How far something has come, or how full it is. */
+.ui-meter {
+  height: 12px;
+  background: var(--ui-line);
+}
+
+.ui-meter > span {
+  display: block;
+  width: var(--part);
+  height: 100%;
+  background: var(--ui-act);
+}
+
+/* ---------- dialogs ---------- */
+
+/* What you get on the left, how to change it on the right, and what to do
+ * with it along the bottom. */
+.ui-dialog {
+  width: min(1120px, 96vw);
+  max-width: none;
+  max-height: 94vh;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--ui-edge);
+  border-radius: 3px;
+  background: var(--ui-panel);
+  color: var(--ui-ink);
+}
+
+.ui-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.ui-dialog::backdrop {
+  background: var(--ui-shade);
+}
+
+.ui-dialog__head,
+.ui-dialog__foot {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 46px;
+  padding: 6px 16px;
+  background: var(--ui-frame);
+}
+
+.ui-dialog__head {
+  justify-content: flex-start;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.ui-dialog__head h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.ui-dialog__foot {
+  position: sticky;
+  bottom: 0;
+  gap: 6px;
+  margin-top: auto;
+  border-top: 1px solid var(--ui-line);
+}
+
+.ui-dialog__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+
+.ui-dialog__preview {
+  min-width: 0;
+  padding: 12px 16px 14px;
+}
+
+.ui-dialog__settings {
+  min-width: 0;
+  border-left: 1px solid var(--ui-line);
+}
+
+/* A question, or a form of a few fields. */
+.ui-dialog--small {
+  width: min(520px, 96vw);
+}
+
+.ui-dialog--small .ui-dialog__body {
+  display: block;
+  padding: 14px 16px 16px;
+}
+
+/* ---------- narrow screens ---------- */
+
+@media (max-width: 760px) {
+  /* The page scrolls as a whole, and the parts follow one another. */
+  .ui-window {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: 100vh;
+    min-height: 100svh;
+  }
+
+  .ui-menubar {
+    flex-wrap: wrap;
+    padding-block: 6px;
+  }
+
+  .ui-toolbar {
+    min-height: 50px;
+  }
+
+  .ui-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .ui-well {
+    flex: 1;
+  }
+
+  .ui-well--form {
+    padding: 0 16px 24px;
+  }
+
+  .ui-dock:first-child,
+  .ui-dock:last-child {
+    border: 0;
+    border-block: 1px solid var(--ui-line);
+  }
+
+  .ui-save,
+  .ui-status {
+    position: sticky;
+    z-index: 5;
+    bottom: 0;
+  }
+
+  .ui-status {
+    background: var(--ui-frame);
+  }
+
+  .ui-save {
+    min-height: 56px;
+  }
+
+  .ui-setting {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ui-setting > :first-child {
+    grid-column: 1 / -1;
+  }
+
+  .ui-dialog,
+  .ui-dialog--small {
+    width: 100vw;
+    height: 100svh;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  /* Where the thumb is. */
+  .ui-dialog--small {
+    height: fit-content;
+    margin: auto 0 0;
+  }
+
+  .ui-dialog__body {
+    display: block;
+  }
+
+  .ui-dialog__head,
+  .ui-dialog__foot {
+    flex-wrap: wrap;
+  }
+
+  .ui-dialog__settings {
+    border-top: 1px solid var(--ui-line);
+    border-left: 0;
+  }
+}

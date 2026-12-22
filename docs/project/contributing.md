@@ -113,6 +113,12 @@ step also needs a run in the digest test (`RUNS` in
 `src/processing/steps/digests.rs`). Its code goes in the module of
 `src/processing/steps/` for it or its family.
 
+### Changing the GUI
+
+The browser GUI has a small set of components and some rules for using them,
+in {doc}`gui-design`. The tests in `src/server/ui_tests.rs` check those that
+can be checked.
+
 ## Documentation
 
 The documentation is a Sphinx site in `docs/`, written in MyST Markdown. Some

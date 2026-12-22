@@ -122,6 +122,15 @@ embedded_asset!(layers_2x_png, "vendor/images/layers-2x.png", "image/png");
 // ordinary static JS rather than something only reachable through
 // minijinja. The templates keep only what must be interpolated.
 embedded_asset!(app_css, "app.css", "text/css");
+// The components pages are moving to, and the page that shows them all
+// (docs/project/gui-design.md).
+embedded_asset!(ui_css, "ui.css", "text/css");
+embedded_asset!(
+    components_html,
+    "components.html",
+    "text/html; charset=utf-8"
+);
+embedded_asset!(components_js, "components.js", "text/javascript");
 embedded_asset!(app_js, "app.js", "text/javascript");
 embedded_asset!(index_js, "index.js", "text/javascript");
 embedded_asset!(viewer_js, "viewer.js", "text/javascript");
