@@ -201,7 +201,7 @@ fn project_for<'a>(
 }
 
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::datetime::now_rfc3339()
 }
 
 /// The staging directory, created and checked to be inside the project's

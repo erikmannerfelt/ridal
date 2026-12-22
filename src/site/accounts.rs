@@ -328,7 +328,7 @@ pub(crate) fn from_hex_32(text: &str) -> Option<[u8; 32]> {
 }
 
 fn now_rfc3339() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::datetime::now_rfc3339()
 }
 
 #[cfg(test)]

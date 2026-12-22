@@ -154,7 +154,7 @@ pub struct SourceDocument {
         feature = "server",
         schema(value_type = Option<String>, format = Date, required = true)
     )]
-    pub date: Option<chrono::NaiveDate>,
+    pub date: Option<crate::datetime::Date>,
     /// Deprecated: `overrides.altitude_offset_m`.
     #[serde(default)]
     #[cfg_attr(feature = "server", schema(required = true))]
@@ -1116,7 +1116,7 @@ mod tests {
                 ..Default::default()
             }),
         };
-        let date = chrono::NaiveDate::from_ymd_opt(2014, 4, 5);
+        let date = crate::datetime::ymd(2014, 4, 5);
         let source = Source {
             bundles: vec![
                 bundle("virl", vec![file("030_0001.DSR", FileRole::Header)]),
@@ -1171,7 +1171,7 @@ mod tests {
             crate::sidecar::Overrides {
                 antenna_mhz: Some(25.),
                 antenna_separation_m: Some(4.),
-                date: chrono::NaiveDate::from_ymd_opt(2014, 4, 5),
+                date: crate::datetime::ymd(2014, 4, 5),
                 ..Default::default()
             }
         );

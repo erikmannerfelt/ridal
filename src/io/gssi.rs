@@ -6,7 +6,7 @@ use ndarray::Array2;
 use crate::gpr;
 
 /// A `$GPRMC` date, `DDMMYY`, in this century.
-fn gssi_gps_date(date: &str) -> Result<chrono::NaiveDate, Box<dyn Error>> {
+fn gssi_gps_date(date: &str) -> Result<crate::datetime::Date, Box<dyn Error>> {
     let field = |range: std::ops::Range<usize>| {
         date.get(range)
             .filter(|_| date.len() == 6)
@@ -14,7 +14,7 @@ fn gssi_gps_date(date: &str) -> Result<chrono::NaiveDate, Box<dyn Error>> {
     };
     match (field(0..2), field(2..4), field(4..6)) {
         (Some(day), Some(month), Some(year)) => {
-            chrono::NaiveDate::from_ymd_opt(2000 + year as i32, month, day)
+            crate::datetime::ymd(2000 + year as i32, month, day)
         }
         _ => None,
     }
@@ -38,8 +38,8 @@ const GPS_WEEK_ROLLOVER_DAYS: i64 = 1024 * 7;
 /// ```text
 /// 2005-09-04 on a file created 2025-04-20 -> 7168 days, 1024 weeks
 /// ```
-fn gps_rollover_days(gps: chrono::NaiveDate, recorded: chrono::NaiveDate) -> i64 {
-    let behind = (recorded - gps).num_days();
+fn gps_rollover_days(gps: crate::datetime::Date, recorded: crate::datetime::Date) -> i64 {
+    let behind = crate::datetime::days_between(gps, recorded);
     let rollovers = (behind as f64 / GPS_WEEK_ROLLOVER_DAYS as f64).round() as i64;
     if rollovers >= 1 && (behind - rollovers * GPS_WEEK_ROLLOVER_DAYS).abs() <= 2 {
         rollovers * GPS_WEEK_ROLLOVER_DAYS
@@ -48,19 +48,28 @@ fn gps_rollover_days(gps: chrono::NaiveDate, recorded: chrono::NaiveDate) -> i64
     }
 }
 
+fn add_rollover(date: crate::datetime::Date, days: i64) -> Result<crate::datetime::Date, String> {
+    crate::datetime::add_days(date, days).ok_or_else(|| {
+        format!(
+            "{} plus {days} days is not a date",
+            crate::datetime::format_date(date)
+        )
+    })
+}
+
 /// The date of a DZT header's `rh_create` field: a packed DOS-style date
 /// and time, local to the control unit. `None` when unset (all zero, as
 /// `rh_modify` usually is).
-fn gssi_create_date(bytes: &[u8]) -> Option<chrono::NaiveDate> {
+fn gssi_create_date(bytes: &[u8]) -> Option<crate::datetime::Date> {
     let packed = u32::from_le_bytes(bytes.get(32..36)?.try_into().ok()?);
     let day = (packed >> 16) & 0x1f;
     let month = (packed >> 21) & 0xf;
     let year = (packed >> 25) as i32 + 1980;
-    chrono::NaiveDate::from_ymd_opt(year, month, day)
+    crate::datetime::ymd(year, month, day)
 }
 
 /// The date a DZT says it was created on, if it says.
-pub fn gssi_recorded_date(dzt: &Path) -> Result<Option<chrono::NaiveDate>, Box<dyn Error>> {
+pub fn gssi_recorded_date(dzt: &Path) -> Result<Option<crate::datetime::Date>, Box<dyn Error>> {
     let mut header = [0u8; 36];
     std::io::Read::read_exact(&mut std::fs::File::open(dzt)?, &mut header)?;
     Ok(gssi_create_date(&header))
@@ -70,9 +79,9 @@ pub fn gssi_recorded_date(dzt: &Path) -> Result<Option<chrono::NaiveDate>, Box<d
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GpsRollover {
     /// The first date the receiver reported.
-    pub reported: chrono::NaiveDate,
+    pub reported: crate::datetime::Date,
     /// That date corrected.
-    pub corrected: chrono::NaiveDate,
+    pub corrected: crate::datetime::Date,
 }
 
 /// Whether the GPS dates in `dzg` are a week-number rollover behind the
@@ -95,7 +104,7 @@ pub fn gssi_gps_rollover(dzt: &Path, dzg: &Path) -> Result<Option<GpsRollover>, 
         0 => None,
         days => Some(GpsRollover {
             reported,
-            corrected: reported + chrono::Duration::days(days),
+            corrected: add_rollover(reported, days)?,
         }),
     })
 }
@@ -428,7 +437,7 @@ pub fn load_dzt(
 pub fn load_gssi_dzg(
     filepath: &Path,
     projected_crs: Option<&String>,
-    recorded: Option<chrono::NaiveDate>,
+    recorded: Option<crate::datetime::Date>,
 ) -> Result<gpr::GPRLocation, Box<dyn Error>> {
     let content = std::fs::read_to_string(filepath)?;
     let mut date_str: Option<String> = None;
@@ -446,9 +455,9 @@ pub fn load_gssi_dzg(
                 if let Some(date) = parts.get(9) {
                     let mut date = gssi_gps_date(date)?;
                     if let Some(recorded) = recorded {
-                        date += chrono::Duration::days(gps_rollover_days(date, recorded));
+                        date = add_rollover(date, gps_rollover_days(date, recorded))?;
                     }
-                    date_str = Some(date.format("%Y-%m-%d").to_string());
+                    date_str = Some(crate::datetime::format_date(date));
                 }
             }
             Some("$GPGGA") => {
@@ -556,7 +565,6 @@ mod tests {
         gps_rollover_days, gssi_antenna_mhz, gssi_channels, gssi_create_date, gssi_gps_rollover,
         load_dzt, load_gssi_dzg, load_gssi_dzt, GpsRollover, GssiChannel,
     };
-    use chrono::NaiveDate;
 
     #[test]
     fn load_dzt_rejects_zero_height_without_panicking() {
@@ -776,8 +784,8 @@ mod tests {
         assert!((locations.cor_points[0].altitude - 753.0).abs() < 1e-6);
     }
 
-    fn date(y: i32, m: u32, d: u32) -> NaiveDate {
-        NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    fn date(y: i32, m: u32, d: u32) -> crate::datetime::Date {
+        crate::datetime::ymd(y, m, d).unwrap()
     }
 
     /// `rh_create` packed as the control unit writes it.
@@ -832,11 +840,8 @@ mod tests {
         let crs = Some("EPSG:4326".to_string());
 
         let corrected = load_gssi_dzg(&dzg, crs.as_ref(), Some(date(2025, 4, 20))).unwrap();
-        let expected = date(2025, 4, 20).and_hms_opt(14, 53, 26).unwrap();
-        assert_eq!(
-            corrected.cor_points[0].time_seconds,
-            expected.and_utc().timestamp() as f64
-        );
+        let expected = crate::datetime::utc_seconds(date(2025, 4, 20), 14, 53, 26).unwrap();
+        assert_eq!(corrected.cor_points[0].time_seconds, expected as f64);
         let as_reported = load_gssi_dzg(&dzg, crs.as_ref(), None).unwrap();
         assert_eq!(
             corrected.cor_points[1].time_seconds - as_reported.cor_points[1].time_seconds,

@@ -1057,7 +1057,7 @@ mod tests {
 
         write_processed_nc(&older, Some("dup-id"), None, None);
         // A distinct processing_datetime is guaranteed because export.rs
-        // stamps chrono::Local::now() -- but to make the "newest wins" rule
+        // stamps the current time -- but to make the "newest wins" rule
         // unambiguous rather than racing the clock, force older's datetime
         // backward directly in the file.
         {

@@ -110,15 +110,15 @@ impl Layout {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IceRadarDate {
     /// `--override date=` or a sidecar's `date`.
-    Given(chrono::NaiveDate),
+    Given(crate::datetime::Date),
     /// The acquisition PC's clock, which is local time and may be wrong by
     /// hours, since nothing sets it from the GPS. A line recorded near
     /// midnight UTC can get the wrong day from it.
-    PcClock(chrono::NaiveDate),
+    PcClock(crate::datetime::Date),
 }
 
 impl IceRadarDate {
-    pub fn date(self) -> chrono::NaiveDate {
+    pub fn date(self) -> crate::datetime::Date {
         match self {
             IceRadarDate::Given(date) | IceRadarDate::PcClock(date) => date,
         }
@@ -518,7 +518,7 @@ impl H5File {
 /// above 12 in the first field, as ImpDAR also reads them; the field is
 /// zero-padded there, so it looks like a fixed format rather than the PC's
 /// locale.
-fn pc_date(timestamp: &str, day_first: bool) -> Option<chrono::NaiveDate> {
+fn pc_date(timestamp: &str, day_first: bool) -> Option<crate::datetime::Date> {
     let date = timestamp.split_whitespace().next()?;
     let mut parts = date.split('/');
     let first = parts.next()?.parse().ok()?;
@@ -529,7 +529,7 @@ fn pc_date(timestamp: &str, day_first: bool) -> Option<chrono::NaiveDate> {
     } else {
         (first, second)
     };
-    chrono::NaiveDate::from_ymd_opt(year, month, day)
+    crate::datetime::ymd(year, month, day)
 }
 
 fn line_index(name: &str) -> Option<u32> {
@@ -564,7 +564,7 @@ pub fn iceradar_lines(path: &Path) -> Result<Vec<(u32, usize)>, Box<dyn Error>> 
 fn read_line_meta(
     path: &Path,
     line: u32,
-    date: Option<chrono::NaiveDate>,
+    date: Option<crate::datetime::Date>,
 ) -> Result<LineMeta, Box<dyn Error>> {
     let file = H5File::open(path)?;
     let line_name = format!("line_{line}");
@@ -682,7 +682,7 @@ fn read_line_meta(
             })?;
             // 2000-01-01 is what a PC with a flat clock battery starts at,
             // which no IceRadar line was recorded on.
-            if date == chrono::NaiveDate::from_ymd_opt(2000, 1, 1).unwrap() {
+            if date == crate::datetime::ymd(2000, 1, 1).unwrap() {
                 return Err(super::UnknownDate::new(format!(
                     "{line_name} of {} was recorded with the PC clock at {timestamp:?}, its reset \
                      value, so the file does not know its date, and the GPS records only the \
@@ -715,13 +715,7 @@ impl LineMeta {
     /// repeated or out-of-order sentence. A time of day more than twelve
     /// hours before the previous one is read as the next day.
     fn timed_fixes(&self) -> Vec<(u32, f64, Fix)> {
-        let midnight = self
-            .date
-            .date()
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc()
-            .timestamp() as f64;
+        let midnight = crate::datetime::midnight_seconds(self.date.date());
         let mut out: Vec<(u32, f64, Fix)> = Vec::new();
         let mut day = 0.;
         let mut previous_of_day: Option<f64> = None;
@@ -771,7 +765,7 @@ pub fn load_iceradar_meta(
     medium_velocity: f32,
     override_antenna_mhz: Option<f32>,
     override_antenna_separation: Option<f32>,
-    date: Option<chrono::NaiveDate>,
+    date: Option<crate::datetime::Date>,
 ) -> Result<gpr::GPRMeta, Box<dyn Error>> {
     let meta = read_line_meta(path, line, date)?;
     let antenna = format!(
@@ -812,7 +806,7 @@ pub fn load_iceradar_meta(
 pub fn load_iceradar_positions(
     path: &Path,
     line: u32,
-    date: Option<chrono::NaiveDate>,
+    date: Option<crate::datetime::Date>,
     projected_crs: Option<&String>,
 ) -> Result<gpr::GPRLocation, Box<dyn Error>> {
     let meta = read_line_meta(path, line, date)?;
@@ -859,7 +853,7 @@ pub fn load_iceradar_positions(
 pub fn load_iceradar_data(
     path: &Path,
     line: u32,
-    date: Option<chrono::NaiveDate>,
+    date: Option<crate::datetime::Date>,
 ) -> Result<Array2<f32>, Box<dyn Error>> {
     let meta = read_line_meta(path, line, date)?;
     let file = H5File::open(path)?;
@@ -882,7 +876,7 @@ pub fn load_iceradar_data(
 pub fn iceradar_date(
     path: &Path,
     line: u32,
-    date: Option<chrono::NaiveDate>,
+    date: Option<crate::datetime::Date>,
 ) -> Result<IceRadarDate, Box<dyn Error>> {
     Ok(read_line_meta(path, line, date)?.date)
 }
@@ -961,21 +955,21 @@ pub(crate) mod tests {
     fn the_pc_date_is_month_first_but_in_v3() {
         assert_eq!(
             pc_date("6/18/2024 1:30:00 PM", false),
-            chrono::NaiveDate::from_ymd_opt(2024, 6, 18)
+            crate::datetime::ymd(2024, 6, 18)
         );
         assert_eq!(
             pc_date("01/01/2000 06:00:00 AM ", false),
-            chrono::NaiveDate::from_ymd_opt(2000, 1, 1)
+            crate::datetime::ymd(2000, 1, 1)
         );
         assert_eq!(pc_date("", false), None);
         // As the v3 files of #590 have them, with the trailing space.
         assert_eq!(
             pc_date("20/04/2024 12:01:55 PM ", true),
-            chrono::NaiveDate::from_ymd_opt(2024, 4, 20)
+            crate::datetime::ymd(2024, 4, 20)
         );
         assert_eq!(
             pc_date("12/03/2024 10:19:29 AM ", true),
-            chrono::NaiveDate::from_ymd_opt(2024, 3, 12)
+            crate::datetime::ymd(2024, 3, 12)
         );
         assert_eq!(pc_date("6/18/2024 1:30:00 PM", true), None);
     }
@@ -1216,13 +1210,8 @@ pub(crate) mod tests {
 
         let points = &gpr.location.cor_points;
         assert_eq!(points.len(), 4);
-        let start = chrono::NaiveDate::from_ymd_opt(2024, 8, 15)
-            .unwrap()
-            .and_hms_milli_opt(12, 0, 0, 200)
-            .unwrap()
-            .and_utc()
-            .timestamp_millis() as f64
-            / 1000.;
+        let start = crate::datetime::midnight_seconds(crate::datetime::ymd(2024, 8, 15).unwrap())
+            + 43_200.2;
         assert!((points[0].time_seconds - start).abs() < 1e-6);
         assert!((points[1].time_seconds - (start + 0.6)).abs() < 1e-6);
         // The short trace had no fix: halfway between its neighbours.
@@ -1234,7 +1223,7 @@ pub(crate) mod tests {
             crate::processing::ProcessingOptions {
                 overrides: crate::sidecar::Overrides {
                     antenna_mhz: Some(10.),
-                    date: chrono::NaiveDate::from_ymd_opt(2024, 8, 15),
+                    date: crate::datetime::ymd(2024, 8, 15),
                     ..Default::default()
                 },
                 steps: vec!["remove_empty_traces".into()],
@@ -1263,13 +1252,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let start = |date: &str| {
-            date.parse::<chrono::NaiveDate>()
-                .unwrap()
-                .and_hms_milli_opt(12, 0, 0, 200)
-                .unwrap()
-                .and_utc()
-                .timestamp_millis() as f64
-                / 1000.
+            crate::datetime::midnight_seconds(crate::datetime::parse_date(date).unwrap()) + 43_200.2
         };
 
         let gpr = process(&path, None, None, None).unwrap();
@@ -1282,7 +1265,7 @@ pub(crate) mod tests {
             Some(crate::sidecar::Overrides {
                 antenna_mhz: Some(10.),
                 sampling_mhz: Some(200.),
-                date: chrono::NaiveDate::from_ymd_opt(2024, 8, 15),
+                date: crate::datetime::ymd(2024, 8, 15),
                 ..Default::default()
             })
         );
@@ -1334,9 +1317,8 @@ pub(crate) mod tests {
             })
         );
         let dated =
-            chrono::DateTime::from_timestamp(gpr.location.cor_points[0].time_seconds as i64, 0)
-                .unwrap();
-        assert_eq!(dated.to_rfc3339(), "2024-06-18T10:30:45+00:00");
+            crate::datetime::seconds_to_rfc3339(gpr.location.cor_points[0].time_seconds.trunc());
+        assert_eq!(dated, "2024-06-18T10:30:45+00:00");
         // "Long_ W" but east: UTM 32N eastings, not ones from 8 degrees west.
         assert!(gpr.location.cor_points[0].easting > 400_000.);
 
@@ -1395,15 +1377,14 @@ pub(crate) mod tests {
         assert!(meta.traces.iter().all(|t| t.fix.is_some()));
         assert_eq!(
             meta.date,
-            IceRadarDate::PcClock(chrono::NaiveDate::from_ymd_opt(2024, 4, 20).unwrap())
+            IceRadarDate::PcClock(crate::datetime::ymd(2024, 4, 20).unwrap())
         );
         assert_eq!(meta.hardware_id.as_deref(), Some("GX0/0000"));
 
         let gpr = process(&path, None, None, Some(20.)).unwrap();
         let dated =
-            chrono::DateTime::from_timestamp(gpr.location.cor_points[0].time_seconds as i64, 0)
-                .unwrap();
-        assert_eq!(dated.to_rfc3339(), "2024-04-20T10:01:55+00:00");
+            crate::datetime::seconds_to_rfc3339(gpr.location.cor_points[0].time_seconds.trunc());
+        assert_eq!(dated, "2024-04-20T10:01:55+00:00");
         assert!(gpr.location.cor_points[0].easting > 400_000.);
     }
 
@@ -1574,7 +1555,7 @@ pub(crate) mod tests {
             assert!(error.contains("\"18.6.2024\""), "{layout:?}: {error}");
             assert!(error.contains("--override date="), "{layout:?}: {error}");
             // A given date does not need the PC's.
-            let date = chrono::NaiveDate::from_ymd_opt(2024, 6, 18).unwrap();
+            let date = crate::datetime::ymd(2024, 6, 18).unwrap();
             assert_eq!(
                 iceradar_date(&path, 0, Some(date)).unwrap(),
                 IceRadarDate::Given(date)
@@ -1612,7 +1593,7 @@ pub(crate) mod tests {
         let options = crate::processing::ProcessingOptions {
             overrides: crate::sidecar::Overrides {
                 antenna_separation_m: Some(10.),
-                date: chrono::NaiveDate::from_ymd_opt(2024, 6, 18),
+                date: crate::datetime::ymd(2024, 6, 18),
                 ..Default::default()
             },
             ..Default::default()

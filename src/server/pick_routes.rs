@@ -589,7 +589,7 @@ pub async fn archive_interpretation(
     let project = project_requiring(&state, &caller, Role::Admin, "archive someone's picks")?;
     let radargram = parse_radargram(&radargram_id)?;
     let user = parse_user(&user)?;
-    let at = chrono::Utc::now().to_rfc3339();
+    let at = crate::datetime::now_rfc3339();
 
     let Some(stored) = interpretations::read(project.documents(), &radargram, &user)
         .map_err(interpretation_failed)?
@@ -812,7 +812,7 @@ fn purge(
         project.documents(),
         audit::Entry {
             to_radargram_id: None,
-            at: chrono::Utc::now().to_rfc3339(),
+            at: crate::datetime::now_rfc3339(),
             user: caller.audit_name(),
             action: audit::Action::Purged,
             radargram_id: radargram.to_string(),
@@ -931,7 +931,7 @@ pub async fn restore_archived(
         project.documents(),
         audit::Entry {
             to_radargram_id: None,
-            at: chrono::Utc::now().to_rfc3339(),
+            at: crate::datetime::now_rfc3339(),
             user: caller.audit_name(),
             action: audit::Action::Restored,
             radargram_id: radargram.to_string(),
@@ -1035,7 +1035,10 @@ pub(super) async fn download_bulk(
     .await
     .or_internal("download_task_failed")??;
 
-    let filename = format!("picks-{}.zip", chrono::Utc::now().format("%Y-%m-%d"));
+    let filename = format!(
+        "picks-{}.zip",
+        crate::datetime::format_date(crate::datetime::utc_date(crate::datetime::now()))
+    );
     Ok((
         [
             (header::CONTENT_TYPE, "application/zip".to_string()),
@@ -1118,7 +1121,7 @@ fn bulk_zip(project: &Project, items: &BTreeSet<BulkDownloadItem>) -> Result<Vec
     }
 
     let manifest = serde_json::json!({
-        "exported_at": chrono::Utc::now().to_rfc3339(),
+        "exported_at": crate::datetime::now_rfc3339(),
         "files": files,
         "missing": missing,
     });

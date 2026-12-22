@@ -327,10 +327,7 @@ struct PickCounts {
 /// by a future or third-party tool should still show *something* rather
 /// than an empty cell or an error.
 fn format_datetime_for_display(raw: &str) -> String {
-    match chrono::DateTime::parse_from_rfc3339(raw) {
-        Ok(dt) => dt.format("%Y-%m-%d %H:%M").to_string(),
-        Err(_) => raw.to_string(),
-    }
+    crate::datetime::wall_minute(raw).unwrap_or_else(|| raw.to_string())
 }
 
 /// Horizontal stretch factors the viewer offers.
@@ -3661,8 +3658,7 @@ mod tests {
 
     #[test]
     fn display_datetime_drops_subsecond_noise() {
-        // The real shape written by export.rs: chrono::Local::now()
-        // to_rfc3339(), i.e. nanosecond precision plus a numeric offset.
+        // The real shape written by export.rs: nanosecond precision plus a numeric offset.
         assert_eq!(
             format_datetime_for_display("2026-08-26T20:57:41.407887786+00:00"),
             "2026-08-26 20:57"

@@ -13,6 +13,7 @@ use clap::Parser;
 
 mod cli;
 mod coords;
+mod datetime;
 mod dem;
 mod export;
 /// A radargram built from arrays: `ridal.write_netcdf` in Python. Only the

@@ -68,7 +68,7 @@ async fn revision_of(app: &Router, radargram: &str) -> String {
 fn document(key: &str, revision: &str) -> Value {
     json!({
         "key": key,
-        "date_modified": chrono::Utc::now().to_rfc3339(),
+        "date_modified": crate::datetime::now_rfc3339(),
         "source": {"id": key, "revision_id": revision},
         "features": [
             {"type": "Feature",

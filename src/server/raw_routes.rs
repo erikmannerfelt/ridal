@@ -385,16 +385,17 @@ fn write_zip(entries: &[(String, ZipContent)], writer: impl std::io::Write) -> s
             .metadata()
             .and_then(|m| m.modified())
             .ok()
-            .map(|t| chrono::DateTime::<chrono::Utc>::from(t).naive_utc())
             .and_then(|t| {
-                use chrono::{Datelike, Timelike};
+                let t = crate::datetime::from_system_time(t);
+                let (year, month, day) = crate::datetime::date_parts(crate::datetime::utc_date(t));
+                let (hour, minute, second) = crate::datetime::utc_time_parts(t);
                 zip::DateTime::from_date_and_time(
-                    u16::try_from(t.year()).ok()?,
-                    t.month() as u8,
-                    t.day() as u8,
-                    t.hour() as u8,
-                    t.minute() as u8,
-                    t.second() as u8,
+                    u16::try_from(year).ok()?,
+                    month as u8,
+                    day as u8,
+                    hour as u8,
+                    minute as u8,
+                    second as u8,
                 )
                 .ok()
             });
@@ -988,8 +989,8 @@ pub(super) fn read_recordings(
 }
 
 /// A source's date, `YYYY-MM-DD`.
-pub(super) fn source_date(text: &str) -> Result<chrono::NaiveDate, ApiError> {
-    chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").map_err(|_| {
+pub(super) fn source_date(text: &str) -> Result<crate::datetime::Date, ApiError> {
+    crate::datetime::parse_date(text.trim()).map_err(|_| {
         ApiError::bad_request(
             "invalid_date",
             format!("'{text}' is not a date; write it as YYYY-MM-DD, such as 2014-04-05."),

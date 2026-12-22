@@ -1816,8 +1816,8 @@ async fn revoke_token(
 
 /// Unix seconds as RFC 3339, UTC.
 fn rfc3339(seconds: i64) -> String {
-    chrono::DateTime::from_timestamp(seconds, 0)
-        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    crate::datetime::from_unix(seconds)
+        .map(crate::datetime::rfc3339_z_seconds)
         .unwrap_or_default()
 }
 

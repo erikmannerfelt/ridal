@@ -202,11 +202,15 @@ fn parse_trace_header(bytes: &[u8]) -> TraceHeader {
     let i32_at = |byte: usize| i32::from_le_bytes(bytes[byte - 1..byte + 3].try_into().unwrap());
     let i16_at = |byte: usize| i16::from_le_bytes([bytes[byte - 1], bytes[byte]]);
     let f32_at = |byte: usize| f32::from_le_bytes(bytes[byte - 1..byte + 3].try_into().unwrap());
-    let seconds = chrono::NaiveDate::from_yo_opt(i32::from(i16_at(157)), i16_at(159) as u32)
-        .and_then(|date| {
-            date.and_hms_opt(i16_at(161) as u32, i16_at(163) as u32, i16_at(165) as u32)
-        })
-        .map(|time| time.and_utc().timestamp());
+    let seconds =
+        crate::datetime::year_day(i32::from(i16_at(157)), i16_at(159) as u32).and_then(|date| {
+            crate::datetime::utc_seconds(
+                date,
+                i16_at(161) as u32,
+                i16_at(163) as u32,
+                i16_at(165) as u32,
+            )
+        });
     TraceHeader {
         number: i32_at(1),
         longitude: nmea_degrees(f64::from(f32_at(73))),
@@ -1198,12 +1202,8 @@ mod tests {
             );
             assert!((alt - f64::from(number) / 10.).abs() < 1e-9, "{lats:?}");
         }
-        let start = chrono::NaiveDate::from_ymd_opt(2024, 3, 1)
-            .unwrap()
-            .and_hms_opt(12, 0, 0)
-            .unwrap()
-            .and_utc()
-            .timestamp() as f64;
+        let start =
+            crate::datetime::midnight_seconds(crate::datetime::ymd(2024, 3, 1).unwrap()) + 43_200.;
         assert_eq!(location.cor_points[3].time_seconds - start, 3.);
     }
 

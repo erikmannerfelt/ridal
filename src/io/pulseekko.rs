@@ -183,11 +183,11 @@ pub fn load_pe_hd(
 pub fn load_pe_gp2(
     filepath: &Path,
     projected_crs: Option<&String>,
-    override_date: Option<chrono::NaiveDate>,
+    override_date: Option<crate::datetime::Date>,
 ) -> Result<gpr::GPRLocation, Box<dyn Error>> {
     let content = std::fs::read_to_string(filepath)?;
 
-    let given_date = override_date.map(|date| date.format("%Y-%m-%d").to_string());
+    let given_date = override_date.map(crate::datetime::format_date);
     let mut date_str: Option<&str> = given_date.as_deref();
 
     // Create a new empty points vec
@@ -460,7 +460,7 @@ mod tests {
         assert!(locations.cor_points.first().unwrap().northing > 77.);
 
         // A given date replaces the header's, and the time of day is kept.
-        let next_day = chrono::NaiveDate::from_ymd_opt(2025, 4, 5);
+        let next_day = crate::datetime::ymd(2025, 4, 5);
         let redated = load_pe_gp2(&gp2_path, Some(&"EPSG:4326".to_string()), next_day).unwrap();
         assert_eq!(
             redated.cor_points[0].time_seconds - locations.cor_points[0].time_seconds,

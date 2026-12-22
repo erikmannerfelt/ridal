@@ -335,7 +335,7 @@ pub async fn put_dem(
                 name,
                 file,
                 by: caller.audit_name(),
-                at: chrono::Utc::now().to_rfc3339(),
+                at: crate::datetime::now_rfc3339(),
             },
             (Some((old, _)), Some(file)) if file.blake3 != old.file.blake3 => {
                 if !users.is_empty() {
@@ -346,7 +346,7 @@ pub async fn put_dem(
                     name,
                     file,
                     by: caller.audit_name(),
-                    at: chrono::Utc::now().to_rfc3339(),
+                    at: crate::datetime::now_rfc3339(),
                 }
             }
             (Some((old, _)), _) => Dem {

@@ -394,7 +394,7 @@ impl Site {
         };
         let project = Project::init(&path, name).map_err(io)?;
         project
-            .set_creator(created_by, &chrono::Utc::now().to_rfc3339())
+            .set_creator(created_by, &crate::datetime::now_rfc3339())
             .map_err(io)?;
         Ok(project)
     }
@@ -612,7 +612,7 @@ impl Site {
         names: &[UserId],
         grant: &Grant,
     ) -> Result<Vec<(UserId, String, i64)>, SiteError> {
-        let now = chrono::Utc::now().timestamp();
+        let now = crate::datetime::unix_seconds(crate::datetime::now());
         let minted = names
             .iter()
             .map(|name| {

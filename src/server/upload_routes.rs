@@ -189,7 +189,7 @@ fn status(
             name: upload.name.clone(),
             size: upload.size,
             offset,
-            expires_at: chrono::DateTime::<chrono::Utc>::from(expires_at).to_rfc3339(),
+            expires_at: crate::datetime::rfc3339(crate::datetime::from_system_time(expires_at)),
         }),
     ))
 }
@@ -238,7 +238,7 @@ pub async fn create_upload(
         name: name.to_string(),
         size: body.size,
         owner: owner(&caller),
-        created: chrono::Utc::now().to_rfc3339(),
+        created: crate::datetime::now_rfc3339(),
     };
     let id = uploads::create(project.documents(), project.data_dir(), &upload)
         .or_internal("upload_failed")?;

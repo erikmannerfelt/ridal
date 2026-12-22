@@ -449,28 +449,23 @@ fn file_name(path: &Path) -> String {
 }
 
 fn seconds_to_text(seconds: f64) -> String {
-    chrono::DateTime::<chrono::Utc>::from_timestamp(seconds.floor() as i64, 0)
-        .map(|t| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    crate::datetime::from_unix(seconds.floor() as i64)
+        .map(crate::datetime::rfc3339_z_seconds)
         .unwrap_or_else(|| seconds.to_string())
 }
 
 /// A time as ISO 8601. One without an offset is taken as UTC, with a
 /// warning, since that is what a GNSS log usually means.
 fn parse_time(text: &str, warnings: &mut Vec<String>) -> Result<f64, String> {
-    let seconds = |t: chrono::DateTime<chrono::Utc>| {
-        t.timestamp() as f64 + f64::from(t.timestamp_subsec_nanos()) * 1e-9
-    };
-    if let Ok(time) = chrono::DateTime::parse_from_rfc3339(text) {
-        return Ok(seconds(time.with_timezone(&chrono::Utc)));
+    if let Ok(seconds) = crate::datetime::parse_rfc3339_seconds(text) {
+        return Ok(seconds);
     }
-    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f"] {
-        if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(text, format) {
-            let warning = "times without a UTC offset were taken as UTC".to_string();
-            if !warnings.contains(&warning) {
-                warnings.push(warning);
-            }
-            return Ok(seconds(naive.and_utc()));
+    if let Ok(seconds) = crate::datetime::parse_naive_utc_seconds(text) {
+        let warning = "times without a UTC offset were taken as UTC".to_string();
+        if !warnings.contains(&warning) {
+            warnings.push(warning);
         }
+        return Ok(seconds);
     }
     Err(format!("'{text}' is not an ISO 8601 time"))
 }
@@ -1017,9 +1012,7 @@ mod tests {
             Some((alt, AltOrigin::Dem)) if alt > 100. && alt < 1500.
         )));
         // The start time replaces the `.cor`'s, with its offset honoured.
-        let noon = chrono::DateTime::parse_from_rfc3339("2025-03-27T12:00:00Z")
-            .unwrap()
-            .timestamp() as f64;
+        let noon = crate::datetime::parse_rfc3339_seconds("2025-03-27T12:00:00Z").unwrap();
         assert_eq!(built.rows[0].time_seconds, noon);
         assert_eq!(built.rows[4].time_seconds, noon + 2.);
         assert!(built.comments.iter().any(|c| c.contains("test_dem_dtm20")));
@@ -1079,9 +1072,8 @@ mod tests {
         let cor = std::fs::read_to_string(format!("assets/mala/{LINE}.cor")).unwrap();
         for (i, line) in cor.lines().enumerate().filter(|(i, _)| keep(*i)) {
             let f: Vec<&str> = line.split_whitespace().collect();
-            let time = chrono::DateTime::parse_from_rfc3339(&format!("{}T{:0>8}Z", f[1], f[2]))
+            let time = crate::datetime::parse_rfc3339_seconds(&format!("{}T{:0>8}Z", f[1], f[2]))
                 .unwrap()
-                .timestamp() as f64
                 + shift;
             csv += &format!("{i},{},{},{},{}\n", seconds_to_text(time), f[3], f[5], f[7]);
         }

@@ -203,10 +203,7 @@ impl Recipe {
             medium_velocity: gpr.metadata.medium_velocity,
             antenna_mhz_override: inputs.arguments.antenna_mhz,
             antenna_separation_override: inputs.arguments.antenna_separation_m,
-            date_override: inputs
-                .arguments
-                .date
-                .map(|date| date.format("%Y-%m-%d").to_string()),
+            date_override: inputs.arguments.date.map(crate::datetime::format_date),
             sampling_mhz_override: inputs.arguments.sampling_mhz,
             altitude_offset_m_override: inputs.arguments.altitude_offset_m,
             steps,
@@ -322,7 +319,7 @@ impl Recipe {
                 }
                 if let Some(date) = overrides.date {
                     put(&mut hasher, b"date");
-                    put(&mut hasher, date.format("%Y-%m-%d").to_string().as_bytes());
+                    put(&mut hasher, crate::datetime::format_date(date).as_bytes());
                 }
                 if let Some(m) = overrides.altitude_offset_m {
                     put(&mut hasher, b"altitude_offset_m");
@@ -538,7 +535,7 @@ mod tests {
         assert_ne!(sampling.hash(), frequency.hash());
         let mut dated = overridden.clone();
         dated.bundles[0].overrides = Some(crate::sidecar::Overrides {
-            date: chrono::NaiveDate::from_ymd_opt(2014, 4, 5),
+            date: crate::datetime::ymd(2014, 4, 5),
             ..separation
         });
         assert_ne!(dated.hash(), overridden.hash());

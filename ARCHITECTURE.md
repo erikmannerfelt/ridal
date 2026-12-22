@@ -970,6 +970,21 @@ two ends of that request are one type.
   against a real `ridal gui` and site (`RIDAL_BIN`, plus PROJ to process
   the fixture), which run in CI's `client-integration` job.
 
+## Dates and times (#585)
+
+`src/datetime.rs` is the only module that uses the date library; everything
+else calls it. The text of a date or time is part of what Ridal promises: it is
+in stored documents, in `.nc` attributes, in the HTTP API, and (a date) in the
+hash behind a revision id. Libraries differ in it: whether UTC is written `Z` or
+`+00:00`, how many decimals a fraction gets, and which spellings of a timestamp
+are accepted. The rules are therefore written out in that module and pinned by
+its tests as literal text. A change of library has to pass those tests
+unedited, since a difference would reach files that already exist.
+
+Two forms of UTC are written, and both are kept as they are: `+00:00` for most
+documents and `.nc` attributes (`rfc3339`), and `Z` to the whole second for
+notes and invitations (`rfc3339_z_seconds`), which sort as text.
+
 ## Processing steps and the log (#8, #85)
 
 A step is a free function in its module of `src/processing/steps/`

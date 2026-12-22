@@ -164,7 +164,7 @@ pub fn record(store: &DocumentStore, entry: Entry) {
 }
 
 pub fn now_rfc3339() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::datetime::now_rfc3339()
 }
 
 #[cfg(test)]

@@ -43,7 +43,7 @@ use crate::project::roles::Role;
 use crate::project::{audit, notes, transfer, Project};
 
 /// How long an opened viewer counts as someone working on a radargram.
-const OPENED_FOR: chrono::TimeDelta = chrono::TimeDelta::hours(24);
+const OPENED_FOR_SECONDS: f64 = 24. * 3600.;
 
 /// Who opened which radargram's viewer, and when last (#500).
 ///
@@ -51,16 +51,16 @@ const OPENED_FOR: chrono::TimeDelta = chrono::TimeDelta::hours(24);
 /// restart closes every connection that question is about anyway. Only
 /// people who may pick are recorded.
 #[derive(Debug, Default)]
-pub struct RecentlyOpened(Mutex<HashMap<String, HashMap<String, chrono::DateTime<chrono::Utc>>>>);
+pub struct RecentlyOpened(Mutex<HashMap<String, HashMap<String, crate::datetime::Timestamp>>>);
 
 impl RecentlyOpened {
     /// Note that `user` opened `radargram` now, and forget anything older
-    /// than [`OPENED_FOR`], so the map holds one day of viewers at most.
+    /// than [`OPENED_FOR_SECONDS`], so the map holds one day of viewers at most.
     pub fn note(&self, radargram: &str, user: &UserId) {
-        let now = chrono::Utc::now();
+        let now = crate::datetime::now();
         let mut opened = self.0.lock().unwrap_or_else(|e| e.into_inner());
         for users in opened.values_mut() {
-            users.retain(|_, at| now - *at < OPENED_FOR);
+            users.retain(|_, at| crate::datetime::seconds_between(*at, now) < OPENED_FOR_SECONDS);
         }
         opened.retain(|_, users| !users.is_empty());
         opened
@@ -69,16 +69,18 @@ impl RecentlyOpened {
             .insert(user.as_str().to_string(), now);
     }
 
-    /// Who opened `radargram` within [`OPENED_FOR`], and when.
-    pub fn of(&self, radargram: &str) -> HashMap<String, chrono::DateTime<chrono::Utc>> {
-        let now = chrono::Utc::now();
+    /// Who opened `radargram` within [`OPENED_FOR_SECONDS`], and when.
+    pub fn of(&self, radargram: &str) -> HashMap<String, crate::datetime::Timestamp> {
+        let now = crate::datetime::now();
         let opened = self.0.lock().unwrap_or_else(|e| e.into_inner());
         opened
             .get(radargram)
             .map(|users| {
                 users
                     .iter()
-                    .filter(|(_, at)| now - **at < OPENED_FOR)
+                    .filter(|(_, at)| {
+                        crate::datetime::seconds_between(**at, now) < OPENED_FOR_SECONDS
+                    })
                     .map(|(user, at)| (user.clone(), *at))
                     .collect()
             })
@@ -454,7 +456,7 @@ pub(super) async fn transfer_interpretations(
     let same_grid = transfer::same_grid(store, &from, &from_revision, &to, &to_revision)
         .map_err(|e| ApiError::internal("snapshot_read_failed", e.to_string()))?;
 
-    let at = chrono::Utc::now().to_rfc3339();
+    let at = crate::datetime::now_rfc3339();
     let by = caller.audit_name();
     let report = transfer::transfer(
         store,
@@ -601,8 +603,8 @@ pub(super) async fn get_activity(
     let (owners, unreadable) = transfer::owners(store, &radargram)
         .map_err(|e| ApiError::internal("store_failed", e.to_string()))?;
 
-    let now = chrono::Utc::now();
-    let mut saved: HashMap<String, chrono::DateTime<chrono::Utc>> = HashMap::new();
+    let now = crate::datetime::now();
+    let mut saved: HashMap<String, crate::datetime::Timestamp> = HashMap::new();
     let mut undated = unreadable.len();
     for owner in &owners {
         let Ok(Some(stored)) = crate::project::interpretations::read(store, &radargram, owner)
@@ -613,10 +615,10 @@ pub(super) async fn get_activity(
             .document
             .date_modified
             .as_deref()
-            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .and_then(|at| crate::datetime::parse_rfc3339(at).ok())
         {
             Some(at) => {
-                saved.insert(owner.to_string(), at.to_utc());
+                saved.insert(owner.to_string(), at);
             }
             None => undated += 1,
         }
@@ -629,7 +631,7 @@ pub(super) async fn get_activity(
         names || (unreadable.is_empty() && owners.iter().all(|o| caller.user.as_ref() == Some(o)));
     // Each other person and the latest of their save and their viewer, the
     // save only when it is recent enough to be someone working now.
-    type Time = chrono::DateTime<chrono::Utc>;
+    type Time = crate::datetime::Timestamp;
     let mut others: Vec<(String, Option<Time>, Option<Time>)> = saved
         .keys()
         .chain(opened.keys())
@@ -639,7 +641,10 @@ pub(super) async fn get_activity(
         .map(|user| {
             (
                 user.clone(),
-                saved.get(user).copied().filter(|at| now - *at < OPENED_FOR),
+                saved
+                    .get(user)
+                    .copied()
+                    .filter(|at| crate::datetime::seconds_between(*at, now) < OPENED_FOR_SECONDS),
                 opened.get(user).copied(),
             )
         })
@@ -647,7 +652,7 @@ pub(super) async fn get_activity(
         .collect();
     others.sort_by_key(|(_, saved, opened)| std::cmp::Reverse((*saved).max(*opened)));
     let level = match others.iter().filter_map(|(_, s, o)| (*s).max(*o)).max() {
-        Some(at) if now - at < chrono::TimeDelta::hours(1) => "hour",
+        Some(at) if crate::datetime::seconds_between(at, now) < 3600. => "hour",
         Some(_) => "day",
         None => "none",
     };
@@ -657,11 +662,13 @@ pub(super) async fn get_activity(
         saved_at: me
             .as_ref()
             .and_then(|me| saved.get(me))
-            .map(|at| at.to_rfc3339()),
+            .copied()
+            .map(crate::datetime::rfc3339),
         opened_at: me
             .as_ref()
             .and_then(|me| opened.get(me))
-            .map(|at| at.to_rfc3339()),
+            .copied()
+            .map(crate::datetime::rfc3339),
     };
     Ok(Json(Activity {
         radargram_id: radargram.to_string(),
@@ -670,8 +677,8 @@ pub(super) async fn get_activity(
             .into_iter()
             .map(|(user, saved_at, opened_at)| PersonActivity {
                 user: names.then_some(user),
-                saved_at: saved_at.map(|at| at.to_rfc3339()),
-                opened_at: opened_at.map(|at| at.to_rfc3339()),
+                saved_at: saved_at.map(crate::datetime::rfc3339),
+                opened_at: opened_at.map(crate::datetime::rfc3339),
             })
             .collect(),
         undated,

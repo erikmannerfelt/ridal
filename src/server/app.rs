@@ -751,7 +751,7 @@ impl AppState {
                 )
             })
             .collect();
-        let at = chrono::Utc::now().to_rfc3339();
+        let at = crate::datetime::now_rfc3339();
         let arrived = match crate::project::revisions::ledger::update(project.documents(), |l| {
             let mut arrived = Vec::new();
             for (id, revision) in &known {
@@ -902,7 +902,7 @@ impl AppState {
                 }
             },
         };
-        let now = chrono::Utc::now();
+        let now = crate::datetime::now();
         for radargram in &radargrams {
             let current = catalog
                 .entries
