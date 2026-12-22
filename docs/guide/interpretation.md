@@ -24,13 +24,14 @@ server, an account with the `picker` role or above (see
 4. Click **Save**. Nothing is stored until then, and the viewer warns before
    leaving a page with unsaved picks.
 
-Clicking a saved line selects it, after which its vertices can be dragged,
+Clicking a saved line selects it, which puts the tools for it in the toolbar
+in place of the drawing ones, until **Done** or Escape. Its vertices can then be dragged,
 or dragged onto a neighbor to remove them. Clicking a vertex offers to split
 the line there or to remove the vertex, clicking the small handle between two
 vertices adds one, clicking the line elsewhere splits it, and dropping an end
 onto the end of another line in the same layer joins the two. **Delete line**
-removes the selected line, and the **Layer** menu beside it moves the line to
-another layer. **Editing help** repeats these instructions and can turn off
+removes the selected line, and the menu of layers beside it moves the line to
+another layer. **How to edit** repeats these instructions and can turn off
 the tooltips on vertices.
 
 **Picks** hides the lines to show the radargram underneath and brings them
@@ -55,7 +56,7 @@ With `ridal gui` on your own computer, there are no accounts and everything
 is saved as the user `default`. On a server with accounts, each person picks
 under their own name, and a `picker` only sees their own picks, so that each
 interpretation stays independent of the others. An `operator` or `admin`
-with the `picks` download scope can also show everyone else's picks with the
+with the `picks` download scope can also show everyone else's picks with
 **Everyone's picks** under **Layers** in the viewer.
 
 ## Layers

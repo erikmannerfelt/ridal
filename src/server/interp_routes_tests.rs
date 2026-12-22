@@ -965,7 +965,7 @@ async fn the_viewer_offers_picking_only_where_it_can_be_saved() {
     assert!(html.contains(r#"id="pick-save""#), "no save control");
     assert!(
         html.contains(r#"id="pick-selection""#),
-        "no selection panel"
+        "no tools for a selected line"
     );
     assert!(
         html.contains("/static/picker.js"),

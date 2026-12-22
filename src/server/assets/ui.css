@@ -232,7 +232,7 @@
 }
 
 /* In a bar everything is an action, so the colour is not needed to say so. */
-:where(.ui-toolbar button, .ui-menubar button, .ui-dialog__foot button:not([type="submit"], .danger)) {
+:where(.ui-toolbar button:not(.danger), .ui-menubar button, .ui-dialog__foot button:not([type="submit"], .danger)) {
   color: inherit;
 }
 
@@ -1192,6 +1192,7 @@ label.ui-item {
 
 .ui-tabs {
   display: flex;
+  flex: none;
   overflow-x: auto;
   border-block: 1px solid var(--ui-line);
   background: var(--ui-frame);
@@ -1433,9 +1434,19 @@ label.ui-item {
   border-top: 1px solid var(--ui-line);
 }
 
+/* The preview and the settings scroll by themselves, so the picture stays in
+ * view while a setting far down is changed. */
 .ui-dialog__body {
   display: grid;
+  flex: 0 1 auto;
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr) 340px;
+  min-height: 0;
+}
+
+.ui-dialog__preview,
+.ui-dialog__settings {
+  overflow: auto;
 }
 
 .ui-dialog__preview {
@@ -1455,6 +1466,7 @@ label.ui-item {
 
 .ui-dialog--small .ui-dialog__body {
   display: block;
+  overflow: auto;
   padding: 14px 16px 16px;
 }
 
@@ -1599,11 +1611,21 @@ summary.ui-panel__title:active {
 
   .ui-dialog__body {
     display: block;
+    overflow: auto;
+  }
+
+  .ui-dialog__preview,
+  .ui-dialog__settings {
+    overflow: visible;
   }
 
   .ui-dialog__head,
   .ui-dialog__foot {
     flex-wrap: wrap;
+  }
+
+  .ui-dialog__foot > :last-child {
+    margin-left: auto;
   }
 
   .ui-dialog__settings {

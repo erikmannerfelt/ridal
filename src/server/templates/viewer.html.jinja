@@ -102,7 +102,11 @@
     {#- Rendered even when nothing can be picked, in which case it says why
         rather than vanishing: a missing control reads as a missing feature. -#}
     {% if writable %}
-    <div class="viewer-picking" id="picker-controls">
+    {#- What draws a line and what changes the selected one take the same
+        place, so selecting a line moves neither the tools beside it nor the
+        radargram under the pointer (#239). -#}
+    <div class="viewer-picking">
+    <div class="viewer-picking__tools" id="picker-controls">
       {#- One button for the whole line-drawing gesture (#240). It starts a
           line, becomes Finish line while one is in progress, and finishing
           returns to selection. There is no picking mode to enter or leave, so
@@ -116,9 +120,33 @@
         <select id="pick-layer" aria-label="Layer to pick"><option value="">Loading&hellip;</option></select></label>
       <button id="pick-undo" type="button" class="ui-button" disabled title="Take back the last vertex of the line being drawn (Ctrl+Z)">
         {{- icon("M7 4L3 8l4 4M3 8h7a4 4 0 010 8H8") }}<span>Undo vertex</span></button>
-      <button id="pick-save" type="button" class="ui-button" disabled title="Save your picks (Ctrl+S)">
-        {{- icon("M3 3h10l2 2v10H3zM6 3v4h6V3M6 15v-5h6v5") }}<span>Save</span></button>
     </div>
+    <div class="viewer-picking__tools" id="pick-selection" inert>
+      <b>Selected line</b>
+      <label class="viewer-layer"><span class="ui-swatch" id="pick-selected-swatch" aria-hidden="true"></span>
+        <select id="pick-selected-layer" aria-label="Layer of the selected line"></select></label>
+      <button id="pick-delete" type="button" class="ui-button danger">Delete line</button>
+      <details class="ui-menu" id="pick-selection-help">
+        <summary>How to edit</summary>
+        <div class="ui-menu__list viewer-help">
+          <ul>
+            <li>Drag a vertex to move it, or onto its neighbour to remove it.</li>
+            <li>Tap a vertex to split the line there or remove it.</li>
+            <li>Tap the small handle between two vertices to add one.</li>
+            <li>Tap the line anywhere to split it there.</li>
+            <li>Drop an end onto another line's end in the same layer to join them.</li>
+          </ul>
+          {#- #363. Saved to this person's settings on change, so hiding the
+              tooltips once hides them for good. -#}
+          <label class="ui-check"><input type="checkbox" id="pick-vertex-tooltips"
+                 {% if show_vertex_tooltips %}checked{% endif %}> Show tooltips on vertices</label>
+        </div>
+      </details>
+      <button id="pick-done" type="button" class="ui-button" title="Stop editing this line (Escape)">Done</button>
+    </div>
+    </div>
+    <button id="pick-save" type="button" class="ui-button" disabled title="Save your picks (Ctrl+S)">
+      {{- icon("M3 3h10l2 2v10H3zM6 3v4h6V3M6 15v-5h6v5") }}<span>Save</span></button>
     <hr>
     {#- Hiding the interpretations to look at the radargram underneath (#143).
         It changes what is drawn and nothing else, and picking brings them back
@@ -349,218 +377,195 @@
     </aside>
   </div>
 
-  {#- Appears when a stored line is clicked. A sibling of the toolbar rather
-      than a child: it acts on one existing line rather than on the drawing
-      session, and showing it only when relevant is what makes "click a line
-      to edit it" discoverable.
-
-      picker.js moves this into a Leaflet control over the map (#239). In
-      flow it grew the controls block the moment a line was selected and
-      shrank it on deselect, which shifted the radargram under the pointer.
-      Rendered here rather than built in JS so a page without JavaScript
-      still has the markup, hidden, in its place. -#}
-  {% if writable %}
-  <div class="controls picker-selection" id="pick-selection" hidden>
-    <strong>Selected line</strong>
-    <label>Layer:
-      <span class="layer-swatch layer-swatch-inline" id="pick-selected-swatch"
-            aria-hidden="true"></span>
-      <select id="pick-selected-layer"></select>
-    </label>
-    <button id="pick-delete" type="button" class="danger">Delete line</button>
-    {#- The instructions wrap to several lines on a phone, where the overlay
-        would otherwise cover much of the map. A disclosure: open by default
-        on a wide screen, closed on a narrow one, so a phone shows only the
-        summary until asked. picker.js sets `open` from the same breakpoint
-        the stylesheet uses. -#}
-    <details id="pick-selection-help" class="picker-selection-help">
-      <summary>Editing help</summary>
-      <span id="pick-selection-hint" class="pick-status"></span>
-      {#- #363. Saved to this person's settings on change, so hiding the
-          tooltips once hides them for good. -#}
-      <label class="pick-vertex-tooltips">
-        <input type="checkbox" id="pick-vertex-tooltips"
-               {% if show_vertex_tooltips %}checked{% endif %}>
-        Show tooltips on vertices
-      </label>
-    </details>
-  </div>
-  {% endif %}
-
   <div id="pick-error" class="warning" role="status" aria-live="polite" hidden>
     <div id="pick-error-text"></div>
     <button type="button" id="pick-error-dismiss" class="error-overlay-dismiss" aria-label="Dismiss">&times;</button>
   </div>
 
-  <dialog id="image-dialog">
-    <h2>Download rendered image</h2>
-    <p class="hint">
-      The whole radargram as one image, in the profile currently selected.
-    </p>
-    <div class="add-layer-fields">
-      <label>Width
-        <select id="image-width"></select>
-      </label>
-      <label>Format
-        <select id="image-format">
-          <option value="png" selected>PNG (lossless)</option>
-          <option value="jpeg">JPEG (smaller)</option>
-        </select>
-      </label>
-      <label id="image-quality-field" hidden>Quality
-        <select id="image-quality">
-          <option value="95">95 (best)</option>
-          <option value="85" selected>85</option>
-          <option value="70">70 (smallest)</option>
-        </select>
-      </label>
+  <dialog id="image-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="image-dialog-title">
+    <div class="ui-dialog__head"><h2 id="image-dialog-title">Download rendered image</h2></div>
+    <div class="ui-dialog__body">
+      <p class="hint">
+        The whole radargram as one image, in the profile currently selected.
+      </p>
+      <div class="add-layer-fields">
+        <label>Width
+          <select id="image-width"></select>
+        </label>
+        <label>Format
+          <select id="image-format">
+            <option value="png" selected>PNG (lossless)</option>
+            <option value="jpeg">JPEG (smaller)</option>
+          </select>
+        </label>
+        <label id="image-quality-field" hidden>Quality
+          <select id="image-quality">
+            <option value="95">95 (best)</option>
+            <option value="85" selected>85</option>
+            <option value="70">70 (smallest)</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint" id="image-estimate"></p>
     </div>
-    <p class="hint" id="image-estimate"></p>
-    <p>
-      <button type="button" id="image-go">Download</button>
+    <div class="ui-dialog__foot">
+      <span class="ui-push"></span>
       <button type="button" id="image-close">Close</button>
-    </p>
+      <button type="button" class="ui-button ui-button--main" id="image-go">Download</button>
+    </div>
   </dialog>
 
   {#- Annotated figure export (#142). figure.js builds a figure spec from
       these controls and asks `POST .../figure` for a preview and the
       download, so what is previewed is what downloads. -#}
   {% if can_download_derived %}
-  <dialog id="figure-dialog" class="figure-dialog">
-    <h2>Figure</h2>
-    <div class="figure-layout">
-      <form class="figure-controls" id="figure-form">
-        <fieldset>
-          <legend>Extent</legend>
-          <p class="figure-buttons">
-            <button type="button" id="fig-extent-view">Current view</button>
-            <button type="button" id="fig-extent-draw">Draw rectangle</button>
-            <button type="button" id="fig-extent-all">Whole radargram</button>
-          </p>
-          <div class="figure-grid">
-            <label><span id="fig-x-from-label">From</span>
-              <input type="number" id="fig-x0" step="any"></label>
-            <label><span id="fig-x-to-label">To</span>
-              <input type="number" id="fig-x1" step="any"></label>
-            <label><span id="fig-y-from-label">Top</span>
-              <input type="number" id="fig-y0" step="any"></label>
-            <label><span id="fig-y-to-label">Bottom</span>
-              <input type="number" id="fig-y1" step="any"></label>
-          </div>
-          <p class="hint" id="fig-extent-note"></p>
-        </fieldset>
-        <fieldset>
-          <legend>Size</legend>
-          <div class="figure-grid">
-            <label>Width <input type="number" id="fig-width" min="1" step="any" value="16"></label>
-            <label>Unit
-              <select id="fig-unit">
-                <option value="cm" selected>cm</option>
-                <option value="in">in</option>
-                <option value="px">px</option>
-              </select></label>
-            <label>DPI <input type="number" id="fig-dpi" min="10" max="2400" step="1" value="300"></label>
-            <label title="The viewer's horizontal scale: how many units wide each trace is for every row tall.">Horizontal scale
-              <input type="number" id="fig-xscale" min="0" step="any" value="1"></label>
-          </div>
-          <p class="hint" id="fig-size-note"></p>
-        </fieldset>
-        <fieldset>
-          <legend>Axes</legend>
-          <div class="figure-grid">
-            <label>x unit
-              <select id="fig-x-unit">
-                <option value="distance" selected>Distance (m)</option>
-                <option value="distance_km">Distance (km)</option>
-                <option value="trace">Trace</option>
-                <option value="time">Time (UTC)</option>
-              </select></label>
-            <label>y unit
-              <select id="fig-y-unit">
-                <option value="twtt" selected>Two-way travel time (ns)</option>
-                <option value="depth">Depth (m)</option>
-                <option value="sample">Sample</option>
-                <option value="elevation">Elevation (m)</option>
-              </select></label>
-            <label title="Blank picks a round spacing.">x spacing
-              <input type="number" id="fig-x-spacing" min="0" step="any" placeholder="auto"></label>
-            <label title="Blank picks a round spacing.">y spacing
-              <input type="number" id="fig-y-spacing" min="0" step="any" placeholder="auto"></label>
-            <label title="Ticks are at anchor + k × spacing.">x anchor
-              <input type="number" id="fig-x-anchor" step="any" value="0"></label>
-            <label title="Ticks are at anchor + k × spacing.">y anchor
-              <input type="number" id="fig-y-anchor" step="any" value="0"></label>
-            <label title="Blank uses the unit's own label.">x label
-              <input type="text" id="fig-x-label" placeholder="default"></label>
-            <label title="Blank uses the unit's own label.">y label
-              <input type="text" id="fig-y-label" placeholder="default"></label>
-            <label title="The x value labelled 0, in the x unit. Labels count from here.">x zero at
-              <input type="number" id="fig-x-zero" step="any" value="0"></label>
-          </div>
-          <label class="figure-check" title="Labels are the zero point minus the value, so a profile surveyed from the terminus can be labelled from the glacier head."><input type="checkbox" id="fig-x-descending"> Count x labels down</label>
-          <label class="figure-check" title="Mirror the radargram, the layers and the ticks, so the end of the extent is on the left."><input type="checkbox" id="fig-x-reverse"> Mirror left to right</label>
-          <label class="figure-check"><input type="checkbox" id="fig-axes" checked> Axes and labels</label>
-        </fieldset>
-        <fieldset>
-          <legend>Style</legend>
-          <div class="figure-grid">
-            <label>Font size (pt) <input type="number" id="fig-font" min="1" max="200" step="0.5" value="10"></label>
-            <label>Text colour <input type="color" id="fig-color" value="#000000"></label>
-            <label>Background <input type="color" id="fig-background" value="#ffffff"></label>
-            <label class="figure-check"><input type="checkbox" id="fig-transparent"> Transparent</label>
-            <label class="figure-check" title="An outline around the labels, ticks and frame, so they read on a light or a dark page. It never covers the radargram."><input type="checkbox" id="fig-halo"> Halo</label>
-            <label>Halo colour <input type="color" id="fig-halo-color" value="#ffffff"></label>
-            <label>Halo width (pt) <input type="number" id="fig-halo-width" min="0.1" max="20" step="0.1" value="1"></label>
-          </div>
-          <label class="figure-check"><input type="checkbox" id="fig-radargram" checked> Show radargram</label>
-        </fieldset>
-        <fieldset>
-          <legend>Layers</legend>
-          <label class="figure-check"><input type="checkbox" id="fig-layers"> Show layers</label>
-          {#- Disabled as a whole while "Show layers" is off. -#}
-          <fieldset class="figure-layer-controls" id="fig-layer-controls" disabled>
-          <details class="figure-picker" id="fig-picks-picker">
-            <summary>Picks: <span id="fig-picks-summary">none</span></summary>
-            <div id="fig-picks-list" class="figure-picker-list"></div>
-          </details>
-          <div class="figure-grid">
-            <label>Pick width (pt) <input type="number" id="fig-picks-width" min="0.1" max="20" step="0.1" value="1"></label>
-            <label>Pick opacity <input type="number" id="fig-picks-opacity" min="0" max="1" step="0.05" value="0.85"></label>
-          </div>
-          <details class="figure-picker" id="fig-derived-picker">
-            <summary>Derived: <span id="fig-derived-summary">none</span></summary>
-            <div id="fig-derived-list" class="figure-picker-list"></div>
-          </details>
-          <div class="figure-grid">
-            <label>Derived width (pt) <input type="number" id="fig-derived-width" min="0.1" max="20" step="0.1" value="1.5"></label>
-            <label>Derived opacity <input type="number" id="fig-derived-opacity" min="0" max="1" step="0.05" value="0.9"></label>
-          </div>
-          <label class="figure-check"><input type="checkbox" id="fig-fills" checked> Range fills</label>
-          </fieldset>
-        </fieldset>
-      </form>
-      <div class="figure-preview-pane">
+  <dialog id="figure-dialog" class="ui-dialog" aria-labelledby="figure-title">
+    <div class="ui-dialog__head"><h2 id="figure-title">Figure</h2></div>
+    <div class="ui-dialog__body">
+      <div class="ui-dialog__preview">
         <div class="figure-preview" id="fig-preview">
           <img id="fig-preview-image" alt="Figure preview" hidden>
           <p class="figure-preview-status" id="fig-preview-status">Choose an extent to preview the figure.</p>
         </div>
         <p class="figure-buttons">
-          <button type="button" id="fig-update">Update preview</button>
+          <button type="button" class="ui-button" id="fig-update">Update preview</button>
         </p>
         <div id="fig-messages" class="figure-messages" role="status" aria-live="polite"></div>
       </div>
+      <div class="ui-dialog__settings">
+        <form id="figure-form">
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Extent</summary>
+            <div class="ui-panel__body">
+              <p class="figure-buttons">
+                <button type="button" id="fig-extent-view">Current view</button>
+                <button type="button" id="fig-extent-draw">Draw rectangle</button>
+                <button type="button" id="fig-extent-all">Whole radargram</button>
+              </p>
+              <div class="figure-grid">
+                <label><span id="fig-x-from-label">From</span>
+                  <input type="number" id="fig-x0" step="any"></label>
+                <label><span id="fig-x-to-label">To</span>
+                  <input type="number" id="fig-x1" step="any"></label>
+                <label><span id="fig-y-from-label">Top</span>
+                  <input type="number" id="fig-y0" step="any"></label>
+                <label><span id="fig-y-to-label">Bottom</span>
+                  <input type="number" id="fig-y1" step="any"></label>
+              </div>
+              <p class="hint" id="fig-extent-note"></p>
+            </div>
+          </details>
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Size</summary>
+            <div class="ui-panel__body">
+              <div class="figure-grid">
+                <label>Width <input type="number" id="fig-width" min="1" step="any" value="16"></label>
+                <label>Unit
+                  <select id="fig-unit">
+                    <option value="cm" selected>cm</option>
+                    <option value="in">in</option>
+                    <option value="px">px</option>
+                  </select></label>
+                <label>DPI <input type="number" id="fig-dpi" min="10" max="2400" step="1" value="300"></label>
+                <label title="The viewer's horizontal scale: how many units wide each trace is for every row tall.">Horizontal scale
+                  <input type="number" id="fig-xscale" min="0" step="any" value="1"></label>
+              </div>
+              <p class="hint" id="fig-size-note"></p>
+            </div>
+          </details>
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Axes</summary>
+            <div class="ui-panel__body">
+              <div class="figure-grid">
+                <label>x unit
+                  <select id="fig-x-unit">
+                    <option value="distance" selected>Distance (m)</option>
+                    <option value="distance_km">Distance (km)</option>
+                    <option value="trace">Trace</option>
+                    <option value="time">Time (UTC)</option>
+                  </select></label>
+                <label>y unit
+                  <select id="fig-y-unit">
+                    <option value="twtt" selected>Two-way travel time (ns)</option>
+                    <option value="depth">Depth (m)</option>
+                    <option value="sample">Sample</option>
+                    <option value="elevation">Elevation (m)</option>
+                  </select></label>
+                <label title="Blank picks a round spacing.">x spacing
+                  <input type="number" id="fig-x-spacing" min="0" step="any" placeholder="auto"></label>
+                <label title="Blank picks a round spacing.">y spacing
+                  <input type="number" id="fig-y-spacing" min="0" step="any" placeholder="auto"></label>
+                <label title="Ticks are at anchor + k × spacing.">x anchor
+                  <input type="number" id="fig-x-anchor" step="any" value="0"></label>
+                <label title="Ticks are at anchor + k × spacing.">y anchor
+                  <input type="number" id="fig-y-anchor" step="any" value="0"></label>
+                <label title="Blank uses the unit's own label.">x label
+                  <input type="text" id="fig-x-label" placeholder="default"></label>
+                <label title="Blank uses the unit's own label.">y label
+                  <input type="text" id="fig-y-label" placeholder="default"></label>
+                <label title="The x value labelled 0, in the x unit. Labels count from here.">x zero at
+                  <input type="number" id="fig-x-zero" step="any" value="0"></label>
+              </div>
+              <label class="figure-check" title="Labels are the zero point minus the value, so a profile surveyed from the terminus can be labelled from the glacier head."><input type="checkbox" id="fig-x-descending"> Count x labels down</label>
+              <label class="figure-check" title="Mirror the radargram, the layers and the ticks, so the end of the extent is on the left."><input type="checkbox" id="fig-x-reverse"> Mirror left to right</label>
+              <label class="figure-check"><input type="checkbox" id="fig-axes" checked> Axes and labels</label>
+            </div>
+          </details>
+          <details class="ui-panel">
+            <summary class="ui-panel__title">Style</summary>
+            <div class="ui-panel__body">
+              <div class="figure-grid">
+                <label>Font size (pt) <input type="number" id="fig-font" min="1" max="200" step="0.5" value="10"></label>
+                <label>Text colour <input type="color" id="fig-color" value="#000000"></label>
+                <label>Background <input type="color" id="fig-background" value="#ffffff"></label>
+                <label class="figure-check"><input type="checkbox" id="fig-transparent"> Transparent</label>
+                <label class="figure-check" title="An outline around the labels, ticks and frame, so they read on a light or a dark page. It never covers the radargram."><input type="checkbox" id="fig-halo"> Halo</label>
+                <label>Halo colour <input type="color" id="fig-halo-color" value="#ffffff"></label>
+                <label>Halo width (pt) <input type="number" id="fig-halo-width" min="0.1" max="20" step="0.1" value="1"></label>
+              </div>
+              <label class="figure-check"><input type="checkbox" id="fig-radargram" checked> Show radargram</label>
+            </div>
+          </details>
+          <details class="ui-panel">
+            <summary class="ui-panel__title">Layers</summary>
+            <div class="ui-panel__body">
+              <label class="figure-check"><input type="checkbox" id="fig-layers"> Show layers</label>
+              {#- Disabled as a whole while "Show layers" is off. -#}
+              <fieldset class="figure-layer-controls" id="fig-layer-controls" disabled>
+              <details class="figure-picker" id="fig-picks-picker">
+                <summary>Picks: <span id="fig-picks-summary">none</span></summary>
+                <div id="fig-picks-list" class="figure-picker-list"></div>
+              </details>
+              <div class="figure-grid">
+                <label>Pick width (pt) <input type="number" id="fig-picks-width" min="0.1" max="20" step="0.1" value="1"></label>
+                <label>Pick opacity <input type="number" id="fig-picks-opacity" min="0" max="1" step="0.05" value="0.85"></label>
+              </div>
+              <details class="figure-picker" id="fig-derived-picker">
+                <summary>Derived: <span id="fig-derived-summary">none</span></summary>
+                <div id="fig-derived-list" class="figure-picker-list"></div>
+              </details>
+              <div class="figure-grid">
+                <label>Derived width (pt) <input type="number" id="fig-derived-width" min="0.1" max="20" step="0.1" value="1.5"></label>
+                <label>Derived opacity <input type="number" id="fig-derived-opacity" min="0" max="1" step="0.05" value="0.9"></label>
+              </div>
+              <label class="figure-check"><input type="checkbox" id="fig-fills" checked> Range fills</label>
+              </fieldset>
+            </div>
+          </details>
+        </form>
+      </div>
     </div>
-    <p class="figure-buttons figure-actions">
-      <button type="button" id="fig-download-spec" class="figure-minor" title="The figure spec as JSON: draw this figure again with ridal render --figure, ridal.render or the API.">Download spec</button>
-      <span class="figure-actions-spacer"></span>
+    <div class="ui-dialog__foot">
+      <button type="button" class="ui-link" id="fig-download-spec" title="The figure spec as JSON: draw this figure again with ridal render --figure, ridal.render or the API.">Download spec</button>
+      <span class="ui-push"></span>
       <label>Format
         <select id="fig-format">
           <option value="png" selected>PNG</option>
           <option value="svg">SVG</option>
         </select></label>
-      <button type="button" id="fig-download">Download</button>
-      <button type="button" id="fig-close">Close</button>
-    </p>
+      <button type="button" class="ui-button" id="fig-close">Close</button>
+      <button type="button" class="ui-button ui-button--main" id="fig-download">Download</button>
+    </div>
   </dialog>
   {% endif %}
 
@@ -569,100 +574,109 @@
       saving makes the viewer render tiles with it. Limits from the server
       are data attributes, so profile_editor.js holds no copy of them. -#}
   {% if edit_personal or edit_project %}
-  <dialog id="profile-dialog" class="figure-dialog"
+  <dialog id="profile-dialog" class="ui-dialog" aria-labelledby="profile-title"
           data-edit-personal="{% if edit_personal %}true{% else %}false{% endif %}"
           data-edit-project="{% if edit_project %}true{% else %}false{% endif %}"
           data-siglog-default="{{ siglog_default }}" data-offset-default="{{ offset_default }}"
           data-max-stops="{{ max_color_stops }}">
-    <h2>Edit render profile</h2>
-    <p class="hint" id="pe-origin"></p>
-    <div class="figure-layout">
-      <form class="figure-controls" id="pe-form" autocomplete="off">
-        <fieldset>
-          <legend>Start from</legend>
-          <div class="figure-grid">
-            <label>Profile <select id="pe-start"></select></label>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Colours</legend>
-          <div class="figure-grid">
-            <label>Colour scale <select id="pe-preset"></select></label>
-          </div>
-          <div id="pe-stops" class="profile-stops"></div>
-          <p class="figure-buttons">
-            <button type="button" id="pe-add-stop">Add stop</button>
-            <button type="button" id="pe-reverse">Reverse</button>
-          </p>
-          <div class="figure-grid">
-            <label class="figure-check"><input type="checkbox" id="pe-nodata-on"> No-data colour</label>
-            <label>Colour <input type="color" id="pe-nodata" value="#808080"></label>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Amplitude</legend>
-          <div class="figure-grid">
-            <label title="Applied to every sample before anything else.">Source transform
-              <select id="pe-source">
-                <option value="None">None</option>
-                <option value="SigLog">Signed log</option>
-                <option value="AdaptiveSigLog">Adaptive signed log</option>
-              </select></label>
-            <label id="pe-siglog-row" title="log10 of the magnitude below which samples become zero.">Strength (log10)
-              <input type="number" id="pe-siglog" step="0.1" min="-20" max="20"></label>
-            <label id="pe-offset-row" title="The strength is log10(noise floor) + this offset.">Offset from noise (log10)
-              <input type="number" id="pe-offset" step="0.1" min="-20" max="20"></label>
-            <label>Transform
-              <select id="pe-transform">
-                <option value="Linear">Linear</option>
-                <option value="AbsLog">Log of magnitude</option>
-                <option value="Positive">Positive</option>
-              </select></label>
-            <label>Limits
-              <select id="pe-limits">
-                <option value="Percentile">Percentiles</option>
-                <option value="Explicit">Explicit amplitudes</option>
-              </select></label>
-            <label class="pe-percentile">Low percentile (%)
-              <input type="number" id="pe-low" step="0.5" min="0" max="100"></label>
-            <label class="pe-percentile">High percentile (%)
-              <input type="number" id="pe-high" step="0.5" min="0" max="100"></label>
-            <label class="pe-explicit">Minimum
-              <input type="number" id="pe-min" step="any"></label>
-            <label class="pe-explicit">Maximum
-              <input type="number" id="pe-max" step="any"></label>
-            <label class="figure-check" title="Limits at plus and minus the larger of the two, so that zero is the middle of the scale."><input type="checkbox" id="pe-symmetric"> Symmetric about zero</label>
-            <label class="pe-percentile" title="Rows at the top of every trace left out of the percentiles, to keep the direct wave out of them.">Skip first samples
-              <input type="number" id="pe-skip" step="1" min="0"></label>
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Appearance</legend>
-          <div class="figure-grid">
-            <label>Contrast <span><input type="range" id="pe-contrast" min="0.1" max="5" step="0.05">
-              <output id="pe-contrast-value" for="pe-contrast"></output></span></label>
-            <label>Black level <span><input type="range" id="pe-black" min="-0.9" max="0.9" step="0.01">
-              <output id="pe-black-value" for="pe-black"></output></span></label>
-          </div>
-        </fieldset>
-        <div id="pe-warnings" class="figure-messages" role="status" aria-live="polite"></div>
-      </form>
-      <div class="figure-preview-pane">
+    <div class="ui-dialog__head"><h2 id="profile-title">Edit render profile</h2><p class="ui-hint" id="pe-origin"></p></div>
+    <div class="ui-dialog__body">
+      <div class="ui-dialog__preview">
         <div class="figure-preview" id="pe-preview">
           <img id="pe-image" alt="Preview of the render profile" hidden>
           <p class="figure-preview-status" id="pe-status">Update the preview to see the profile.</p>
         </div>
         <p class="figure-buttons">
-          <button type="button" id="pe-update">Update preview</button>
-          <label class="figure-check"><input type="checkbox" id="pe-auto"> Auto update</label>
-          <button type="button" id="pe-compare" aria-pressed="false" disabled
+          <button type="button" class="ui-button" id="pe-update">Update preview</button>
+          <label class="ui-check"><input type="checkbox" id="pe-auto"> Auto update</label>
+          <button type="button" class="ui-button" id="pe-compare" aria-pressed="false" disabled
                   title="Show the preview before the last update, to compare.">Show previous</button>
-          <button type="button" id="pe-extent" title="Preview what the viewer shows now.">Use current view</button>
+          <button type="button" class="ui-button" id="pe-extent" title="Preview what the viewer shows now.">Use current view</button>
         </p>
-        <p class="hint" id="pe-extent-note"></p>
+        <p class="ui-hint" id="pe-extent-note"></p>
+        <div id="pe-warnings" class="figure-messages" role="status" aria-live="polite"></div>
+      </div>
+      <div class="ui-dialog__settings">
+        <form id="pe-form" autocomplete="off">
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Start from</summary>
+            <div class="ui-panel__body">
+              <div class="figure-grid">
+                <label>Profile <select id="pe-start"></select></label>
+              </div>
+            </div>
+          </details>
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Colours</summary>
+            <div class="ui-panel__body">
+              <div class="figure-grid">
+                <label>Colour scale <select id="pe-preset"></select></label>
+              </div>
+              <div id="pe-stops" class="profile-stops"></div>
+              <p class="figure-buttons">
+                <button type="button" id="pe-add-stop">Add stop</button>
+                <button type="button" id="pe-reverse">Reverse</button>
+              </p>
+              <div class="figure-grid">
+                <label class="figure-check"><input type="checkbox" id="pe-nodata-on"> No-data colour</label>
+                <label>Colour <input type="color" id="pe-nodata" value="#808080"></label>
+              </div>
+            </div>
+          </details>
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Amplitude</summary>
+            <div class="ui-panel__body">
+              <div class="figure-grid">
+                <label title="Applied to every sample before anything else.">Source transform
+                  <select id="pe-source">
+                    <option value="None">None</option>
+                    <option value="SigLog">Signed log</option>
+                    <option value="AdaptiveSigLog">Adaptive signed log</option>
+                  </select></label>
+                <label id="pe-siglog-row" title="log10 of the magnitude below which samples become zero.">Strength (log10)
+                  <input type="number" id="pe-siglog" step="0.1" min="-20" max="20"></label>
+                <label id="pe-offset-row" title="The strength is log10(noise floor) + this offset.">Offset from noise (log10)
+                  <input type="number" id="pe-offset" step="0.1" min="-20" max="20"></label>
+                <label>Transform
+                  <select id="pe-transform">
+                    <option value="Linear">Linear</option>
+                    <option value="AbsLog">Log of magnitude</option>
+                    <option value="Positive">Positive</option>
+                  </select></label>
+                <label>Limits
+                  <select id="pe-limits">
+                    <option value="Percentile">Percentiles</option>
+                    <option value="Explicit">Explicit amplitudes</option>
+                  </select></label>
+                <label class="pe-percentile">Low percentile (%)
+                  <input type="number" id="pe-low" step="0.5" min="0" max="100"></label>
+                <label class="pe-percentile">High percentile (%)
+                  <input type="number" id="pe-high" step="0.5" min="0" max="100"></label>
+                <label class="pe-explicit">Minimum
+                  <input type="number" id="pe-min" step="any"></label>
+                <label class="pe-explicit">Maximum
+                  <input type="number" id="pe-max" step="any"></label>
+                <label class="figure-check" title="Limits at plus and minus the larger of the two, so that zero is the middle of the scale."><input type="checkbox" id="pe-symmetric"> Symmetric about zero</label>
+                <label class="pe-percentile" title="Rows at the top of every trace left out of the percentiles, to keep the direct wave out of them.">Skip first samples
+                  <input type="number" id="pe-skip" step="1" min="0"></label>
+              </div>
+            </div>
+          </details>
+          <details class="ui-panel" open>
+            <summary class="ui-panel__title">Appearance</summary>
+            <div class="ui-panel__body">
+              <div class="figure-grid">
+                <label>Contrast <span><input type="range" id="pe-contrast" min="0.1" max="5" step="0.05">
+                  <output id="pe-contrast-value" for="pe-contrast"></output></span></label>
+                <label>Black level <span><input type="range" id="pe-black" min="-0.9" max="0.9" step="0.01">
+                  <output id="pe-black-value" for="pe-black"></output></span></label>
+              </div>
+            </div>
+          </details>
+        </form>
       </div>
     </div>
-    <div class="figure-buttons figure-actions">
+    <div class="ui-dialog__foot">
       <label>Name <input type="text" id="pe-name" size="16" spellcheck="false"></label>
       <label>Save to
         <select id="pe-scope">
@@ -671,100 +685,106 @@
         </select></label>
       <label id="pe-thumbnail-row" title="What the catalog's small images are drawn with while this profile is chosen.">Overview profile
         <select id="pe-thumbnail"></select></label>
-      <button type="button" id="pe-delete" class="figure-minor" hidden>Delete</button>
-      <span class="figure-actions-spacer"></span>
+      <button type="button" class="danger" id="pe-delete" hidden>Delete</button>
+      <span class="ui-push"></span>
       <span id="pe-save-status" class="pick-status"></span>
-      <button type="button" id="pe-save">Save</button>
       {#- "Cancel" while there are edits it would throw away, "Close" once
           they are saved: profile_editor.js switches it. -#}
-      <button type="button" id="pe-close">Cancel</button>
+      <button type="button" class="ui-button" id="pe-close">Cancel</button>
+      <button type="button" class="ui-button ui-button--main" id="pe-save">Save</button>
     </div>
   </dialog>
   {% endif %}
 
-  <dialog id="download-dialog">
-    <h2>Download layer points</h2>
-    <p class="hint">
-      Picked lines resampled to evenly spaced points along the ground track,
-      with depth, travel time and position attached. Derived from the saved
-      interpretation, so save first.
-    </p>
-    <p class="hint">
-      WGS84 is the portable choice and what RFC 7946 requires of GeoJSON.
-      Native CRS writes the radargram's own projected coordinates instead,
-      which most GIS tools read but strict GeoJSON readers will take for
-      degrees. Either way the projected easting and northing are also
-      present as properties on every point.
-    </p>
-    {#- Both selects open on the resolved default (#166): this person's
-        choice, then the project's, then Ridal's. Rendered from the server's
-        own lists so the options, the settings page's and what `?spacing=`
-        accepts cannot drift apart. -#}
-    <div class="add-layer-fields">
-      <label>Spacing
-        <select id="download-spacing">
-          {% for option in spacings %}
-            <option value="{{ option.value }}"
-              {%- if option.value == active_spacing %} selected{% endif %}>{{ option.label }}</option>
-          {% endfor %}
-        </select>
+  <dialog id="download-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="download-dialog-title">
+    <div class="ui-dialog__head"><h2 id="download-dialog-title">Download layer points</h2></div>
+    <div class="ui-dialog__body">
+      <p class="hint">
+        Picked lines resampled to evenly spaced points along the ground track,
+        with depth, travel time and position attached. Derived from the saved
+        interpretation, so save first.
+      </p>
+      <p class="hint">
+        WGS84 is the portable choice and what RFC 7946 requires of GeoJSON.
+        Native CRS writes the radargram's own projected coordinates instead,
+        which most GIS tools read but strict GeoJSON readers will take for
+        degrees. Either way the projected easting and northing are also
+        present as properties on every point.
+      </p>
+      {#- Both selects open on the resolved default (#166): this person's
+          choice, then the project's, then Ridal's. Rendered from the server's
+          own lists so the options, the settings page's and what `?spacing=`
+          accepts cannot drift apart. -#}
+      <div class="add-layer-fields">
+        <label>Spacing
+          <select id="download-spacing">
+            {% for option in spacings %}
+              <option value="{{ option.value }}"
+                {%- if option.value == active_spacing %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Format
+          <select id="download-format">
+            {% for option in formats %}
+              <option value="{{ option.value }}"
+                {%- if option.value == active_format %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      {% if can_administer %}
+      {#- Admin only. One file with every contributor's points, each row still
+          tagged with its user; the server enforces the role regardless. -#}
+      <label class="checkbox">
+        <input type="checkbox" id="download-every-user">
+        For every user (all contributors' points in one file)
       </label>
-      <label>Format
-        <select id="download-format">
-          {% for option in formats %}
-            <option value="{{ option.value }}"
-              {%- if option.value == active_format %} selected{% endif %}>{{ option.label }}</option>
-          {% endfor %}
-        </select>
-      </label>
+      {% endif %}
     </div>
-    {% if can_administer %}
-    {#- Admin only. One file with every contributor's points, each row still
-        tagged with its user; the server enforces the role regardless. -#}
-    <label class="checkbox">
-      <input type="checkbox" id="download-every-user">
-      For every user (all contributors' points in one file)
-    </label>
-    {% endif %}
-    <p>
-      <button type="button" id="download-go">Download</button>
+    <div class="ui-dialog__foot">
+      <span class="ui-push"></span>
       <button type="button" id="download-close">Close</button>
-    </p>
+      <button type="button" class="ui-button ui-button--main" id="download-go">Download</button>
+    </div>
   </dialog>
 
-  <dialog id="derived-download-dialog">
-    <h2>Download derived layer points</h2>
-    <p class="hint">
-      Derived layers &mdash; positions computed from the picks &mdash;
-      resampled to evenly spaced points with depth, travel time and position
-      attached. Unlisted layers are left out unless asked for.
-    </p>
-    <div class="add-layer-fields">
-      <label>Spacing
-        <select id="derived-download-spacing">
-          {% for option in spacings %}
-            <option value="{{ option.value }}"
-              {%- if option.value == active_spacing %} selected{% endif %}>{{ option.label }}</option>
-          {% endfor %}
-        </select>
-      </label>
-      <label>Format
-        <select id="derived-download-format">
-          {% for option in formats %}
-            <option value="{{ option.value }}"
-              {%- if option.value == active_format %} selected{% endif %}>{{ option.label }}</option>
-          {% endfor %}
-        </select>
+  <dialog id="derived-download-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="derived-download-dialog-title">
+    <div class="ui-dialog__head"><h2 id="derived-download-dialog-title">Download derived layer points</h2></div>
+    <div class="ui-dialog__body">
+      <p class="hint">
+        Derived layers &mdash; positions computed from the picks &mdash;
+        resampled to evenly spaced points with depth, travel time and position
+        attached. Unlisted layers are left out unless asked for.
+      </p>
+      <div class="add-layer-fields">
+        <label>Spacing
+          <select id="derived-download-spacing">
+            {% for option in spacings %}
+              <option value="{{ option.value }}"
+                {%- if option.value == active_spacing %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Format
+          <select id="derived-download-format">
+            {% for option in formats %}
+              <option value="{{ option.value }}"
+                {%- if option.value == active_format %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <label class="checkbox">
+        <input type="checkbox" id="derived-download-include-unlisted">
+        Include unlisted
       </label>
     </div>
-    <label class="checkbox">
-      <input type="checkbox" id="derived-download-include-unlisted">
-      Include unlisted
-    </label>
-    <p>
-      <button type="button" id="derived-download-go">Download</button>
+    <div class="ui-dialog__foot">
+      <span class="ui-push"></span>
       <button type="button" id="derived-download-close">Close</button>
-    </p>
+      <button type="button" class="ui-button ui-button--main" id="derived-download-go">Download</button>
+    </div>
   </dialog>
 
   {#- The derived-item editor is built by `RIDAL.derivedEditor` (app.js) so the

@@ -33,7 +33,12 @@ building anything. Look there before making something new.
 - **A phone** gets the same parts one at a time, chosen with tabs (`data-tabs`
   and `data-tab`). It has to work, but the desktop comes first.
 - **A side that is in the way can be closed** with a button in the toolbar
-  (`data-toggle-side`), which the browser remembers.
+  (`data-toggle-side`), and a panel in it folded (`data-fold`). Parts that
+  take turns in one side have tabs (`data-panes` and `data-pane`). The browser
+  remembers all three.
+- **Nothing moves the radargram** but the person looking at it. What comes and
+  goes takes the place of something else, as the tools for a selected line do
+  in the viewer's toolbar.
 
 ## Actions
 
@@ -95,8 +100,8 @@ And these are for whoever writes and reviews a change:
   script builds with a bare `button`, `select` or `table` matches the rest. A
   form's submit button is its main action, and the class `danger` marks a
   button that removes something. Do not style them again for one page.
-- A page's own CSS, in `app.css`, only places things. If it needs a new look for a button, a
-  field or a table, that is a new component or a mistake.
+- A page's own CSS, in `app.css`, only places things. If it needs a new look
+  for a button, a field or a table, that is a new component or a mistake.
 - A component is one class, with variants after `--` and its parts after `__`,
   as in `ui-button--main` and `ui-dialog__foot`.
 - Sizes of what is clicked come from `--ui-tap`, which is larger on a

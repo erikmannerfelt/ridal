@@ -1635,10 +1635,13 @@ const RIDAL = Object.freeze({
     function build() {
       dialog = document.createElement("dialog");
       dialog.id = "derived-editor";
+      dialog.className = "ui-dialog ui-dialog--small";
+      dialog.setAttribute("aria-labelledby", "derived-editor-title");
       // Static markup only; every value that comes from a document is set
       // through `.value`/`.textContent` below, never interpolated here.
       dialog.innerHTML = `
-        <h2 id="derived-editor-title">New derived item</h2>
+        <div class="ui-dialog__head"><h2 id="derived-editor-title">New derived item</h2></div>
+        <div class="ui-dialog__body">
         <p class="hint" id="derived-editor-hint"></p>
         <div class="add-layer-fields">
           <label>Name <input id="derived-name" type="text" autocomplete="off"></label>
@@ -1683,10 +1686,12 @@ const RIDAL = Object.freeze({
           <input id="derived-release" type="checkbox">
           Visible to everyone (publishes every contributor's picks in aggregate)
         </label>
-        <p>
-          <button id="derived-save" type="button">Save</button>
-          <button id="derived-cancel" type="button">Cancel</button>
-        </p>`;
+        </div>
+        <div class="ui-dialog__foot">
+          <span class="ui-push"></span>
+          <button id="derived-cancel" class="ui-button" type="button">Cancel</button>
+          <button id="derived-save" class="ui-button ui-button--main" type="button">Save</button>
+        </div>`;
       document.body.appendChild(dialog);
       fields = {
         title: dialog.querySelector("#derived-editor-title"),

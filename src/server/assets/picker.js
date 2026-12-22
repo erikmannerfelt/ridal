@@ -350,8 +350,7 @@
     const selectionBox = document.getElementById("pick-selection");
     const selectedLayer = document.getElementById("pick-selected-layer");
     const deleteButton = document.getElementById("pick-delete");
-    const selectionHint = document.getElementById("pick-selection-hint");
-    const selectionHelp = document.getElementById("pick-selection-help");
+    const drawingBox = document.getElementById("picker-controls");
     const layerSwatch = document.getElementById("pick-layer-swatch");
     const selectedSwatch = document.getElementById("pick-selected-swatch");
     const visibilityButton = document.getElementById("pick-visibility");
@@ -1047,9 +1046,9 @@
      * awkward to undo by hand on a long horizon. So both ask, and they ask
      * identically.
      *
-     * A popup where the line will change rather than a prompt in the
-     * selection panel above the map: the gesture landed here, and a question that appears
-     * above the radargram is a question that gets answered without being
+     * A popup where the line will change rather than a prompt in the toolbar:
+     * the gesture landed here, and a question that appears above the
+     * radargram is a question that gets answered without being
      * read. Not `window.confirm`, which blocks the Chromium harness and
      * reads as a browser dialog rather than part of the page -- the same
      * reason the layer panel builds its delete confirmation by hand.
@@ -1329,7 +1328,7 @@
      * Deleting "the last line" instead was the alternative, but a
      * destructive action needs a visible target: there is no way to show
      * which line "the last one" is, so a confirmation could not name what
-     * was about to be lost. Every control in a panel headed "Selected line"
+     * was about to be lost. Every tool under "Selected line"
      * acts on the selection, or not at all. */
     function deleteSelected() {
       if (selected === null) return;
@@ -1342,7 +1341,7 @@
     function askDelete() {
       if (selected === null) return;
       deleteAskedFor = features[selected];
-      deleteButton.hidden = true;
+      selectionBox.classList.add("is-asking");
       deletePrompt.hidden = false;
       document.getElementById("pick-delete-cancel").focus();
     }
@@ -1350,7 +1349,7 @@
     function withdrawDelete() {
       deleteAskedFor = null;
       deletePrompt.hidden = true;
-      deleteButton.hidden = false;
+      selectionBox.classList.remove("is-asking");
     }
 
     // --- Rendering -----------------------------------------------------------
@@ -1776,7 +1775,8 @@
 
     function updateSelectionPanel() {
       const active = selected !== null;
-      selectionBox.hidden = !active;
+      selectionBox.inert = !active;
+      drawingBox.inert = active;
       // Not only hidden: a disabled button cannot be activated even if a
       // future style rule makes the panel visible again, which is the way
       // this failed the first time.
@@ -1787,12 +1787,6 @@
       const label = feature.properties && feature.properties.label;
       selectedLayer.value = label || "";
       paintSwatch(selectedSwatch, label);
-      selectionHint.textContent =
-        "Drag a vertex to move it, or onto its neighbour to remove it. " +
-        "Tap a vertex to split the line there or remove it. " +
-        "Tap a small handle between two vertices to add one. " +
-        "Tap the line anywhere to split it there. " +
-        "Drop an end onto another line's end in the same layer to join them.";
     }
 
     function countOverhangs() {
@@ -2106,37 +2100,9 @@
     // both wasteful and visibly jumpy.
     map.on("moveend zoomend", redrawHandles);
 
-    /* The "Selected line" panel lives over the map, not in the controls
-     * stack above it (#239).
-     *
-     * In flow it took vertical space the moment a line was selected, pushing
-     * the radargram down and giving it back on deselect -- so a fixed point
-     * on the data moved under the pointer. A Leaflet control is positioned
-     * over the map, so showing it moves nothing by construction. It also
-     * reads right: the panel acts on a line on the map.
-     *
-     * `bottomleft`: the layer panel is top right and the zoom control top
-     * left. The error toast takes bottom right, below. */
-    const SelectionPanel = L.Control.extend({
-      options: { position: "bottomleft" },
-      onAdd() {
-        // Interacting with the panel must not reach the map: a tap on the
-        // layer select would otherwise also deselect the line it is about.
-        L.DomEvent.disableClickPropagation(selectionBox);
-        L.DomEvent.disableScrollPropagation(selectionBox);
-        return selectionBox;
-      },
-    });
-    map.addControl(new SelectionPanel());
-
-    /* The error toast is the other bottom corner.
-     *
-     * Fixed to the viewport bottom it sat under the selection panel: the
-     * panel is wide on a wide screen (the editing help is expanded) and the
-     * toast was centred, so the panel covered it. As a control in the map's
-     * other bottom corner it shares the panel's row and the two are left and
-     * right by construction. `attributionControl` is off, so the corner is
-     * free. */
+    /* The error toast sits in a corner of the map, so that showing it moves
+     * nothing: picking errors appear and clear constantly, once per refused
+     * tap. */
     const ErrorToast = L.Control.extend({
       options: { position: "bottomright" },
       onAdd() {
@@ -2146,31 +2112,6 @@
       },
     });
     map.addControl(new ErrorToast());
-
-    /* The two bottom controls share the map's bottom row, so each is capped
-     * to half the map and they cannot meet. `vw` cannot express this: the
-     * radargram map is narrower than the viewport (the overview map shares
-     * the row) and how much narrower depends on the split, so it is measured
-     * from the map itself and kept current on resize. */
-    function fitBottomControlsToMap() {
-      const half = Math.max(120, map.getSize().x / 2 - 12);
-      selectionBox.style.maxWidth = `${half}px`;
-      errorBox.style.maxWidth = `${half}px`;
-    }
-    map.on("resize", fitBottomControlsToMap);
-    fitBottomControlsToMap();
-
-    /* The editing help is a disclosure, open by default on a wide screen and
-     * closed on a narrow one, where it would wrap to several lines and cover
-     * the map. `open` is a property, not a style, so the breakpoint is read
-     * here rather than expressed in CSS. Kept in step with the stylesheet's
-     * `760px` so the layout and this agree on what "narrow" means. */
-    const NARROW_SCREEN = window.matchMedia("(max-width: 760px)");
-    const syncSelectionHelp = () => {
-      selectionHelp.open = !NARROW_SCREEN.matches;
-    };
-    NARROW_SCREEN.addEventListener("change", syncSelectionHelp);
-    syncSelectionHelp();
 
     // The template renders `aria-pressed` from the same
     // setting this reads, so the page is never briefly wrong -- including
@@ -2222,6 +2163,7 @@
       updateStatus();
     });
     deleteButton.addEventListener("click", askDelete);
+    document.getElementById("pick-done").addEventListener("click", deselect);
     selectedLayer.addEventListener("change", () => {
       if (selected === null) return;
       const feature = features[selected];

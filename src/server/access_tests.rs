@@ -2019,7 +2019,7 @@ async fn hiding_vertex_tooltips_is_remembered_per_person() {
     let student = sign_in(&app, "student").await;
     let viewer_uri = format!("/view/{RADARGRAM}");
     let checked = r#"id="pick-vertex-tooltips"
-               checked>"#;
+                 checked>"#;
 
     let page = get(&app, &viewer_uri, Some(&student)).await;
     assert!(

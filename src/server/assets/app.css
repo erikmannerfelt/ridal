@@ -138,13 +138,8 @@
  * explanation is where the user is already looking. Above Leaflet's own
  * panes (z-index 400-700) and its controls (800), below its popups.
  *
- * Bottom right, the picking toast's corner (see `#pick-error`), because
- * the top of a map is spoken for: the zoom control top left, the layer
- * panel top right. This was a bar spanning the top, indented past the
- * zoom control -- written before the layer panel existed, and since then
- * the panel covered its right end and the message with it. The two bottom
- * corners are the selection panel's and the toast's, and a render failure
- * means there is nothing under this box to read anyway. */
+ * Bottom right, the picking toast's corner (see `#pick-error`): the zoom
+ * control has the top left. */
 .error-overlay {
   position: absolute;
   z-index: 900;
@@ -821,11 +816,42 @@
   color: var(--color-text-muted);
 }
 
-/* The picking tools stay together when the toolbar wraps. */
+/* What draws a line and what changes a selected one are in the same place,
+ * which is as wide as the wider of the two. */
 .viewer-picking {
+  display: grid;
+}
+
+.viewer-picking__tools {
   display: flex;
+  grid-area: 1 / 1;
   align-items: center;
   gap: 2px;
+}
+
+/* Out of sight and out of reach, but still taking up its width. */
+.viewer-picking__tools[inert] {
+  visibility: hidden;
+}
+
+.viewer-picking__tools > b {
+  padding-inline: 10px 4px;
+}
+
+/* The question takes the place of the other tools: beside them it would wrap
+ * the toolbar and move the radargram. */
+.viewer-picking__tools.is-asking > :not(b, .pick-confirm) {
+  display: none;
+}
+
+.viewer-help {
+  width: min(24rem, 90vw);
+  padding: 8px 12px;
+}
+
+.viewer-help ul {
+  margin: 0 0 6px;
+  padding-left: 1.2em;
 }
 
 .viewer-layer {
@@ -949,7 +975,8 @@
   }
 
   .viewer-page .viewer-tools :is([data-view="in"], [data-view="out"]),
-  .viewer-page .viewer-tools :is(#pick-undo, [data-view]) > span {
+  .viewer-page .viewer-tools :is(#pick-undo, #pick-save, [data-view]) > span,
+  .viewer-picking__tools > b {
     display: none;
   }
 
@@ -1629,63 +1656,6 @@ button.group-chip:hover,
   cursor: crosshair;
 }
 
-/* An overlay on the map (#239), so it needs an opaque surface and an edge
- * to read against the radargram -- the in-flow version could rely on the
- * page behind it. It keeps the `controls` class for the flex row and the
- * button/select styling, and Leaflet's own `.leaflet-bottom .leaflet-control`
- * rule supplies the margin from the map edge. */
-.picker-selection {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  padding: var(--space-2) var(--space-3);
-  box-sizing: border-box;
-  /* A fallback only: picker.js caps this and the toast to half the map, which
-   * `vw` cannot express because the map is narrower than the viewport. */
-  max-width: min(44rem, calc(100vw - 2rem));
-  box-shadow: 0 1px 5px rgb(0 0 0 / 25%);
-}
-
-/* The layer select must be able to shrink inside that cap rather than push
- * the panel past it; a long option name would otherwise set its width. */
-.picker-selection label {
-  min-width: 0;
-}
-
-.picker-selection select {
-  max-width: 100%;
-}
-
-/* The editing help, collapsed on a phone. Its own row in the flex panel so
- * the long text cannot widen the buttons beside it. */
-.picker-selection-help {
-  flex: 1 1 100%;
-  min-width: 0;
-}
-
-.picker-selection-help > summary {
-  cursor: pointer;
-  padding: var(--space-1) 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-text-muted);
-}
-
-.picker-selection-help .pick-status {
-  display: block;
-  margin-top: var(--space-1);
-}
-
-/* On its own line under the hint, in the hint's size: it is part of the
- * help, not a control on the line (#363). */
-.picker-selection-help .pick-vertex-tooltips {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-top: var(--space-1);
-  font-size: var(--text-sm);
-}
-
 /* --- Vertex handles and overhang markers ---------------------------------
  *
  * Handles are Leaflet divIcons, so they are styled here rather than through
@@ -1792,11 +1762,7 @@ button.group-chip:hover,
  * refused tap. Taking it out of the flow means no picking interaction can
  * reflow the page at all.
  *
- * Bottom right, the selection panel's opposite corner, so the two share the
- * map's bottom row instead of the toast sitting under a panel that is wide
- * on a wide screen. Leaflet supplies the corner's margin; the `max-width`
- * here and the `box-sizing` it shares with `.error-overlay` keep a long
- * message inside the map. */
+ * Leaflet supplies the corner's margin. */
 #pick-error {
   max-width: min(44rem, calc(100vw - 2rem));
 }
@@ -3070,47 +3036,11 @@ pre.steps-highlight {
   margin: var(--space-1) 0;
 }
 
-/* --- Figure dialog (#142) -------------------------------------------------
+/* --- Figure and render profile dialogs (#142, #183) -----------------------
  *
- * Controls beside a preview of the figure, stacked on a narrow screen. The
- * preview sits on a checkerboard so a transparent background reads as one.
+ * The preview sits on a checkerboard so a transparent background reads as
+ * one.
  */
-.figure-dialog {
-  width: min(1200px, 96vw);
-  max-height: 94vh;
-}
-
-.figure-layout {
-  display: grid;
-  grid-template-columns: minmax(18rem, 24rem) 1fr;
-  gap: var(--space-4);
-  align-items: start;
-}
-
-@media (max-width: 760px) {
-  .figure-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-.figure-controls {
-  max-height: 72vh;
-  overflow-y: auto;
-  padding-right: var(--space-2);
-}
-
-.figure-controls fieldset {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  margin: 0 0 var(--space-3);
-  padding: var(--space-2) var(--space-3);
-}
-
-.figure-controls legend {
-  font-weight: 600;
-  padding: 0 var(--space-1);
-}
-
 .figure-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -3158,30 +3088,8 @@ pre.steps-highlight {
   margin: var(--space-2) 0;
 }
 
-.figure-actions {
-  justify-content: flex-end;
-  border-top: 1px solid var(--color-border);
-  padding-top: var(--space-3);
-}
-
-.figure-actions-spacer {
-  flex: 1;
-}
-
-.figure-controls fieldset.figure-layer-controls {
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-
 .figure-layer-controls:disabled {
   opacity: 0.5;
-}
-
-.figure-actions label {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .figure-picker summary {
@@ -3225,7 +3133,6 @@ pre.steps-highlight {
   align-items: center;
   justify-content: center;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
   background-color: #ffffff;
   background-image:
     linear-gradient(45deg, #e4e4e4 25%, transparent 25%),
@@ -3235,7 +3142,6 @@ pre.steps-highlight {
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   overflow: auto;
-  max-height: 68vh;
 }
 
 .figure-preview img {
@@ -3313,10 +3219,6 @@ pre.steps-highlight {
   padding: var(--space-1) var(--space-2);
 }
 
-/* --- Render profile editor (#183) ------------------------------------------
- *
- * Laid out as the figure dialog is, whose classes it shares; these are the
- * parts it has of its own. */
 .profile-stops {
   display: flex;
   flex-direction: column;
@@ -3911,24 +3813,13 @@ pre.steps-highlight {
   vertical-align: middle;
 }
 
-.notes-dialog {
-  width: min(44rem, 92vw);
+.ui-dialog.notes-dialog {
+  width: min(44rem, 100vw);
 }
 
+/* The dialog scrolls, not a box within it. */
 .notes-dialog .notes-list {
-  max-height: 50vh;
-}
-
-.notes-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-  margin-bottom: var(--space-2);
-}
-
-.notes-tab[aria-pressed="true"] {
-  border-color: var(--color-accent);
-  font-weight: 600;
+  max-height: none;
 }
 
 .notes-recent {
@@ -3939,8 +3830,4 @@ pre.steps-highlight {
   padding: 0;
   list-style: none;
   font-size: var(--text-sm);
-}
-
-.notes-close {
-  margin-top: var(--space-3);
 }

@@ -1097,7 +1097,8 @@
    * archive of removed radargrams' notes. */
   function openDialog(key, title, summary, options = {}) {
     if (!dialog) {
-      dialog = el("dialog", "notes-dialog");
+      dialog = el("dialog", "ui-dialog ui-dialog--small notes-dialog");
+      dialog.setAttribute("aria-labelledby", "notes-dialog-title");
       dialog.addEventListener("close", () => refreshCatalog());
       // As in the box: typing must not reach the page's shortcuts. Escape
       // still closes the dialog: that is the browser's default action, which
@@ -1105,20 +1106,26 @@
       dialog.addEventListener("keydown", (event) => event.stopPropagation());
       document.body.append(dialog);
     }
+    const head = el("div", "ui-dialog__head");
     const heading = el("h2", null, title);
-    const tabs = el("div", "notes-tabs");
-    const panel = el("div", "notes-panel");
-    const close = button("Close", () => dialog.close(), "notes-close");
-    dialog.replaceChildren(heading, tabs, panel, close);
+    heading.id = "notes-dialog-title";
+    head.append(heading);
+    const tabs = el("div", "ui-tabs");
+    tabs.setAttribute("role", "tablist");
+    const panel = el("div", "ui-dialog__body");
+    const foot = el("div", "ui-dialog__foot");
+    foot.append(el("span", "ui-push"), button("Close", () => dialog.close(), "ui-button"));
+    dialog.replaceChildren(head, tabs, panel, foot);
 
     const show = (name, draw) => {
-      for (const tab of tabs.children) tab.setAttribute("aria-pressed", String(tab.dataset.tab === name));
+      for (const tab of tabs.children) tab.setAttribute("aria-selected", String(tab.value === name));
       panel.replaceChildren();
       draw(panel);
     };
     const tab = (name, label, draw) => {
-      const node = button(label, () => show(name, draw), "notes-tab");
-      node.dataset.tab = name;
+      const node = button(label, () => show(name, draw));
+      node.setAttribute("role", "tab");
+      node.value = name;
       tabs.append(node);
     };
     const drawThread = async (host) => {
