@@ -12,7 +12,9 @@ use super::access_tests::{
     activated, delete, get, new_site, post, put, radargrams, site_router, write_people, UserSet,
 };
 use super::app::AccessOptions;
-use super::interp_routes_tests::{write_test_nc_with_axes, write_test_nc_with_axes_at};
+use super::interp_routes_tests::{
+    write_test_nc_uncorrected, write_test_nc_with_axes, write_test_nc_with_axes_at,
+};
 use super::test_support::{password_hash, sign_in, write_test_nc, Response};
 use crate::project::roles::{DownloadScope, Role};
 
@@ -885,4 +887,335 @@ async fn the_pages_offer_notes_only_to_someone_signed_in() {
     let anonymous = get(&app, "/", None).await;
     assert!(!anonymous.text.contains("data-notes-open"));
     assert!(!anonymous.text.contains("/static/notes.js"));
+}
+
+/// The revision `line-01` is served at.
+async fn revision(app: &Router, session: &str) -> Value {
+    let axes = get(
+        app,
+        "/api/v1/datasets/line-01/axes/gprinterp",
+        Some(session),
+    )
+    .await;
+    assert_eq!(axes.status, StatusCode::OK, "{}", axes.text);
+    axes.body["revision_id"].clone()
+}
+
+/// The entry of `thread` that says `text`.
+fn saying(thread: &Response, text: &str) -> Value {
+    thread.body["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["text"] == text)
+        .unwrap_or_else(|| panic!("no '{text}' in {}", thread.text))
+        .clone()
+}
+
+fn box_on(revision: &Value) -> Value {
+    json!({
+        "shape": "extent",
+        "revision": revision,
+        "traces": [10.0, 20.5],
+        "samples": [1.0, 6.0],
+    })
+}
+
+/// `line-01`, processed again at `at`: without a zero correction when
+/// `uncorrected`, whose first sample is then ten samples earlier.
+fn reprocessed(at: &str, uncorrected: bool) -> Vec<u8> {
+    let staging = tempfile::tempdir().unwrap();
+    let path = staging.path().join("upload.nc");
+    if uncorrected {
+        write_test_nc_uncorrected(&path, "line-01", at);
+    } else {
+        write_test_nc_with_axes_at(&path, "line-01", None, at);
+    }
+    std::fs::read(&path).unwrap()
+}
+
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn a_note_can_say_where_and_its_author_can_change_that() {
+    let (_dir, app) = app(AccessOptions::default());
+    let [_, operator, _, picker, ..] = sessions(&app).await;
+    let rev = revision(&app, &operator).await;
+
+    // A view: an extent with how it was displayed.
+    let mut view = box_on(&rev);
+    let display = json!({
+        "profile": "default", "x_scale": 2.0, "topographic": false,
+        "contrast": 0.5, "brightness": -0.25,
+    });
+    view["display"] = display.clone();
+    let posted = say(
+        &app,
+        THREAD,
+        json!({"text": "What is this?", "place": view}),
+        &operator,
+    )
+    .await;
+    assert_eq!(posted.status, StatusCode::CREATED, "{}", posted.text);
+    let place = &posted.body["place"];
+    assert_eq!(place["display"], display);
+    assert_eq!(place["current"]["status"], "current");
+    assert_eq!(place["current"]["traces"], json!([10.0, 20.5]));
+    // How it is carried is the server's business.
+    assert!(place.get("x_anchors").is_none(), "{place}");
+
+    // Text alone leaves the place, `null` takes it away, and a new one
+    // replaces it.
+    let uri = entry_uri(&posted.body["id"], "");
+    let kept = send_patch(&app, &uri, json!({"text": "What is that?"}), &operator).await;
+    assert_eq!(kept.body["place"]["traces"], json!([10.0, 20.5]));
+    let gone = send_patch(
+        &app,
+        &uri,
+        json!({"text": "What is that?", "place": null}),
+        &operator,
+    )
+    .await;
+    assert_eq!(gone.status, StatusCode::OK, "{}", gone.text);
+    assert!(gone.body["place"].is_null(), "{}", gone.text);
+    let point = json!({
+        "shape": "point", "revision": rev, "traces": [3.0, 3.0], "samples": [2.0, 2.0],
+    });
+    let again = send_patch(
+        &app,
+        &uri,
+        json!({"text": "What is that?", "place": point}),
+        &operator,
+    )
+    .await;
+    assert_eq!(again.body["place"]["shape"], "point", "{}", again.text);
+
+    // A blind post can point too, and its author sees where.
+    let flag = say(
+        &app,
+        THREAD,
+        json!({"text": "Gap here", "place": box_on(&rev)}),
+        &picker,
+    )
+    .await;
+    assert_eq!(flag.status, StatusCode::CREATED, "{}", flag.text);
+    let own = get(&app, THREAD, Some(&picker)).await;
+    assert_eq!(texts(&own), ["Gap here"]);
+    assert_eq!(
+        saying(&own, "Gap here")["place"]["current"]["status"],
+        "current"
+    );
+
+    // Deleting an entry deletes where it was.
+    assert_eq!(
+        delete(&app, &uri, Some(&operator)).await.status,
+        StatusCode::NO_CONTENT
+    );
+    let after = get(&app, THREAD, Some(&operator)).await;
+    assert!(saying(&after, "")["place"].is_null(), "{}", after.text);
+}
+
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn a_place_that_makes_no_sense_is_refused_and_nothing_is_posted() {
+    let (_dir, app) = app(AccessOptions::default());
+    let [_, operator, ..] = sessions(&app).await;
+    let rev = revision(&app, &operator).await;
+    let with = |key: &str, value: Value| {
+        let mut place = box_on(&rev);
+        place[key] = value;
+        place
+    };
+    let display = |key: &str, value: Value| {
+        let mut display = json!({
+            "profile": "default", "x_scale": 1.0, "topographic": false,
+            "contrast": 0.0, "brightness": 0.0,
+        });
+        display[key] = value;
+        with("display", display)
+    };
+    let bad = StatusCode::BAD_REQUEST;
+    for (thread, place, status, code) in [
+        (
+            THREAD,
+            with("traces", json!([10.0, 40.0])),
+            bad,
+            "invalid_place",
+        ),
+        (
+            THREAD,
+            with("traces", json!([20.0, 10.0])),
+            bad,
+            "invalid_place",
+        ),
+        (THREAD, with("shape", json!("point")), bad, "invalid_place"),
+        (THREAD, display("x_scale", json!(3.0)), bad, "invalid_place"),
+        (
+            THREAD,
+            display("contrast", json!(9.0)),
+            bad,
+            "invalid_place",
+        ),
+        (
+            THREAD,
+            display("profile", json!("nope")),
+            bad,
+            "unknown_render_profile",
+        ),
+        (
+            THREAD,
+            with("revision", json!("0123456789abcdef")),
+            StatusCode::CONFLICT,
+            "revision_mismatch",
+        ),
+        (
+            "/api/v1/notes/threads/project",
+            box_on(&rev),
+            bad,
+            "invalid_place",
+        ),
+    ] {
+        let refused = say(
+            &app,
+            thread,
+            json!({"text": "x", "place": place}),
+            &operator,
+        )
+        .await;
+        assert_eq!(refused.status, status, "{place}: {}", refused.text);
+        assert_eq!(refused.body["error"]["code"], code, "{place}");
+    }
+    assert!(texts(&get(&app, THREAD, Some(&operator)).await).is_empty());
+}
+
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn a_place_follows_its_data_through_reprocessing() {
+    let (_dir, app) = app(AccessOptions::default());
+    let [admin, operator, ..] = sessions(&app).await;
+    let first = revision(&app, &operator).await;
+    say(
+        &app,
+        THREAD,
+        json!({"text": "Here", "place": box_on(&first)}),
+        &operator,
+    )
+    .await;
+
+    // The same grid: carried to the same place.
+    let same = replace(
+        &app,
+        "line-01",
+        reprocessed("2026-02-01T00:00:00Z", false),
+        &admin,
+    )
+    .await;
+    assert_eq!(same.status, StatusCode::OK, "{}", same.text);
+    let place = saying(&get(&app, THREAD, Some(&operator)).await, "Here")["place"].clone();
+    assert_eq!(place["revision"], first);
+    let current = &place["current"];
+    assert_eq!(current["status"], "carried", "{place}");
+    assert_eq!(current["revision"], revision(&app, &operator).await);
+    let traces = current["traces"][0].as_f64().unwrap();
+    assert!((traces - 10.0).abs() < 1e-6, "{place}");
+
+    // Without the zero correction the file starts ten samples earlier and
+    // ends before the box: it is nowhere here, and says so.
+    let earlier = replace(
+        &app,
+        "line-01",
+        reprocessed("2026-03-01T00:00:00Z", true),
+        &admin,
+    )
+    .await;
+    assert_eq!(earlier.status, StatusCode::OK, "{}", earlier.text);
+    let thread = get(&app, THREAD, Some(&operator)).await;
+    let current = saying(&thread, "Here")["place"]["current"].clone();
+    assert_eq!(current["status"], "outside", "{current}");
+    assert!(current["traces"].is_null() && current["message"].is_string());
+
+    // What was marked is untouched, so a later revision has it back.
+    let back = replace(
+        &app,
+        "line-01",
+        reprocessed("2026-04-01T00:00:00Z", false),
+        &admin,
+    )
+    .await;
+    assert_eq!(back.status, StatusCode::OK, "{}", back.text);
+    let thread = get(&app, THREAD, Some(&operator)).await;
+    let place = saying(&thread, "Here")["place"].clone();
+    assert_eq!(place["current"]["status"], "carried", "{place}");
+    assert_eq!(place["traces"], json!([10.0, 20.5]));
+
+    // Listings over several threads name it without placing it.
+    let recent = get(&app, "/api/v1/notes/recent", Some(&operator)).await;
+    let entry = recent.body["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| &item["entry"])
+        .find(|entry| entry["text"] == "Here")
+        .unwrap();
+    assert_eq!(entry["place"]["shape"], "extent");
+    assert!(entry["place"]["current"].is_null(), "{entry}");
+}
+
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn a_place_survives_a_rename_and_the_archive() {
+    let (_dir, app) = app(AccessOptions::default());
+    let [admin, operator, ..] = sessions(&app).await;
+    let rev = revision(&app, &operator).await;
+    say(
+        &app,
+        THREAD,
+        json!({"text": "Here", "place": box_on(&rev)}),
+        &operator,
+    )
+    .await;
+    let removed = delete(&app, "/api/v1/datasets/line-01", Some(&admin)).await;
+    assert_eq!(removed.status, StatusCode::OK, "{}", removed.text);
+    let archive = get(&app, "/api/v1/notes/archive", Some(&admin)).await;
+    let removal = archive.body["archived"][0]["removal"].as_str().unwrap();
+    super::access_tests::post_bytes(
+        &app,
+        "/api/v1/datasets?filename=line-01.nc",
+        reprocessed("2026-05-01T00:00:00Z", false),
+        Some(&admin),
+    )
+    .await;
+    let restored = post(
+        &app,
+        &format!("/api/v1/notes/archive/line-01/{removal}/restore"),
+        &json!({}),
+        Some(&admin),
+    )
+    .await;
+    assert_eq!(restored.status, StatusCode::NO_CONTENT, "{}", restored.text);
+
+    post(
+        &app,
+        "/api/v1/datasets/line-01/copy",
+        &json!({"to": "line-one"}),
+        Some(&admin),
+    )
+    .await;
+    let moved = post(
+        &app,
+        "/api/v1/datasets/line-01/transfer",
+        &json!({"to": "line-one", "remove_source": true}),
+        Some(&admin),
+    )
+    .await;
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.text);
+    let thread = get(
+        &app,
+        "/api/v1/notes/threads/radargram:line-one",
+        Some(&operator),
+    )
+    .await;
+    let current = saying(&thread, "Here")["place"]["current"].clone();
+    assert_eq!(current["status"], "carried", "{current}");
+    let last = current["traces"][1].as_f64().unwrap();
+    assert!((last - 20.5).abs() < 1e-6, "{current}");
 }

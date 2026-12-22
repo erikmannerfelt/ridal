@@ -48,6 +48,13 @@
 //! be a task. Kept flat so that "task opened, radargram reprocessed, task
 //! answered and resolved" reads top to bottom in the order it happened.
 //!
+//! # Where on the radargram
+//!
+//! An entry on a radargram may name a [`Place`] there (#593): a point, an
+//! extent, or an extent with how it was displayed. It is stored as it was
+//! marked and carried to the current revision when it is read, so a
+//! reprocessing never rewrites what someone pointed at.
+//!
 //! # Who sees what
 //!
 //! Notes are a deliberate departure from independent picking, so reading
@@ -76,6 +83,7 @@ use serde::{Deserialize, Serialize};
 
 use super::store::{DocumentStore, Expectation, StoreError};
 use crate::identity::{GroupId, RadargramId, UserId};
+use crate::interp::place::Place;
 
 /// Where the threads live, relative to the store's root.
 pub const NOTES_DIR: &str = "notes";
@@ -249,6 +257,9 @@ pub struct Entry {
     /// Markdown. Empty for an event, and for an entry that was deleted.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// Where on the radargram it is about, as it was marked (#593).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Place>,
     /// The radargram's revision when it was written, for a radargram's
     /// thread: what "written before the last reprocessing" compares.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -299,6 +310,7 @@ pub struct Post {
     pub kind: Kind,
     pub reply_to: Option<u64>,
     pub text: String,
+    pub place: Option<Place>,
     pub revision: Option<String>,
     pub blind: bool,
 }
@@ -429,6 +441,7 @@ impl Thread {
             kind: Kind::Event,
             reply_to: None,
             text: String::new(),
+            place: None,
             revision: None,
             blind: false,
             edited_at: None,
@@ -473,6 +486,7 @@ impl Thread {
             kind: post.kind,
             reply_to: post.reply_to,
             text,
+            place: post.place,
             revision: post.revision,
             blind: post.blind,
             edited_at: None,
@@ -483,8 +497,15 @@ impl Thread {
         Ok(id)
     }
 
-    /// Change an entry's text. Who may is the caller's decision.
-    pub fn edit(&mut self, id: u64, text: &str, at: &str) -> Result<(), NotesError> {
+    /// Change an entry's text, and its place unless `place` is `None`:
+    /// `Some(None)` takes it away. Who may is the caller's decision.
+    pub fn edit(
+        &mut self,
+        id: u64,
+        text: &str,
+        place: Option<Option<Place>>,
+        at: &str,
+    ) -> Result<(), NotesError> {
         let text = checked_text(text)?;
         let entry = self.get_mut(id)?;
         if !entry.is_said() {
@@ -493,14 +514,16 @@ impl Thread {
                 "Only a note or task that is still there can be edited.",
             ));
         }
-        if entry.text != text {
+        let place = place.unwrap_or_else(|| entry.place.clone());
+        if entry.text != text || entry.place != place {
             entry.text = text;
+            entry.place = place;
             entry.edited_at = Some(at.to_string());
         }
         Ok(())
     }
 
-    /// Delete an entry's text, leaving a stub that says who did.
+    /// Delete an entry's text and place, leaving a stub that says who did.
     pub fn delete(&mut self, id: u64, by: &str, at: &str) -> Result<(), NotesError> {
         let entry = self.get_mut(id)?;
         if !entry.is_said() {
@@ -510,6 +533,7 @@ impl Thread {
             ));
         }
         entry.text.clear();
+        entry.place = None;
         entry.deleted = Some(Stamp {
             by: by.to_string(),
             at: at.to_string(),
@@ -1032,6 +1056,7 @@ mod tests {
             kind,
             reply_to: None,
             text: text.to_string(),
+            place: None,
             revision: None,
             blind: false,
         }
@@ -1128,7 +1153,7 @@ mod tests {
         let id = thread
             .post(post("erik", Kind::Note, &"ø".repeat(MAX_TEXT_CHARS)))
             .unwrap();
-        thread.edit(id, "  Drønbreen  ", AT).unwrap();
+        thread.edit(id, "  Drønbreen  ", None, AT).unwrap();
         assert_eq!(thread.get(id).unwrap().text, "Drønbreen");
         assert_eq!(thread.get(id).unwrap().edited_at.as_deref(), Some(AT));
     }
@@ -1137,7 +1162,7 @@ mod tests {
     fn an_unchanged_edit_is_not_marked_as_edited() {
         let mut thread = Thread::default();
         let id = thread.post(post("erik", Kind::Note, "Same")).unwrap();
-        thread.edit(id, "Same", AT).unwrap();
+        thread.edit(id, "Same", None, AT).unwrap();
         assert_eq!(thread.get(id).unwrap().edited_at, None);
     }
 
@@ -1250,7 +1275,7 @@ mod tests {
         assert_eq!(entry.deleted.as_ref().unwrap().by, "admin");
         assert!(!entry.is_open_task());
         assert_eq!(thread.entries.len(), 2);
-        assert!(thread.edit(task, "Back", AT).is_err());
+        assert!(thread.edit(task, "Back", None, AT).is_err());
         assert!(thread.resolve(task, "erik", AT).is_err());
         assert!(thread
             .post(Post {

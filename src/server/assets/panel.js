@@ -791,6 +791,24 @@
     }
     carryNote(body);
 
+    // Where the notes are (#593). Off on every load, and offered only when
+    // there is one to show to this person.
+    const places = window.RIDAL_PLACES;
+    if (places && places.count) {
+      const heading = document.createElement("div");
+      heading.className = "layer-panel-heading";
+      heading.textContent = "Notes";
+      body.appendChild(heading);
+      checkbox(body, {
+        checked: places.pins,
+        label: { text: `Show note positions (n=${places.count})` },
+        swatch: false,
+        onChange: (visible) => {
+          places.pins = visible;
+        },
+      });
+    }
+
     const summary = document.getElementById("layer-panel-summary");
     if (summary) {
       // Exactly the number of layer rows the panel shows: picked layers plus
@@ -967,6 +985,8 @@
     drawOwn();
     await loadDerived();
   }
+
+  window.RIDAL_RENDER_LAYER_PANEL = renderPanel;
 
   load()
     .then(() => {

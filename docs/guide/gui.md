@@ -192,6 +192,23 @@ you leave the page. A thread is read again every 30 seconds while the box is
 open, and a **New** label marks what someone else wrote since you last
 looked.
 
+The pin beside **Create task** attaches a place on the radargram to what you
+are writing: a **point**, a **box** you drag, or **this view**, which is what
+the radargram shows now together with the render profile, horizontal scale,
+topographic correction, contrast and brightness. Which picks and layers were
+shown is not part of a view. The place is named under the note, and pressing
+it goes there; **Back** returns to where you were, displayed as you had it. A
+view that uses a render profile you do not have keeps yours, and says so. The
+place can be changed or taken away when you edit the entry.
+
+Where notes are is not drawn unless you ask, so that it does not steer
+someone who has not picked yet: **Show note positions**, in the **Layers**
+panel, shows a pin for each, and is off again the next time you open the
+radargram. Pressing a pin opens its note. When a radargram is reprocessed the
+places move with the data, as picks do. One that falls partly outside the
+new revision is cut at its edge, and one that cannot be placed there says why;
+what was marked is kept, so it is back if a later revision covers it.
+
 Who reads notes is a project setting (see {doc}`../deploy/accounts`). By
 default only operators and administrators do. A picker who does not read
 them sees **Flag a problem** instead: what they post is seen by the people
@@ -202,7 +219,8 @@ In the catalog, a radargram with notes shows how many, or how many tasks are
 open, with a dot for something new. Each group and the project have threads
 of their own under **Notes**. A group's also has **Radargrams**, the
 radargrams in it with notes, each linked to its viewer. The project's also has **Recent**, the latest
-in every thread, and for an administrator **Archived**, the notes of removed
+in every thread, each linked to its entry in the viewer (`#note-12` at the
+end of a viewer's address opens entry 12 and shows its place), and for an administrator **Archived**, the notes of removed
 radargrams, which can be restored once the radargram is back.
 
 ## Other pages

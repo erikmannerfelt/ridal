@@ -98,9 +98,10 @@
     return kind === "group" ? `Group ${id}` : id;
   }
 
-  function threadLink(key) {
+  /* The viewer with a radargram's notes open, at `entry` when given. */
+  function threadLink(key, entry) {
     if (!key.startsWith("radargram:")) return null;
-    return `${RIDAL.pagePath("view", key.slice("radargram:".length))}#notes`;
+    return `${RIDAL.pagePath("view", key.slice("radargram:".length))}#${entry == null ? "notes" : `note-${entry}`}`;
   }
 
   /* -- Symbols ------------------------------------------------------------ */
@@ -110,6 +111,7 @@
   const ICONS = {
     note: '<path d="M4 5h16v11H9l-5 4z"/>',
     task: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>',
+    pin: '<path d="M12 22c-4-5.5-7-9-7-13a7 7 0 0 1 14 0c0 4-3 7.5-7 13z"/><circle cx="12" cy="9" r="2.5"/>',
     check: '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
     reply: '<path d="M10 7L5 12l5 5"/><path d="M5 12h9a5 5 0 0 1 5 5v1"/>',
     more: '<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>',
@@ -297,12 +299,12 @@
 
   /* An entry's ⋯ menu. Placed fixed, from its button, because the list it
    * sits in scrolls and would clip it otherwise. */
-  function entryMenu(items) {
+  function entryMenu(items, symbol = "more", title = "More") {
     const menu = el("details", "site-menu note-menu");
     const summary = el("summary", "note-icon-button");
-    summary.append(icon("more"));
-    summary.title = "More";
-    summary.setAttribute("aria-label", "More");
+    summary.append(icon(symbol));
+    summary.title = title;
+    summary.setAttribute("aria-label", title);
     const list = el("ul");
     for (const [label, onClick] of items) {
       const item = el("li");
@@ -352,15 +354,24 @@
    *
    * `options.readOnly` draws an archived thread with no composer and no
    * actions. `options.onChange` is told after every change, so a catalog
-   * badge or the viewer's one-line glance can follow. */
+   * badge or the viewer's one-line glance can follow, and `options.onLoad`
+   * after every read. `options.places` is the viewer's `RIDAL_PLACES` with
+   * the box's own way of making room for the map (#593); without it a place
+   * is named and leads nowhere. */
   function Thread(host, key, options = {}) {
     let data = null;
     let onlyOpen = false;
     let editing = null;
+    // What is being edited, kept outside the form because the feed is drawn
+    // again by every poll. `place` is undefined while it is unchanged.
+    let edit = null;
     let drawn = false;
     const draftKey = `ridal-notes-draft:${RIDAL.apiBase}:${key}`;
     const replyKey = `${draftKey}:reply`;
     let replyTo = Number(recall(replyKey)) || null;
+    const places = options.readOnly ? null : options.places;
+    const placeKey = `${draftKey}:place`;
+    let place = places ? recallPlace() : null;
 
     const list = el("div", "notes-list");
     const filterRow = el("label", "notes-filter checkbox");
@@ -395,8 +406,11 @@
     asTask.title = "Post it as a task, which someone can resolve";
     const status = el("span", "pick-status");
     const row = el("div", "notes-composer-row");
-    row.append(post, asTask, status);
-    composer.append(replyLine, blindLine, text, row);
+    row.append(post, asTask);
+    if (places) row.append(placeMenu(setPlace));
+    row.append(status);
+    const placeLine = el("div", "notes-place-line");
+    composer.append(replyLine, blindLine, text, placeLine, row);
     composer.addEventListener("submit", (event) => {
       event.preventDefault();
       send("note");
@@ -432,6 +446,78 @@
       problem.hidden = !message;
     }
 
+    /* A place kept with the draft, unless it is on a revision that is no
+     * longer the one shown: the server would refuse it. */
+    function recallPlace() {
+      try {
+        const kept = JSON.parse(recall(placeKey) || "null");
+        return kept && kept.revision === window.RIDAL_VIEWER.revisionId ? kept : null;
+      } catch {
+        return null;
+      }
+    }
+
+    function setPlace(value) {
+      place = value;
+      remember(placeKey, value ? JSON.stringify(value) : "");
+      drawPlaceLine();
+    }
+
+    /* The place being attached, with a cross to leave it out. */
+    function placeChip(value, onRemove) {
+      const chip = el("span", "notes-place notes-place-draft");
+      chip.append(icon("pin"), places.describe(value), iconButton("close", "No place", onRemove, "notes-place-remove"));
+      return chip;
+    }
+
+    function drawPlaceLine() {
+      placeLine.replaceChildren();
+      placeLine.hidden = !place;
+      if (place) placeLine.append(placeChip(place, () => setPlace(null)));
+    }
+
+    /* Attach a point, a box or the view as it is. */
+    function placeMenu(onPlace) {
+      const ask = async (kind) => {
+        const marked = await options.withMap(() => places.mark(kind));
+        if (marked) onPlace(marked);
+      };
+      return entryMenu(
+        [
+          ["Point on the radargram", () => ask("point")],
+          ["Box on the radargram", () => ask("box")],
+          [
+            "This view",
+            () => {
+              const view = places.currentView();
+              if (view) onPlace(view);
+              else showProblem("The radargram is not in view.");
+            },
+          ],
+        ],
+        "pin",
+        "Attach a place on the radargram",
+      );
+    }
+
+    /* The place an entry is about: pressed, it is shown on the radargram. */
+    function placeButton(entry) {
+      const at = entry.place;
+      if (!places) {
+        const [first, last] = at.traces.map((trace) => Math.max(0, Math.round(trace)));
+        const chip = el("span", "notes-place notes-place-draft");
+        chip.append(icon("pin"), first === last ? `Trace ${first}` : `Traces ${first}–${last}`);
+        return chip;
+      }
+      const why = places.whyNot(at);
+      const node = button("", () => options.withMap(() => places.show(entry.id), false), "notes-place");
+      node.append(icon("pin"), places.describe(at));
+      node.disabled = Boolean(why);
+      node.title = why || (at.current && at.current.message) || "Show it on the radargram";
+      if (why) node.append(el("span", "notes-place-why", at.current && at.current.status === "outside" ? "not on this revision" : "cannot be shown"));
+      return node;
+    }
+
     async function load() {
       try {
         data = options.load ? await options.load() : await RIDAL.fetchJson(threadUrl(key));
@@ -441,6 +527,7 @@
         return null;
       }
       render();
+      if (options.onLoad) options.onLoad(data);
       return data;
     }
 
@@ -492,6 +579,7 @@
       status.textContent = "Posting…";
       const body = { text: value, kind };
       if (replyTo != null) body.reply_to = replyTo;
+      if (place) body.place = place;
       const posted = await act(threadUrl(key), "POST", body);
       post.disabled = false;
       asTask.disabled = false;
@@ -500,6 +588,7 @@
         text.value = "";
         remember(draftKey, "");
         setReplyTo(null);
+        setPlace(null);
         render();
         list.scrollTop = list.scrollHeight;
         await markSeen();
@@ -574,6 +663,7 @@
           "Edit",
           () => {
             editing = entry.id;
+            edit = { text: entry.text, place: undefined };
             render();
           },
         ]);
@@ -600,7 +690,10 @@
       const form = el("form", "notes-edit");
       const area = el("textarea", "notes-text");
       area.rows = 3;
-      area.value = entry.text;
+      area.value = edit.text;
+      area.addEventListener("input", () => {
+        edit.text = area.value;
+      });
       const save = el("button", "notes-post", "Save");
       save.type = "submit";
       const row = el("div", "notes-edit-row");
@@ -611,10 +704,26 @@
           render();
         }, "notes-cancel"),
       );
-      form.append(area, row);
+      form.append(area);
+      if (places) {
+        const setEdited = (value) => {
+          edit.place = value;
+          render();
+        };
+        const now = edit.place === undefined ? entry.place : edit.place;
+        if (now) {
+          const line = el("div", "notes-place-line");
+          line.append(placeChip(now, () => setEdited(null)));
+          form.append(line);
+        }
+        row.append(placeMenu(setEdited));
+      }
+      form.append(row);
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        if (await act(entryUrl(entry), "PATCH", { text: area.value })) {
+        const body = { text: edit.text };
+        if (edit.place !== undefined) body.place = edit.place;
+        if (await act(entryUrl(entry), "PATCH", body)) {
           editing = null;
           render();
         }
@@ -679,6 +788,7 @@
         // unsafe link targets removed, as the project description is.
         body.innerHTML = entry.html;
         node.append(body);
+        if (entry.place) node.append(placeButton(entry));
       }
       return node;
     }
@@ -749,7 +859,8 @@
       }
     }
 
-    return { load, markSeen, get data() { return data; } };
+    drawPlaceLine();
+    return { load, markSeen, jump, get data() { return data; } };
   }
 
   /* The one-line view of a thread: counts and the latest thing said. */
@@ -797,13 +908,32 @@
     if (!first.may.read && !first.may.blind) return;
     toggle.textContent = first.may.read ? "Notes" : "Flag a problem";
 
+    const phone = window.matchMedia("(max-width: 40rem)");
+    const places = window.RIDAL_PLACES;
+    /* Run `task` with the radargram in sight: on a phone the open box covers
+     * it, so it closes first, and opens again after when `reopen`. */
+    async function withMap(task, reopen = true) {
+      const covers = phone.matches && !body.hidden;
+      if (covers) await setOpen(false);
+      const result = await task();
+      if (covers && reopen) await setOpen(true);
+      return result;
+    }
+    const onLoad = (data) => places && places.setEntries(data.entries, openAt);
     const thread = Thread(body, key, {
       onChange: (data) => line.replaceChildren(glance(data)),
+      onLoad,
+      places,
+      withMap,
     });
     line.replaceChildren(glance(first));
     box.hidden = false;
 
-    const phone = window.matchMedia("(max-width: 40rem)");
+    /* Open the box at one entry, as a pin or a link does. */
+    async function openAt(id) {
+      if (body.hidden) await setOpen(true);
+      thread.jump(id);
+    }
     let timer = null;
     async function refresh() {
       const data = await thread.load();
@@ -832,7 +962,17 @@
     });
     // Remembered open only where it sits beside the radargram: on a phone
     // it would cover it on every visit.
-    if (window.location.hash === "#notes" || (!phone.matches && recall(OPEN_KEY) === "1")) {
+    const linked = /^#note-(\d+)$/.exec(window.location.hash);
+    onLoad(first);
+    if (linked) {
+      const id = Number(linked[1]);
+      await openAt(id);
+      box.scrollIntoView({ block: "nearest" });
+      const entry = first.entries.find((e) => e.id === id);
+      if (places && entry && entry.place && !places.whyNot(entry.place)) {
+        await withMap(() => places.show(id), false);
+      }
+    } else if (window.location.hash === "#notes" || (!phone.matches && recall(OPEN_KEY) === "1")) {
       await setOpen(true);
       if (window.location.hash === "#notes") box.scrollIntoView({ block: "nearest" });
     }
@@ -897,7 +1037,7 @@
     }
     for (const { thread, entry } of entries) {
       const item = el("li");
-      const href = threadLink(thread);
+      const href = threadLink(thread, entry.id);
       const where = href ? el("a", "notes-recent-thread", threadLabel(thread)) : el("span", "notes-recent-thread", threadLabel(thread));
       if (href) where.href = href;
       item.append(timeOf(entry.at), " ", where, " ");
@@ -912,6 +1052,11 @@
         if (entry.resolved) kind.classList.add("note-kind-done");
         kind.title = entry.kind === "task" ? (entry.resolved ? "Resolved task" : "Open task") : "Note";
         item.append(avatar(entry.by), el("strong", null, entry.by), kind, ` ${snippet(entry.text, 120)}`);
+        if (entry.place) {
+          const pin = icon("pin", "notes-recent-pin");
+          pin.title = "Marked on the radargram";
+          item.append(" ", pin);
+        }
       }
       box.append(item);
     }

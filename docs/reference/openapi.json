@@ -8166,7 +8166,7 @@
             }
           },
           "400": {
-            "description": "`invalid_thread`, `empty_text`, `text_too_long`, `invalid_kind` or `invalid_reply`.",
+            "description": "`invalid_thread`, `empty_text`, `text_too_long`, `invalid_kind`, `invalid_reply`, `invalid_place` or `unknown_render_profile`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8206,7 +8206,7 @@
             }
           },
           "409": {
-            "description": "`not_a_project`: the server is serving files that are not a project.",
+            "description": "`revision_mismatch`: the place is on a revision that is no longer the current one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8321,7 +8321,7 @@
         "tags": [
           "Notes"
         ],
-        "summary": "Change the text of one's own note or task. It is marked as edited.",
+        "summary": "Change the text of one's own note or task, and optionally its place. It\nis marked as edited.",
         "operationId": "edit_entry",
         "requestBody": {
           "content": {
@@ -8345,7 +8345,7 @@
             }
           },
           "400": {
-            "description": "`invalid_thread`, `empty_text`, `text_too_long` or `not_editable`.",
+            "description": "`invalid_thread`, `empty_text`, `text_too_long`, `not_editable`, `invalid_place` or `unknown_render_profile`.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8385,7 +8385,7 @@
             }
           },
           "409": {
-            "description": "`not_a_project`: the server is serving files that are not a project.",
+            "description": "`revision_mismatch`: the place is on a revision that is no longer the current one.",
             "content": {
               "application/json": {
                 "schema": {
@@ -14620,6 +14620,43 @@
           }
         }
       },
+      "Display": {
+        "type": "object",
+        "description": "How the radargram was displayed when a view was attached to a note.\n\nNot which picks and layers were shown: restoring those would put\nsomeone's interpretation in front of a reader who did not ask for it.",
+        "required": [
+          "profile",
+          "x_scale",
+          "topographic",
+          "contrast",
+          "brightness"
+        ],
+        "properties": {
+          "profile": {
+            "type": "string",
+            "description": "The render profile, by name. A personal one is only its owner's, so\na reader may not have it."
+          },
+          "x_scale": {
+            "type": "number",
+            "format": "double",
+            "description": "Horizontal stretch, as a multiplier."
+          },
+          "topographic": {
+            "type": "boolean",
+            "description": "Whether the topographically corrected view was on."
+          },
+          "contrast": {
+            "type": "number",
+            "format": "double",
+            "description": "The viewer's contrast adjustment, as log2 of the factor: 0 is none."
+          },
+          "brightness": {
+            "type": "number",
+            "format": "double",
+            "description": "The viewer's brightness adjustment, as log2 of the factor."
+          }
+        },
+        "additionalProperties": false
+      },
       "Document": {
         "type": "object",
         "description": "A gprinterp document (SPEC §3).",
@@ -14828,6 +14865,17 @@
           "text": {
             "type": "string",
             "description": "The new text: Markdown, at most 10 000 characters."
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceBody",
+                "description": "A new place on the radargram, or `null` to take it away. Left out,\nthe place stays as it is."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -14901,6 +14949,7 @@
           "reply_to",
           "text",
           "html",
+          "place",
           "revision",
           "blind",
           "edited_at",
@@ -14945,6 +14994,17 @@
           "html": {
             "type": "string",
             "description": "`text` rendered from Markdown to HTML, with raw HTML in it escaped\nand unsafe link targets removed, as the project description is."
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView",
+                "description": "Where on the radargram it is about, when it says."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "revision": {
             "type": [
@@ -18053,6 +18113,161 @@
           }
         }
       },
+      "PlaceBody": {
+        "type": "object",
+        "description": "A place on a radargram, in a new or edited entry.",
+        "required": [
+          "shape",
+          "revision",
+          "traces",
+          "samples"
+        ],
+        "properties": {
+          "shape": {
+            "$ref": "#/components/schemas/Shape"
+          },
+          "revision": {
+            "type": "string",
+            "description": "The revision `traces` and `samples` are on, which must be the\nradargram's current one."
+          },
+          "traces": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "First and last trace, as fractional indices where a whole number is\nthe centre of a trace. The same twice for a point."
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "First and last sample, likewise."
+          },
+          "display": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Display",
+                "description": "For an extent, how the radargram was displayed, to attach a view."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlaceView": {
+        "type": "object",
+        "description": "Where on the radargram an entry is about.",
+        "required": [
+          "shape",
+          "revision",
+          "traces",
+          "samples",
+          "display",
+          "current"
+        ],
+        "properties": {
+          "shape": {
+            "$ref": "#/components/schemas/Shape"
+          },
+          "revision": {
+            "type": "string",
+            "description": "The revision it was marked on."
+          },
+          "traces": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "First and last trace on that revision, as fractional indices."
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "First and last sample on that revision."
+          },
+          "display": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Display",
+                "description": "For a view, how the radargram was displayed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Placed",
+                "description": "Where it is on the radargram's current revision, which is what to\ndraw. `null` in listings of several threads and in the archive,\nwhere it is not worked out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Placed": {
+        "type": "object",
+        "description": "A place as it is drawn on the current revision.",
+        "required": [
+          "status",
+          "revision",
+          "traces",
+          "samples",
+          "message"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "revision": {
+            "type": "string",
+            "description": "The revision `traces` and `samples` are on: the radargram's current one."
+          },
+          "traces": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "`null` when it is nowhere on this revision."
+          },
+          "samples": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "`null` when it is nowhere on this revision."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is not where it was marked, or a reason to check it against\nthe data, for the reader."
+          }
+        }
+      },
       "PlanProblem": {
         "type": "object",
         "description": "Something that stops the plan being created, with where it is.",
@@ -18614,6 +18829,17 @@
             "format": "int64",
             "description": "The note or task this replies to, and quotes.",
             "minimum": 0
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceBody",
+                "description": "Where on the radargram it is about. Only for a radargram's thread."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -21057,6 +21283,14 @@
           "refused"
         ]
       },
+      "Shape": {
+        "type": "string",
+        "description": "What a place is.",
+        "enum": [
+          "point",
+          "extent"
+        ]
+      },
       "ShapeChange": {
         "type": "object",
         "description": "How the two revisions' grids compare.",
@@ -21556,6 +21790,17 @@
             "description": "RFC 3339, UTC."
           }
         }
+      },
+      "Status": {
+        "type": "string",
+        "description": "What became of a place on the current revision.",
+        "enum": [
+          "current",
+          "carried",
+          "clipped",
+          "outside",
+          "unplaceable"
+        ]
       },
       "StatusList": {
         "type": "object",
