@@ -1,0 +1,56 @@
+# GitHub's "Cite this repository" button reads this file. The version is left
+# out on purpose, so that a release has nothing to update here.
+cff-version: 1.2.0
+message: >-
+  Ridal does not have a paper of its own yet. Until it does, please cite the
+  article below, together with the version of Ridal you used.
+type: software
+title: Ridal
+authors:
+  - family-names: Mannerfelt
+    given-names: Erik Schytt
+    orcid: "https://orcid.org/0000-0002-9146-557X"
+  - name: Ridal contributors
+repository-code: "https://github.com/erikmannerfelt/ridal"
+url: "https://ridal.readthedocs.io"
+preferred-citation:
+  type: article
+  title: >-
+    Glacier thickness, thermal regime and subjective uncertainty from
+    ground-penetrating radar of 25 Svalbard glaciers
+  authors:
+    - family-names: Mannerfelt
+      given-names: Erik Schytt
+      orcid: "https://orcid.org/0000-0002-9146-557X"
+    - family-names: Enzenhofer
+      given-names: Ursula
+    - family-names: Innanen
+      given-names: Satu
+      orcid: "https://orcid.org/0009-0002-2899-1021"
+    - family-names: Abderhalden
+      given-names: Jogscha Miriam
+      orcid: "https://orcid.org/0009-0008-9767-2722"
+    - family-names: Ploeg
+      given-names: Karlijn
+    - family-names: Brunner
+      given-names: Johannes
+    - family-names: Gillespie
+      given-names: Mette Kusk
+      orcid: "https://orcid.org/0000-0003-2201-9901"
+    - family-names: Kleber
+      given-names: Gabrielle Emma
+    - family-names: Kolar
+      given-names: Jonathan
+    - family-names: Moholdt
+      given-names: Geir
+      orcid: "https://orcid.org/0000-0002-8883-1620"
+    - family-names: Solem
+      given-names: Solveig
+    - family-names: Hodson
+      given-names: Andrew
+  journal: Journal of Glaciology
+  volume: 72
+  start: e109
+  year: 2026
+  date-published: "2026-11-20"
+  doi: 10.1017/jog.2026.10221
