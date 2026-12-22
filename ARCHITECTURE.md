@@ -445,6 +445,23 @@ for writers in another process. Not JSON Lines: `jsonl` rotates and forgets.
   opened. Events never make a thread unread, so a batch reprocessing does
   not light up the catalog. The summary and recent lists read every thread;
   they are small documents, and nothing caches them yet.
+- **A place on the radargram is carried, never rewritten (#593).** An entry
+  may hold an `interp::place::Place`: a point or an extent in the indices of
+  the revision it was marked on, with the value of each anchor axis at its
+  two ends. `Place::on` places it on the current revision when it is read,
+  through the same axes in the same order of preference as picks. It keeps
+  values rather than relying on the revision's axis snapshot, as a set of
+  picks may, so renaming, archiving and `revisions::sweep` need to know
+  nothing about notes. An extent is cut at the edge of the target, where
+  gprinterp would drop an area; a place with nothing inside is `outside`,
+  never moved to the edge. `NoteAxes` keeps the current revision's axes in
+  memory, since an open thread is read every 30 seconds.
+- **Places are hidden until asked for**, on every load, because a pin on a
+  reflector biases whoever has not picked it. For the same reason a view
+  (an extent with a `Display`) records how the radargram was drawn and not
+  which picks and layers were. `note_places.js` owns the map side: marking
+  goes through a sheet laid over the map, so the picker and the trace view
+  never see the press and need no mode for it.
 - **Timestamps are one form** (`notes::now`: UTC, seconds, `Z`), so the
   recent list can sort them as text.
 

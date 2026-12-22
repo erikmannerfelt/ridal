@@ -227,7 +227,7 @@ fn source_revision(document: &gprinterp::Document) -> Option<String> {
 /// ridal's type exists to *serialize* to it, so the JSON is the shared
 /// definition; a hand-written conversion would be a second, silently
 /// diverging copy of a shape the SPEC already fixes.
-fn target_axes(axes: &Axes) -> Result<gprinterp::RevisionAxes, &'static str> {
+pub(super) fn target_axes(axes: &Axes) -> Result<gprinterp::RevisionAxes, &'static str> {
     let pull = |axis: &Option<crate::interp::anchors::Axis>| -> Vec<gprinterp::AnchorAxis> {
         axis.as_ref()
             .map(|axis| {

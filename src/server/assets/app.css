@@ -4711,6 +4711,94 @@ pre.steps-highlight {
   display: none;
 }
 
+/* Where on the radargram an entry is about (#593). */
+.notes-place-line {
+  display: flex;
+}
+
+.notes-box button.notes-place,
+.notes-place-draft {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: normal;
+}
+
+.notes-box button.notes-place:disabled {
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.notes-place-why {
+  font-style: italic;
+}
+
+.note-place-sheet {
+  position: absolute;
+  inset: 0;
+  /* Over the map's own controls, under the banner that explains it. */
+  z-index: 1000;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.note-place-banner {
+  z-index: 1001;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-3));
+}
+
+/* A dark halo, so it is seen on black and on white data alike. */
+.note-place-box {
+  stroke: #ffb000;
+  stroke-width: 2px;
+  stroke-dasharray: 6 4;
+  filter: drop-shadow(0 0 1px #000);
+}
+
+.note-place-box.is-shown {
+  stroke-width: 3px;
+  stroke-dasharray: none;
+}
+
+.note-pin svg {
+  width: 24px;
+  height: 24px;
+  fill: #4a90e2;
+  stroke: #fff;
+  stroke-width: 1.5px;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 60%));
+}
+
+.note-pin svg circle {
+  fill: #fff;
+  stroke: none;
+}
+
+.note-pin-task svg {
+  fill: #ffb000;
+}
+
+.note-pin-done svg {
+  fill: #888;
+}
+
+.note-pin.is-shown svg {
+  transform: scale(1.35);
+  transform-origin: 50% 96%;
+}
+
+/* A press while a line is being drawn is a vertex, pin or no pin. */
+.picking .note-pin {
+  pointer-events: none !important;
+}
+
 /* On a phone an open box is a sheet over the whole page, as a chat is:
  * the feed scrolls between the bar and the composer, and the page under
  * it does not move. */

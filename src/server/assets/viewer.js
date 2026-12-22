@@ -126,6 +126,7 @@ function redrawOverlays() {
   if (window.RIDAL_REDRAW_PICKS) window.RIDAL_REDRAW_PICKS();
   if (window.RIDAL_REDRAW_DERIVED) window.RIDAL_REDRAW_DERIVED();
   if (window.RIDAL_REDRAW_TRACE) window.RIDAL_REDRAW_TRACE();
+  if (window.RIDAL_REDRAW_PLACES) window.RIDAL_REDRAW_PLACES();
 }
 
 /* A short alias onto the one geometry object, not a copy: `G.nCols` etc.
@@ -1770,6 +1771,20 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
   });
   select.addEventListener('change', restore);
 
+  /* The adjustment, for a view attached to a note (#593). `set` does not
+   * remember it: the stored values are what this person chose themselves. */
+  window.RIDAL_DISPLAY = {
+    get() {
+      return { contrast: Number(contrast.value), brightness: Number(brightness.value) };
+    },
+    set(wanted) {
+      if (isColormapped()) return;
+      contrast.value = String(wanted.contrast);
+      brightness.value = String(wanted.brightness);
+      apply();
+    },
+  };
+
   menu.querySelectorAll('.display-adjust').forEach((row) => {
     row.hidden = false;
   });
@@ -2039,8 +2054,7 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
     );
   }
 
-  toggle.addEventListener('change', async () => {
-    const on = toggle.checked;
+  async function setTopo(on) {
     toggle.disabled = true;
     // Re-fetched on every toggle, not just the first: an elevation-range
     // edit made in the catalog's properties dialog since page load must
@@ -2051,9 +2065,19 @@ document.getElementById('metadata-close').addEventListener('click', () => dialog
       toggle.disabled = false;
       return;
     }
+    toggle.checked = on;
     applyView(on, geometry);
     toggle.disabled = false;
-  });
+  }
+
+  toggle.addEventListener('change', () => setTopo(toggle.checked));
+
+  /* Switch the view from a script (#593). Resolves to whether it is now as
+   * asked. */
+  window.RIDAL_SET_TOPO = async (on) => {
+    if (on !== (G.view === 'topo')) await setTopo(on);
+    return on === (G.view === 'topo');
+  };
 
   recentreButton.addEventListener('click', recentreToData);
 

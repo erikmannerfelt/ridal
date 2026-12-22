@@ -189,6 +189,8 @@ pub struct AppState {
     /// Who opened which radargram's viewer in the last day (#500), for the
     /// confirmation before it is removed or renamed.
     pub recently_opened: super::rename_routes::RecentlyOpened,
+    /// Axes read to carry notes' places onto current revisions (#593).
+    pub(super) note_axes: super::notes_routes::NoteAxes,
 }
 
 /// Record a project's catalog size after a scan, for the site landing
@@ -475,6 +477,7 @@ impl AppState {
             project_render_profiles: RwLock::new(project_render_profiles),
             previews: Default::default(),
             recently_opened: Default::default(),
+            note_axes: Default::default(),
         };
         // At startup too, not only on rediscovery. Most projects never
         // add or remove anything through the GUI, and those are exactly
@@ -1189,6 +1192,7 @@ pub fn static_router() -> Router {
         .route("/static/panel.js", get(super::assets::panel_js))
         .route("/static/figure.js", get(super::assets::figure_js))
         .route("/static/notes.js", get(super::assets::notes_js))
+        .route("/static/note_places.js", get(super::assets::note_places_js))
         .route(
             "/static/profile_editor.js",
             get(super::assets::profile_editor_js),

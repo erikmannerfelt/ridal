@@ -37,6 +37,7 @@
 //! for what they may *do*, but not for what they may read
 //! ([`Caller::reader_role`]).
 
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
@@ -47,13 +48,16 @@ use axum::Json;
 use super::app::AppState;
 use super::auth::Caller;
 use super::needs::{Needs, Who};
-use super::routes::{ApiError, ErrorBody};
+use super::routes::{entry_path, ApiError, ErrorBody};
 use crate::identity::RadargramId;
 use crate::identity::UserId;
+use crate::interp::anchors::Axes;
+use crate::interp::place::{Display, Place, Placed, Shape, Target};
 use crate::project::members;
 use crate::project::notes::{
     self, Anchor, Archived, Entry, Event, Kind, NotesError, Post, Sight, Stamp, Summary,
 };
+use crate::project::revisions::ledger::{self, RevisionFacts};
 use crate::project::roles::Role;
 use crate::project::Project;
 
@@ -160,6 +164,235 @@ fn visible_entry(access: &Access<'_>, anchor: &Anchor, id: u64) -> Result<Entry,
         .ok_or_else(|| notes_error(NotesError::NoSuchEntry(id)))
 }
 
+/// The most radargrams whose axes [`NoteAxes`] holds.
+const MAX_NOTE_AXES: usize = 64;
+
+/// The axes of current revisions, kept in memory because a thread is read
+/// again every half minute while it is open, and reading them opens the
+/// NetCDF. Keyed by the file's modification time as well as its revision,
+/// so a file edited in place is read again.
+#[derive(Default)]
+pub(super) struct NoteAxes(std::sync::Mutex<HashMap<RadargramId, (AxesKey, Arc<Axes>)>>);
+
+type AxesKey = (String, Option<std::time::SystemTime>);
+
+impl NoteAxes {
+    fn get(&self, id: &RadargramId, key: &AxesKey) -> Option<Arc<Axes>> {
+        let held = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        held.get(id)
+            .filter(|(k, _)| k == key)
+            .map(|(_, a)| a.clone())
+    }
+
+    fn put(&self, id: RadargramId, key: AxesKey, axes: Arc<Axes>) {
+        let mut held = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if held.len() >= MAX_NOTE_AXES {
+            held.clear();
+        }
+        held.insert(id, (key, axes));
+    }
+}
+
+/// The current revision of one radargram, for placing notes on it (#593).
+struct Current {
+    revision: String,
+    axes: Arc<Axes>,
+    n_traces: usize,
+    n_samples: usize,
+    facts: BTreeMap<String, RevisionFacts>,
+}
+
+impl Current {
+    /// `None` for a thread that is not a served radargram's. The axes are
+    /// read only when `carries` says they are needed.
+    fn of(
+        state: &AppState,
+        project: &Project,
+        anchor: &Anchor,
+        carries: impl FnOnce(&str) -> bool,
+    ) -> Option<Self> {
+        let Anchor::Radargram(id) = anchor else {
+            return None;
+        };
+        let catalog = state.catalog();
+        let entry = catalog.find_entry(id.as_str())?;
+        let revision = entry.revision_id.as_str().to_string();
+        let (n_samples, n_traces) = entry.shape;
+        let (mut axes, mut facts) = (Arc::new(Axes::default()), BTreeMap::new());
+        if carries(&revision) {
+            if let Ok(path) = entry_path(state, entry) {
+                let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+                let key = (revision.clone(), modified);
+                axes = state.note_axes.get(id, &key).unwrap_or_else(|| {
+                    let read = Arc::new(super::interp_routes::current_axes(project, &path, entry));
+                    // A failed read is tried again rather than remembered.
+                    if read.is_usable() {
+                        state.note_axes.put(id.clone(), key, read.clone());
+                    }
+                    read
+                });
+            }
+            if let Ok((ledger, _)) = ledger::read(project.documents()) {
+                facts = ledger
+                    .radargrams
+                    .get(id.as_str())
+                    .into_iter()
+                    .flatten()
+                    .map(|r| {
+                        let of = ledger::facts(&ledger, id.as_str(), &r.revision_id);
+                        (r.revision_id.clone(), of)
+                    })
+                    .collect();
+            }
+        }
+        Some(Self {
+            revision,
+            axes,
+            n_traces,
+            n_samples,
+            facts,
+        })
+    }
+
+    /// For showing `entries`: the axes matter only when a place among them
+    /// was marked on another revision.
+    fn showing(
+        state: &AppState,
+        project: &Project,
+        anchor: &Anchor,
+        entries: &[Entry],
+    ) -> Option<Self> {
+        if entries.iter().all(|entry| entry.place.is_none()) {
+            return None;
+        }
+        Self::of(state, project, anchor, |revision| {
+            entries
+                .iter()
+                .filter_map(|entry| entry.place.as_ref())
+                .any(|place| place.revision != revision)
+        })
+    }
+
+    fn facts(&self, revision: &str) -> RevisionFacts {
+        self.facts.get(revision).copied().unwrap_or_default()
+    }
+
+    fn target(&self) -> Target<'_> {
+        Target {
+            revision: &self.revision,
+            axes: &self.axes,
+            n_traces: self.n_traces,
+            n_samples: self.n_samples,
+            facts: self.facts(&self.revision),
+        }
+    }
+}
+
+/// A place on a radargram, in a new or edited entry.
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlaceBody {
+    shape: Shape,
+    /// The revision `traces` and `samples` are on, which must be the
+    /// radargram's current one.
+    revision: String,
+    /// First and last trace, as fractional indices where a whole number is
+    /// the centre of a trace. The same twice for a point.
+    traces: [f64; 2],
+    /// First and last sample, likewise.
+    samples: [f64; 2],
+    /// For an extent, how the radargram was displayed, to attach a view.
+    #[serde(default)]
+    display: Option<Display>,
+}
+
+/// The largest adjustment of contrast and brightness the viewer offers, as
+/// log2 of the factor.
+const MAX_ADJUSTMENT: f64 = 2.0;
+
+/// Mark the place `body` describes on the current revision of the
+/// radargram `anchor` names.
+fn mark(
+    state: &AppState,
+    caller: &Caller,
+    project: &Project,
+    anchor: &Anchor,
+    body: PlaceBody,
+) -> Result<Place, ApiError> {
+    let invalid = |message: String| ApiError::bad_request("invalid_place", message);
+    let Some(current) = Current::of(state, project, anchor, |revision| revision == body.revision)
+    else {
+        return Err(invalid(
+            "Only a note on a radargram in the catalog can have a place.".to_string(),
+        ));
+    };
+    if current.revision != body.revision {
+        return Err(ApiError::conflict(
+            "revision_mismatch",
+            "The radargram has been reprocessed since this page was opened, so the place \
+             may not be where you marked it. Reload the page and mark it again.",
+        ));
+    }
+    if let Some(display) = &body.display {
+        super::routes::lookup_profile(state, caller, &display.profile)?;
+        if !super::routes::is_offered_x_scale(display.x_scale) {
+            return Err(invalid(format!(
+                "{} is not a horizontal scale the viewer offers.",
+                display.x_scale
+            )));
+        }
+        if [display.contrast, display.brightness]
+            .iter()
+            .any(|v| !v.is_finite() || v.abs() > MAX_ADJUSTMENT)
+        {
+            return Err(invalid(format!(
+                "Contrast and brightness are from -{MAX_ADJUSTMENT} to {MAX_ADJUSTMENT}."
+            )));
+        }
+    }
+    Place::mark(
+        body.shape,
+        body.traces,
+        body.samples,
+        body.display,
+        &current.target(),
+    )
+    .map_err(invalid)
+}
+
+/// Where on the radargram an entry is about.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub(super) struct PlaceView {
+    shape: Shape,
+    /// The revision it was marked on.
+    revision: String,
+    /// First and last trace on that revision, as fractional indices.
+    traces: [f64; 2],
+    /// First and last sample on that revision.
+    samples: [f64; 2],
+    /// For a view, how the radargram was displayed.
+    #[schema(required = true)]
+    display: Option<Display>,
+    /// Where it is on the radargram's current revision, which is what to
+    /// draw. `null` in listings of several threads and in the archive,
+    /// where it is not worked out.
+    #[schema(required = true)]
+    current: Option<Placed>,
+}
+
+impl PlaceView {
+    fn new(place: Place, current: Option<&Current>) -> Self {
+        Self {
+            current: current.map(|c| place.on(&c.target(), c.facts(&place.revision))),
+            shape: place.shape,
+            revision: place.revision,
+            traces: place.traces,
+            samples: place.samples,
+            display: place.display,
+        }
+    }
+}
+
 /// One entry of a thread, as the API answers with it: every field present,
 /// `null` where the entry has none.
 #[derive(serde::Serialize, utoipa::ToSchema)]
@@ -182,6 +415,9 @@ pub(super) struct EntryView {
     /// `text` rendered from Markdown to HTML, with raw HTML in it escaped
     /// and unsafe link targets removed, as the project description is.
     html: String,
+    /// Where on the radargram it is about, when it says.
+    #[schema(required = true)]
+    place: Option<PlaceView>,
     /// For a radargram's thread, the radargram's revision when it was
     /// written.
     #[schema(required = true)]
@@ -202,9 +438,11 @@ pub(super) struct EntryView {
     event: Option<Event>,
 }
 
-impl From<Entry> for EntryView {
-    fn from(entry: Entry) -> Self {
+impl EntryView {
+    /// `entry`, with its place on `current` when that is given.
+    fn new(entry: Entry, current: Option<&Current>) -> Self {
         Self {
+            place: entry.place.map(|place| PlaceView::new(place, current)),
             id: entry.id,
             at: entry.at,
             by: (!entry.by.is_empty()).then_some(entry.by),
@@ -223,6 +461,12 @@ impl From<Entry> for EntryView {
             deleted: entry.deleted,
             event: entry.event,
         }
+    }
+
+    /// The answer to a change of one entry.
+    fn saved(state: &AppState, access: &Access<'_>, anchor: &Anchor, entry: Entry) -> Self {
+        let current = Current::showing(state, access.project, anchor, std::slice::from_ref(&entry));
+        Self::new(entry, current.as_ref())
     }
 }
 
@@ -293,13 +537,15 @@ pub(super) async fn get_thread(
 ) -> Result<impl IntoResponse, ApiError> {
     let access = access(&state, &caller)?;
     let anchor = parse_thread(&thread)?;
-    let entries = notes::read(access.project.documents(), &anchor)
+    let mut entries = notes::read(access.project.documents(), &anchor)
         .map_err(notes_error)?
         .unwrap_or_default()
-        .entries
+        .entries;
+    entries.retain(|entry| access.sight.sees(entry));
+    let current = Current::showing(&state, access.project, &anchor, &entries);
+    let entries = entries
         .into_iter()
-        .filter(|entry| access.sight.sees(entry))
-        .map(EntryView::from)
+        .map(|entry| EntryView::new(entry, current.as_ref()))
         .collect();
     let seen = notes::read_seen(access.project.documents(), &access.user)
         .get(&anchor.key())
@@ -325,6 +571,9 @@ pub struct PostBody {
     /// The note or task this replies to, and quotes.
     #[serde(default)]
     reply_to: Option<u64>,
+    /// Where on the radargram it is about. Only for a radargram's thread.
+    #[serde(default)]
+    place: Option<PlaceBody>,
 }
 
 /// Post a note, a task or a reply. Someone who may not read notes posts
@@ -337,9 +586,10 @@ pub struct PostBody {
     request_body = PostBody,
     responses(
         (status = 201, description = "The entry as saved.", body = EntryView),
-        (status = 400, description = "`invalid_thread`, `empty_text`, `text_too_long`, `invalid_kind` or `invalid_reply`.", body = ErrorBody),
+        (status = 400, description = "`invalid_thread`, `empty_text`, `text_too_long`, `invalid_kind`, `invalid_reply`, `invalid_place` or `unknown_render_profile`.", body = ErrorBody),
         (status = 403, description = "`notes_not_shared`: the caller may not read this thread, and a blind post goes only to a radargram.", body = ErrorBody),
         (status = 404, description = "No such radargram or group, or no such entry to reply to.", body = ErrorBody),
+        (status = 409, description = "`revision_mismatch`: the place is on a revision that is no longer the current one.", body = ErrorBody),
     ),
     extensions(("x-ridal-needs" = json!(Needs::new(Who::Role(Role::Picker))))),
 )]
@@ -393,12 +643,19 @@ pub(super) async fn post_entry(
         }
     };
 
+    drop(catalog);
+    let place = body
+        .place
+        .map(|place| mark(&state, &caller, access.project, &anchor, place))
+        .transpose()?;
+
     let post = Post {
         by: access.user.as_str().to_string(),
         at: notes::now(),
         kind,
         reply_to: body.reply_to,
         text: body.text,
+        place,
         revision,
         blind,
     };
@@ -410,7 +667,8 @@ pub(super) async fn post_entry(
     .ok_or_else(|| ApiError::internal("notes_failed", "The entry was not saved."))?;
     // What they wrote is something they have read.
     let _ = notes::mark_seen(access.project.documents(), &access.user, &anchor, entry.id);
-    Ok((StatusCode::CREATED, Json(EntryView::from(entry))))
+    let entry = EntryView::saved(&state, &access, &anchor, entry);
+    Ok((StatusCode::CREATED, Json(entry)))
 }
 
 /// The body of `PATCH /api/v1/notes/threads/{thread}/entries/{entry}`.
@@ -418,9 +676,25 @@ pub(super) async fn post_entry(
 pub struct EditBody {
     /// The new text: Markdown, at most 10 000 characters.
     text: String,
+    /// A new place on the radargram, or `null` to take it away. Left out,
+    /// the place stays as it is.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<PlaceBody>)]
+    place: Option<Option<PlaceBody>>,
 }
 
-/// Change the text of one's own note or task. It is marked as edited.
+/// A field that is there, `null` included, as `Some`: with `default`, what
+/// tells `null` from left out.
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    serde::Deserialize::deserialize(deserializer).map(Some)
+}
+
+/// Change the text of one's own note or task, and optionally its place. It
+/// is marked as edited.
 #[utoipa::path(
     patch,
     path = "/api/v1/notes/threads/{thread}/entries/{entry}",
@@ -428,9 +702,10 @@ pub struct EditBody {
     request_body = EditBody,
     responses(
         (status = 200, description = "The entry as saved.", body = EntryView),
-        (status = 400, description = "`invalid_thread`, `empty_text`, `text_too_long` or `not_editable`.", body = ErrorBody),
+        (status = 400, description = "`invalid_thread`, `empty_text`, `text_too_long`, `not_editable`, `invalid_place` or `unknown_render_profile`.", body = ErrorBody),
         (status = 403, description = "`not_yours`: someone else's entry.", body = ErrorBody),
         (status = 404, description = "No such entry the caller may see.", body = ErrorBody),
+        (status = 409, description = "`revision_mismatch`: the place is on a revision that is no longer the current one.", body = ErrorBody),
     ),
     extensions(("x-ridal-needs" = json!(Needs::new(Who::Role(Role::Picker)).own()))),
 )]
@@ -447,14 +722,19 @@ pub(super) async fn edit_entry(
     if !access.is_author(&entry) {
         return Err(not_yours("edit"));
     }
+    let place = match body.place {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(place)) => Some(Some(mark(&state, &caller, access.project, &anchor, place)?)),
+    };
     let at = notes::now();
     let entry = notes::update(access.project.documents(), &anchor, |thread| {
-        thread.edit(id, &body.text, &at)?;
+        thread.edit(id, &body.text, place.clone(), &at)?;
         Ok(thread.get(id).cloned())
     })
     .map_err(notes_error)?
     .ok_or_else(|| notes_error(NotesError::NoSuchEntry(id)))?;
-    Ok(Json(EntryView::from(entry)))
+    Ok(Json(EntryView::saved(&state, &access, &anchor, entry)))
 }
 
 fn not_yours(action: &str) -> ApiError {
@@ -542,7 +822,7 @@ pub(super) async fn convert_entry(
     })
     .map_err(notes_error)?
     .ok_or_else(|| notes_error(NotesError::NoSuchEntry(id)))?;
-    Ok(Json(EntryView::from(entry)))
+    Ok(Json(EntryView::saved(&state, &access, &anchor, entry)))
 }
 
 /// Mark a task done. Reversible: anyone who may resolve, and the author,
@@ -580,7 +860,7 @@ pub(super) async fn resolve_entry(
     })
     .map_err(notes_error)?
     .ok_or_else(|| notes_error(NotesError::NoSuchEntry(id)))?;
-    Ok(Json(EntryView::from(entry)))
+    Ok(Json(EntryView::saved(&state, &access, &anchor, entry)))
 }
 
 /// Open a resolved task again. An `operator` may, and so may the task's
@@ -625,7 +905,7 @@ pub(super) async fn reopen_entry(
     })
     .map_err(notes_error)?
     .ok_or_else(|| notes_error(NotesError::NoSuchEntry(id)))?;
-    Ok(Json(EntryView::from(entry)))
+    Ok(Json(EntryView::saved(&state, &access, &anchor, entry)))
 }
 
 /// The body of `PUT /api/v1/notes/threads/{thread}/seen`.
@@ -796,7 +1076,7 @@ pub(super) async fn recent_notes(
                 .filter(|entry| access.sight.sees(entry))
                 .map(|entry| RecentEntry {
                     thread: key.clone(),
-                    entry: entry.into(),
+                    entry: EntryView::new(entry, None),
                 }),
         );
     }
@@ -890,7 +1170,11 @@ pub(super) async fn archived_thread(
     Ok(Json(ArchivedThreadView {
         radargram_id: radargram.to_string(),
         archive,
-        entries: thread.entries.into_iter().map(EntryView::from).collect(),
+        entries: thread
+            .entries
+            .into_iter()
+            .map(|entry| EntryView::new(entry, None))
+            .collect(),
     }))
 }
 

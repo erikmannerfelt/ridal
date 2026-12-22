@@ -50,7 +50,9 @@ my_survey/
 
 Several of these only appear once they are needed. A notes thread is
 written when someone first posts to it; each is a JSON document of entries,
-oldest first, which the {doc}`HTTP API <http-api>` describes. `users.json` is written
+oldest first, which the {doc}`HTTP API <http-api>` describes. An entry's
+`place` also keeps the acquisition time and travel or recording time at its
+ends (`x_anchors`, `y_anchors`), which is how it follows a reprocessing. `users.json` is written
 when the project gets its first member in a [site](../deploy/sites); `ridal
 gui` never writes it, and ignores it when it is there.
 
