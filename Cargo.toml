@@ -30,7 +30,7 @@ ndarray = "0.17"   # For base ndarrays
 ndarray-stats = "0.7"  # For ndarray statistics
 futures-util = { version = "0.3", default-features = false, optional = true }  # Streaming an upload body to disk (#147)
 flate2 = "1"  # Axis snapshots compress to ~2% delta-encoded (#148)
-chrono = "0.4"  # Convert timestamps to seconds before epoch
+jiff = "1.1"  # Dates and times, used only by src/datetime.rs (#585)
 image = "0.24"  # Write images
 smartcore = "0.3"  # (Linear) regression packages
 noisy_float = "0.2"  # For inputs to ndarray-stats
