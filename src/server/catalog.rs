@@ -64,6 +64,11 @@ pub struct CatalogEntry {
     /// open every file in the catalog twice per request. `None` when the
     /// file has no readable track, which is not a length of zero.
     pub track_length_m: Option<f64>,
+    /// When the recording started and what antenna it was made with, for
+    /// telling the lines of a survey apart. `None` where the file does not
+    /// say.
+    pub start_datetime: Option<String>,
+    pub antenna_mhz: Option<f64>,
     /// What the file said, before the project's overrides (#145).
     ///
     /// Kept beside the resolved values so the Edit properties dialog can
@@ -499,6 +504,8 @@ impl Catalog {
                     .get(&candidate.path)
                     .ok()
                     .map(|track| track.segments.iter().map(|s| s.length_m).sum()),
+                start_datetime: meta.start_datetime,
+                antenna_mhz: meta.antenna_mhz,
                 root: candidate.root,
                 from_file: FileMetadata {
                     display_name: display_name.clone(),
@@ -1786,6 +1793,8 @@ mod tests {
             elevation_max: None,
             x_scale: None,
             track_length_m: None,
+            start_datetime: None,
+            antenna_mhz: None,
             from_file: FileMetadata::default(),
         };
         assert_eq!(entry.effective_label(), "Kroppbreen line 1");

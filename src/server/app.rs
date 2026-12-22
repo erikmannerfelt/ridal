@@ -1940,7 +1940,7 @@ mod tests {
                 "overview images must be lazily loaded"
             );
             // The viewer's back-link targets /#card-{id}; the anchor has to
-            // survive the table -> card-grid restructuring.
+            // survive a restructuring of the list.
             assert!(
                 html.contains("id=\"card-thumb-test-a\""),
                 "per-entry anchor must be preserved"
@@ -1979,9 +1979,9 @@ mod tests {
                 html.contains("value=\"positive\" selected"),
                 "the switcher must reflect the active profile"
             );
-            // Path/Processed are tucked behind "More info", not shown
-            // directly in the scannable part of the card.
-            assert!(html.contains("More info"));
+            // The file and when it was processed are among the facts shown
+            // for the chosen radargram, not in the list.
+            assert!(html.contains("<dt>File</dt>"));
 
             // A name nothing answers to -- a project profile deleted since
             // the link was made (#183) -- falls back, rather than leaving a
@@ -2106,7 +2106,7 @@ mod tests {
             // No coordinates, so no claim about length rather than a 0.
             assert!(by_id("no-track")["track_length_m"].is_null());
 
-            // And the card says it, in metres below a kilometre.
+            // And its row says it, in metres below a kilometre.
             let (status, body) = get(&app, "/").await;
             assert_eq!(status, StatusCode::OK);
             let html = String::from_utf8(body.to_vec()).unwrap();
@@ -2130,9 +2130,9 @@ mod tests {
             let html = String::from_utf8(body.to_vec()).unwrap();
 
             assert!(html.contains(">Ungrouped<"), "{html}");
-            // Same map treatment as a named group: a group-map div keyed
-            // by the reserved sentinel id, which entries_in_group and
-            // group_tracks both already resolve to "no group".
+            // On the map like a named group, under the reserved sentinel
+            // id, which entries_in_group and group_tracks both already
+            // resolve to "no group".
             assert!(
                 html.contains(&format!("data-group=\"{NO_GROUP_ID}\"")),
                 "{html}"
@@ -2149,8 +2149,8 @@ mod tests {
     #[serial_test::serial(netcdf)]
     fn index_page_drops_the_ungrouped_heading_when_nothing_is_grouped() {
         // #369: with no groups at all, "Ungrouped" is every radargram, so
-        // the heading says nothing and its Download repeats the
-        // catalog-wide one. Its Hide all stays.
+        // the name says nothing and its Download repeats the catalog-wide
+        // one. It can still be folded.
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let dir = tempfile::tempdir().unwrap();
@@ -2162,9 +2162,8 @@ mod tests {
             let html = String::from_utf8(body.to_vec()).unwrap();
             assert!(!html.contains(">Ungrouped<"), "{html}");
             assert!(!html.contains("download-menu-group-"), "{html}");
-            assert!(html.contains(">Download</summary>"), "{html}");
-            assert!(!html.contains(">Download all<"), "{html}");
-            assert!(html.contains(">Hide all</button>") || html.contains(">Show all</button>"));
+            assert!(html.contains("download-menu-catalog"), "{html}");
+            assert!(html.contains(">All radargrams</button>"), "{html}");
 
             // One named group brings the heading and both menus back.
             write_test_nc_with_track(&dir.path().join("b.nc"), "grouped-b", Some("Some Group"));
@@ -2172,7 +2171,7 @@ mod tests {
             let (_, body) = get(&app, "/").await;
             let html = String::from_utf8(body.to_vec()).unwrap();
             assert!(html.contains(">Ungrouped<"), "{html}");
-            assert!(html.contains(">Download all<"), "{html}");
+            assert!(html.contains("download-menu-group-"), "{html}");
         });
     }
 

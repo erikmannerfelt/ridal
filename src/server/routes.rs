@@ -285,6 +285,14 @@ pub(super) struct DatasetSummary {
     /// `null` when the file has no readable track.
     #[schema(required = true)]
     track_length_m: Option<f64>,
+    /// When the recording started, as the file stores it (RFC 3339). `null`
+    /// when the file does not say.
+    #[schema(required = true)]
+    start_datetime: Option<String>,
+    /// The antenna's centre frequency in MHz. `null` when the file does not
+    /// say.
+    #[schema(required = true)]
+    antenna_mhz: Option<f64>,
     // What the difference means to a user: a radargram in the project can
     // be removed, and one in an archive can only be ignored, because Ridal
     // never writes outside the project. The UI needs to offer different
@@ -689,7 +697,7 @@ fn resolve_show_picks(state: &AppState, caller: &Caller) -> bool {
 }
 
 /// Whether the catalog should open with each group's radargrams listed
-/// (#314), rather than hidden behind the group's "Show all" button.
+/// (#314), rather than folded away.
 fn resolve_show_group_radargrams(state: &AppState, caller: &Caller) -> bool {
     cascade(
         None,
@@ -702,8 +710,7 @@ fn resolve_show_group_radargrams(state: &AppState, caller: &Caller) -> bool {
     )
 }
 
-/// Which groups' maps the catalog should open with shown, rather than
-/// hidden behind the group's "Show map" button.
+/// Which groups' tracks the catalog should open with on its map.
 fn resolve_show_group_maps(state: &AppState, caller: &Caller) -> GroupMaps {
     cascade(
         None,
@@ -889,6 +896,8 @@ fn summarize(
         revision_id: entry.revision_id.to_string(),
         shape: entry.shape,
         track_length_m: entry.track_length_m,
+        start_datetime: entry.start_datetime.clone(),
+        antenna_mhz: entry.antenna_mhz,
         unlisted: entry.unlisted,
     }
 }
@@ -1615,6 +1624,15 @@ pub async fn chunk_image(
     Ok(image_response(bytes, &profile))
 }
 
+/// An overview profile the catalog offers.
+#[derive(serde::Serialize)]
+struct OverviewProfileOption {
+    name: String,
+    /// Made for the viewer and too faint to read as an overview, so another
+    /// is drawn for it unless it is chosen here.
+    faint: bool,
+}
+
 /// One group's heading and members for the index page. `id` is also the
 /// `data-group` value the group map's JS fetches
 /// `/api/v1/groups/{id}/tracks` with, so it must stay the stable
@@ -1635,6 +1653,18 @@ struct GroupSummary {
     /// because [`GroupMaps::Listed`] answers differently for a group whose
     /// radargrams are all unlisted (#447).
     show_map: bool,
+    /// The listed members' tracks together, in metres. `None` when none of
+    /// them has a track.
+    length_m: Option<f64>,
+}
+
+/// The listed members' track lengths, summed.
+fn listed_length(members: &[&super::catalog::CatalogEntry]) -> Option<f64> {
+    members
+        .iter()
+        .filter(|e| !e.unlisted)
+        .filter_map(|e| e.track_length_m)
+        .reduce(|a, b| a + b)
 }
 
 /// The settings page.
@@ -1861,11 +1891,28 @@ pub async fn index_page(
 ) -> Result<impl IntoResponse, PageError> {
     let active_profile = resolve_profile(&state, &caller, query.profile);
     lookup_profile(&state, &caller, &active_profile).map_err(PageError)?;
-    let profiles = state
-        .render_profiles_for(&caller)
-        .offered_shared_names(&active_profile);
+    // Every viewer profile, personal ones too: it is what a radargram opens
+    // with. Each with the overview it brings, which the page needs to follow
+    // a change of it without asking the server.
+    let profile_set = state.render_profiles_for(&caller);
+    let project_default = super::render_profile_routes::project_default(&state);
+    let profiles = profile_set.offered_names(&active_profile);
+    let viewer_profiles = profile_groups(
+        &profile_set,
+        &profile_set.offered(&active_profile),
+        &project_default,
+    );
     let overview = resolve_overview_profile(&state, &caller, query.overview, &active_profile);
-    let overview_profiles = state.render_profiles().offered_names(&overview.setting);
+    let overview_profiles: Vec<OverviewProfileOption> = state
+        .render_profiles()
+        .offered_names(&overview.setting)
+        .into_iter()
+        .map(|name| OverviewProfileOption {
+            faint: crate::render::profile::RenderProfile::overview_name(&name)
+                .is_some_and(|own| own != name),
+            name,
+        })
+        .collect();
 
     // Counted once per entry here and reused below, rather than per card:
     // the same radargram appears in both the flat list and its group, and
@@ -1932,6 +1979,7 @@ pub async fn index_page(
                 id: id.to_string(),
                 label,
                 show_map: show_group_maps.shows(members.iter().any(|e| !e.unlisted)),
+                length_m: listed_length(&members),
                 entries: members
                     .iter()
                     .copied()
@@ -1962,6 +2010,7 @@ pub async fn index_page(
             id: NO_GROUP_ID.to_string(),
             label: "Ungrouped".to_string(),
             show_map: show_group_maps.shows(ungrouped.iter().any(|e| !e.unlisted)),
+            length_m: listed_length(&ungrouped),
             entries: ungrouped
                 .iter()
                 .copied()
@@ -2000,6 +2049,7 @@ pub async fn index_page(
             description_html => description_html,
             profiles => profiles,
             active_profile => active_profile,
+            viewer_profiles => viewer_profiles,
             overview_profiles => overview_profiles,
             overview_setting => overview.setting,
             overview_profile => overview.drawn,
@@ -2058,7 +2108,11 @@ pub async fn viewer_page(
 
     let profile_set = state.render_profiles_for(&caller);
     let offered = profile_set.offered(&active_profile);
-    let profile_groups = profile_groups(&profile_set, &offered);
+    let profile_groups = profile_groups(
+        &profile_set,
+        &offered,
+        &super::render_profile_routes::project_default(&state),
+    );
     let active_label = profile_display_name(&profile_set, &active_profile);
     // Who may tune a profile in the editor (#183), and so preview one: as
     // `profile_preview_routes::require_preview` decides.
@@ -2200,6 +2254,9 @@ struct ProfileOption {
     /// colormapped profile are a hue as well as a level, so the viewer
     /// switches it off for these rather than shift their colours.
     colormap: bool,
+    /// What draws the catalog's overviews while this is the viewer profile
+    /// and the overview profile follows it.
+    overview: String,
 }
 
 /// One `<optgroup>` of a render profile select.
@@ -2234,6 +2291,7 @@ fn profile_display_name(set: &super::render_profile_routes::ProfileSet, name: &s
 fn profile_groups(
     set: &super::render_profile_routes::ProfileSet,
     offered: &[&crate::render::profile::RenderProfile],
+    project_default: &str,
 ) -> Vec<ProfileGroup> {
     let mut groups = [
         ProfileGroup {
@@ -2265,6 +2323,7 @@ fn profile_groups(
             name: profile.name.clone(),
             label: label.to_string(),
             colormap: profile.colormap.is_some(),
+            overview: set.overview_of(&profile.name, project_default),
         });
     }
     groups

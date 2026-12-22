@@ -43,8 +43,8 @@ In the browser, the layers (such as `surface` and `bed`) are defined on the
 project is instead served from a server with accounts (see
 {doc}`../deploy/index`).
 
-When the picking is done, **Download all → Picked layer points** in the
-catalog gives the picks on every radargram as points in one file, at an even
+When the picking is done, **Download → Picked layer points…** in the
+catalog's menu bar gives the picks on every radargram as points in one file, at an even
 spacing along the track; an `admin` can include everyone's. See {doc}`../guide/interpretation`.
 
 ## A radargram in matplotlib, against elevation

@@ -290,16 +290,15 @@ name_field = "Stake"
 
 `show_group_radargrams`
 : Whether each group in the radargram catalog lists its radargrams when the
-  page opens. `false` opens the catalog on the group headings and maps, with
-  each group's **Show all** button listing its radargrams. A person can
+  page opens. `false` opens the catalog with every group folded. A person can
   override it in their own settings. Default: `true`.
 
 `show_group_maps`
-: Whether each group in the radargram catalog shows its map when the page
-  opens. `false` hides them behind each group's **Show map** button; a
-  hidden map loads neither tracks nor basemap tiles, which makes a large
-  catalog quicker to open on a slow connection. `"listed"` hides only the
-  maps of groups whose radargrams are all unlisted, which only operators and
+: Whether each group's tracks are on the catalog's map when the page opens.
+  `false` leaves them off until the box beside the group's name is ticked;
+  tracks that are not shown are not loaded, which makes a large catalog
+  quicker to open on a slow connection. `"listed"` leaves off only those of
+  groups whose radargrams are all unlisted, which only operators and
   admins see. A person can override it in their own settings. Default:
   `true`.
 

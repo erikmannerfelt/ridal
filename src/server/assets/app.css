@@ -226,15 +226,43 @@
   background: var(--color-warning-bg);
 }
 
-/* ---------- index: groups and cards ---------- */
+/* ---------- the catalog ---------- */
 
-/* The project's own Markdown description at the top of the catalog (#285).
- * Narrower than the card grid so a paragraph of prose stays readable rather
- * than stretching the width of a wide screen. `overflow-wrap` so a pasted
- * URL cannot push the page sideways. */
+/* The map gets what the list does not need. */
+.ui-main.catalog {
+  grid-template-columns: 236px minmax(0, 1fr) minmax(300px, 33vw);
+}
+
+.ui-main.catalog[data-closed-right] {
+  grid-template-columns: 236px minmax(0, 1fr);
+}
+
+.catalog .ui-pairs {
+  grid-template-columns: 52px minmax(0, 1fr);
+}
+
+.catalog-middle {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Failures and uploads: above the list, so they stay while it scrolls. */
+.catalog-messages > :not(:empty) {
+  margin: 8px 12px;
+}
+
+.catalog-warnings {
+  margin: 10px 12px;
+}
+
+/* The project's own Markdown description (#285). Narrower than the list so a
+ * paragraph of prose stays readable. `overflow-wrap` so a pasted URL cannot
+ * push the page sideways. */
 .catalog-description {
-  max-width: 55rem;
-  margin-bottom: var(--space-4);
+  max-width: 48rem;
+  padding: 10px 12px;
   overflow-wrap: anywhere;
 }
 
@@ -246,243 +274,419 @@
   margin-bottom: 0;
 }
 
-/* The jump list above the first group (#309). In the page rather than
- * stuck to the top of the window: it started as a sticky row that scrolled
- * sideways, which hid most of a list of many tens of groups off the edge
- * and kept a banner over the catalog the whole way down. Wrapping shows
- * every group at once, and the browser's Back returns to it after a jump. */
-.group-list {
-  margin-bottom: var(--space-4);
-  border-bottom: 1px solid var(--color-border);
-}
-
-.group-list ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  list-style: none;
-  margin: 0;
-  padding: var(--space-2) 0;
-}
-
+/* The left side's list of groups. The box is about the map and the name goes
+ * to the group, so the row is not one label. */
 .group-list a {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  white-space: nowrap;
-  text-decoration: none;
-  color: var(--color-text);
-}
-
-.group-list a:hover {
-  border-color: var(--color-accent);
-  color: var(--color-accent);
-}
-
-.group-list-count {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-.group-list-unlisted {
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
-}
-
-section.group {
-  margin-bottom: var(--space-6);
-}
-
-.group-map {
-  width: 100%;
-  max-width: 700px;
-  height: var(--map-height-group);
-  margin-bottom: var(--space-4);
-  background: var(--color-surface-sunken);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.card-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--card-min), 1fr));
-  gap: var(--space-4);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  scroll-margin-top: var(--space-5);
-}
-
-/* Deliberately not `overflow: hidden`. It used to be, to keep the
- * thumbnail's square corners inside the card's rounded ones -- but a card
- * now holds a menu, and a menu that cannot overhang its container is a
- * menu with one item visible. The rounding moved to the thumbnail, which
- * is the only thing that ever needed it. */
-
-/* Two distinct highlight states, previously the identical accent ring --
- * which made hovering a card's track from the group map look like it did
- * nothing whenever that card was also the :target (arriving via the
- * viewer's "back to catalog" link, /#card-{id}, leaves it targeted for
- * as long as the hash stays in the URL). Now they compose visibly
- * instead of one masking the other. */
-
-/* Persistent: "this is where you came from". */
-.card:target {
-  border-color: var(--color-accent);
-  background: var(--color-surface-sunken);
-}
-
-/* Transient: "this is what your cursor is over right now", on either
- * end of the two-way card/track hover link (RIDAL.bindTrackHighlight). */
-.card.is-hovered {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px var(--color-accent);
-}
-
-.card-link {
-  display: block;
-  text-decoration: none;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 0;
   color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
-.card-thumb {
+.group-list .ui-item {
+  cursor: default;
+}
+
+/* Sizes of the overviews: height and width in the list, height and pixels for
+ * a kilometre in strips. */
+.radargrams {
+  --picture-height: 30px;
+  --picture-width: 132px;
+  --picture-km: 13px;
+}
+
+.radargrams[data-size="s"] {
+  --picture-height: 22px;
+  --picture-width: 96px;
+  --picture-km: 10px;
+}
+
+.radargrams[data-size="l"] {
+  --picture-height: 52px;
+  --picture-width: 210px;
+  --picture-km: 19px;
+}
+
+.radargrams[data-view="strips"] {
+  --picture-height: 56px;
+  --picture-km: 48px;
+}
+
+.radargrams[data-view="strips"][data-size="s"] {
+  --picture-height: 38px;
+  --picture-km: 34px;
+}
+
+.radargrams[data-view="strips"][data-size="l"] {
+  --picture-height: 88px;
+  --picture-km: 74px;
+}
+
+/* Not collapsed: a collapsed border stays behind when its cell is sticky. */
+.radargrams {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.radargrams thead th {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+}
+
+.radargrams :is(td, th) {
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+
+.radargrams :is(td, th):first-child {
+  padding-left: 12px;
+}
+
+.radargrams .ui-table__group td {
+  position: sticky;
+  z-index: 2;
+  top: 27px;
+  padding-block: 2px;
+}
+
+/* A menu opened from a heading hangs over the next heading. */
+.radargrams .ui-table__group:has(details[open]) td {
+  z-index: 4;
+}
+
+.radargram-picture {
+  width: 1%;
+}
+
+.radargram-picture a {
   display: grid;
   place-items: center;
-  aspect-ratio: var(--thumb-aspect);
-  background: var(--color-surface-sunken);
-  border-bottom: 1px solid var(--color-border);
-  overflow: hidden;
-  /* Inside the card's own border, hence the 1px. */
-  border-radius: calc(var(--radius-md) - 1px) calc(var(--radius-md) - 1px) 0 0;
 }
 
-/* `contain`, not `cover`. OverviewSpec scales by width only and never
- * upscales, so a thumbnail's aspect ratio is the radargram's own
- * (traces x samples) and varies enormously -- a long profile can be
- * 512x8. `cover` would crop nearly all of it away, and cropping a
- * scientific preview misrepresents the data. Letterboxing is honest.
- * The fixed aspect-ratio box also means lazily-loaded images cause no
- * layout shift as they arrive. */
-.card-thumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+/* Stretched to the row: a line's length is said in its own column, or by
+ * "as long as the lines", and a strip a few pixels high would show nothing. */
+.radargram-picture img {
   display: block;
+  width: var(--picture-width);
+  height: var(--picture-height);
+  object-fit: fill;
+  background: var(--ui-panel);
 }
 
-.card-thumb.is-missing img {
+.radargrams[data-length="true"] .radargram-picture img,
+.radargrams[data-view="strips"] .radargram-picture img {
+  width: max(24px, calc(var(--km) * var(--picture-km)));
+}
+
+.radargrams[data-length="true"] .radargram-picture a {
+  justify-items: start;
+}
+
+.radargram-picture .is-missing img {
   display: none;
 }
 
-.card-thumb.is-missing::after {
+.radargram-picture .is-missing::after {
   content: "no preview";
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-small);
 }
 
-/* The name and the card's own menu on one line, directly under the
- * picture. Baseline-aligned so the smaller button sits on the name's line
- * rather than floating beside it. */
-.card-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-3) 0;
+.radargrams .radargram-name {
+  width: 40%;
+  min-width: 8rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.card-title {
+.radargram-title {
+  color: inherit;
   font-weight: 600;
-  color: var(--color-accent);
   text-decoration: none;
-  /* The name is what should shrink: the menu is a fixed-width control and
-   * a long name would otherwise push it off the row. */
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
-.card-title:hover,
-.card-link:hover + .card-heading .card-title {
-  color: var(--color-accent-hover);
+@media (hover: hover) {
+  .radargram-title:hover,
+  .group-list a:hover {
+    color: var(--ui-act);
+    text-decoration: underline;
+  }
 }
 
-/* Its own width rather than a share of the row: the name is the part that
- * should shrink. The menu's own look is a `.site-menu` variant and is set
- * with the others, below -- an override here would sit earlier in the file
- * than `.site-menu > summary` and, at equal specificity, quietly lose. */
-.card-menu {
-  flex: none;
+.radargram-short {
+  display: none;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-small);
 }
 
-/* Marks an unlisted card inside the disclosure that already says what
- * unlisted means, so the badge can be a plain label rather than a warning:
- * nothing is wrong, somebody chose this. */
-.card-badge {
-  margin: 0;
-  padding: 0 var(--space-3);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.radargram-state {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 4px;
 }
 
-/* Unlisted members hang below their group's grid rather than inside it, so
- * the grid still reads as "what this group is" at a glance. */
-.unlisted-group {
-  margin-top: var(--space-4);
+.catalog-map-whole {
+  font-size: 18px;
 }
 
-.unlisted-group > summary {
-  cursor: pointer;
-  color: var(--color-text-muted);
-  font-weight: 600;
+/* The end of the two-way link between a row and its track. */
+.radargram.is-hovered {
+  background: var(--ui-hover);
 }
 
-.card-meta {
-  display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: var(--space-1) var(--space-3);
-  margin: 0;
-  padding: var(--space-3);
-  font-size: var(--text-sm);
+/* Where the viewer's way back leads: "this is where you came from". */
+.radargram:target td {
+  background: var(--ui-chosen);
 }
 
-.card-meta dt {
-  color: var(--color-text-muted);
+.group-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 10px;
 }
 
-.card-meta dd {
-  margin: 0;
+.group-heading small {
+  display: inline;
+  font-weight: 400;
 }
 
-.card-meta .path {
-  overflow-wrap: anywhere;
-}
-
-/* The "More info" <details> reuses .meta-details' summary styling (see
- * the metadata-dialog section below) but needs its own horizontal
- * padding, since .card itself carries none -- .card-meta supplies its
- * own instead, which would otherwise double up here. */
-.card-more {
-  padding: 0 var(--space-3) var(--space-3);
-}
-
-.card-more summary {
-  padding: var(--space-1) 0;
-}
-
-.card-more .card-meta {
+.ui button.group-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: var(--ui-tap);
+  height: auto;
   padding: 0;
+  color: var(--ui-ink);
+  font-weight: 600;
+  text-align: left;
+  white-space: normal;
+}
+
+.group-toggle::before {
+  content: "";
+  width: 0;
+  flex: none;
+  border: 4px solid transparent;
+  border-right: 0;
+  border-left: 5px solid var(--ui-muted);
+}
+
+.group-toggle[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+.group-actions {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.group-actions .ui-menu > summary {
+  color: var(--ui-act);
+}
+
+.group-outdated {
+  color: var(--ui-warning);
+  font-size: var(--ui-text-small);
+}
+
+.group-process-note {
+  flex-basis: 100%;
+  margin: 0 0 4px;
+  font-weight: 400;
+}
+
+/* Columns go, the least asked for first, when the list is not wide enough. */
+#catalog-list {
+  container: catalog / inline-size;
+}
+
+@container catalog (max-width: 640px) {
+  .radargram-antenna {
+    display: none;
+  }
+}
+
+@container catalog (max-width: 560px) {
+  .radargram-date {
+    display: none;
+  }
+}
+
+/* Strips: the same rows, each a tile as long as its line. */
+.radargrams[data-view="strips"] {
+  display: block;
+}
+
+.radargrams[data-view="strips"] thead {
+  display: none;
+}
+
+.radargrams[data-view="strips"] .group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 0 12px 14px;
+}
+
+.radargrams[data-view="strips"] .ui-table__group {
+  display: block;
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  flex: 0 0 calc(100% + 24px);
+  margin: 0 -12px;
+}
+
+.radargrams[data-view="strips"] .ui-table__group:has(details[open]) {
+  z-index: 4;
+}
+
+.radargrams[data-view="strips"] .ui-table__group td {
+  display: block;
+  position: static;
+}
+
+.radargrams[data-view="strips"] .radargram {
+  display: block;
+  max-width: 100%;
+  background: none;
+}
+
+.radargrams[data-view="strips"] .radargram > td {
+  display: none;
+}
+
+.radargrams[data-view="strips"] .radargram > .radargram-picture,
+.radargrams[data-view="strips"] .radargram > .radargram-name {
+  display: block;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.radargrams[data-view="strips"] .radargram-picture a {
+  justify-items: start;
+}
+
+.radargrams[data-view="strips"] .radargram-picture img {
+  max-width: 100%;
+  outline: 1px solid var(--ui-line);
+}
+
+/* The caption is no wider than the strip, and cut off rather than wrapped, so
+ * strips of a survey sit on common lines. */
+.radargrams[data-view="strips"] .radargram-name {
+  width: max(96px, calc(var(--km) * var(--picture-km)));
+  max-width: 100%;
+  overflow: hidden;
+  font-size: var(--ui-text-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.radargrams[data-view="strips"] .radargram-short {
+  display: inline;
+  margin-left: 4px;
+}
+
+.radargrams[data-view="strips"] :is(.radargram.is-hovered, .radargram[aria-selected="true"]) img {
+  outline: 2px solid var(--ui-mark);
+}
+
+/* The right side: the map, and below it what the chosen radargram is. */
+.catalog-side {
+  overflow: hidden;
+}
+
+.catalog-map {
+  position: relative;
+  /* Leaflet numbers its layers up to 1000; none of them is over the page. */
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+  background: var(--ui-panel);
+}
+
+.catalog-chosen {
+  flex: none;
+  max-height: 45%;
+  padding-bottom: 10px;
+  overflow: auto;
+  border-top: 1px solid var(--ui-line);
+}
+
+.catalog-chosen .ui-facts {
+  padding: 0 12px;
+}
+
+.catalog-map-bare {
+  display: none;
+  position: absolute;
+  z-index: 500;
+  inset: 0;
+  place-items: center;
+}
+
+.catalog-map.is-bare .catalog-map-bare {
+  display: grid;
+}
+
+@media (max-width: 760px) {
+  .ui-main.catalog {
+    display: flex;
+  }
+
+  .catalog-middle {
+    display: block;
+  }
+
+  .ui-main.catalog > .catalog-side {
+    display: contents;
+  }
+
+  .catalog-map {
+    flex: none;
+    height: 60svh;
+  }
+
+  /* What was tapped, wherever on the page it was tapped. */
+  .catalog-chosen {
+    position: sticky;
+    z-index: 5;
+    bottom: 28px;
+    max-height: 45svh;
+    background: var(--ui-panel);
+  }
+
+  .radargrams {
+    --picture-width: 96px;
+  }
+
+  .radargrams thead,
+  .radargrams :is(.radargram-antenna, .radargram-date, .radargram-length, .radargram-picks) {
+    display: none;
+  }
+
+  .radargrams .ui-table__group td {
+    top: 0;
+  }
+
+  .radargram-short {
+    display: block;
+  }
+
+  .radargrams .radargram-name {
+    width: 100%;
+    min-width: 9rem;
+  }
 }
 
 /* ---------- viewer ---------- */
@@ -2031,47 +2235,6 @@ button.group-chip:hover,
   image-rendering: pixelated;
 }
 
-/* A group's name with its controls on the line beneath it (#320). They
- * were pushed to opposite ends of one row (margin-left: auto), which on a
- * wide screen left the name and the buttons that act on it far apart. A
- * column stacks them so the buttons read as belonging to the heading, and
- * the buttons wrap among themselves on a narrow screen. */
-.group-heading {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  /* The h2 below has its margins zeroed, which also removed the gap that
-   * normally separates a heading from what it labels -- leaving the
-   * controls sitting on the map. Put it back here, where wrapping cannot
-   * lose it. */
-  margin-bottom: var(--space-2);
-}
-
-/* Immediately below and left-aligned with the name above. */
-.group-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.group-menu {
-  flex: none;
-}
-
-.group-heading h2 {
-  margin: 0;
-}
-
-/* The group menu anchors to the heading rather than to a controls row, so
- * it needs its own containing block -- unlike the viewer's, which borrows
- * the row's. Left-aligned for the same reason as that one: the button is
- * near the left of the page, so opening leftward would run off screen. */
-.group-heading .download-menu {
-  position: relative;
-}
-
 /* What carrying picks onto this revision cost (#148).
  *
  * A banner rather than the `#pick-error` toast. The toast is `position:
@@ -2142,31 +2305,58 @@ button.group-chip:hover,
  * and a paragraph would hide it. */
 /* The processing dialog (#382): the steps to edit, and the draft beside
    what is served now. */
-.process-dialog {
-  width: min(56rem, 92vw);
-}
 .process-dialog label {
   display: block;
-  margin: 0.5rem 0;
+  margin: 8px 0;
 }
-.process-dialog input[type="text"] {
-  width: min(24rem, 100%);
+.process-dialog label > :is(input:not([type="checkbox"]), select) {
+  display: block;
+  width: 100%;
+  margin-top: 3px;
+}
+.process-settings {
+  padding: 6px 14px 14px;
+}
+/* Choosing files: there is nothing to show beside it yet. */
+.process-dialog[data-stage="raw"] {
+  width: min(560px, 96vw);
+}
+.process-dialog[data-stage="raw"] .ui-dialog__head {
+  display: block;
+}
+.process-dialog[data-stage="raw"] .ui-dialog__body {
+  display: block;
+}
+.process-dialog[data-stage="raw"] .ui-dialog__preview {
+  padding-block: 0;
+}
+.process-dialog[data-stage="raw"] .ui-dialog__settings {
+  border: 0;
 }
 .process-steps textarea {
   display: block;
-  box-sizing: border-box;
   width: 100%;
-  margin-top: 0.25rem;
-  font-family: monospace;
+  margin-top: 3px;
+  font-family: var(--ui-mono);
+  font-size: var(--ui-text-small);
+}
+.process-result {
+  margin: 0;
+}
+.process-compare {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.process-compare label {
+  margin: 0 0 0 auto;
+  color: var(--ui-muted);
 }
 .process-result img {
   display: block;
-  max-width: 100%;
+  width: 100%;
   height: auto;
-  image-rendering: auto;
-}
-.process-result {
-  margin: 0.5rem 0;
 }
 
 /* The processing page (#382): a profile per section, its radargrams with
@@ -2217,23 +2407,11 @@ button.group-chip:hover,
   border-color: var(--color-accent);
   color: var(--color-accent);
 }
-/* A catalog card's badge, under its title, and a group's count. */
-.card-processing {
-  margin: 0;
-  padding: 0 var(--space-3);
-}
 a.processing-state {
   text-decoration: none;
 }
 a.processing-state:hover {
   text-decoration: underline;
-}
-.group-outdated {
-  font-size: var(--text-sm);
-  color: var(--color-warning-text);
-}
-.group-process-note {
-  margin: var(--space-1) 0 0;
 }
 /* Why a radargram is stale, one reason a line under its state. A minimum
    width, as the layers page's cells have, so a narrow screen scrolls the
@@ -2369,23 +2547,6 @@ a.processing-state:hover {
   font-size: 0.9em;
 }
 .process-files:empty {
-  display: none;
-}
-/* The progress line and the buttons stay at the foot of the dialog
-   however long it grows: the dialog scrolls, and these are what a person
-   is waiting on. Out to the dialog's edges, over its bottom padding. */
-.process-footer {
-  position: sticky;
-  bottom: calc(-1 * var(--space-4));
-  background: var(--color-surface);
-  border-top: 1px solid var(--color-border);
-  margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
-  padding: 0 var(--space-4) var(--space-2);
-}
-.process-footer > p {
-  margin: var(--space-2) 0;
-}
-.process-footer > p:empty {
   display: none;
 }
 .process-steps-help {
@@ -3954,10 +4115,6 @@ pre.steps-highlight {
   font-size: 0.75rem;
   text-decoration: none;
   white-space: nowrap;
-}
-
-.card-heading .notes-badge {
-  margin-left: auto;
 }
 
 .notes-badge-tasks {

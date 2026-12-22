@@ -479,6 +479,24 @@
   grid-template-columns: 236px minmax(0, 1fr) 336px;
 }
 
+/* A side closed with a `data-toggle-side` button. */
+.ui-main[data-closed-right] {
+  grid-template-columns: 236px minmax(0, 1fr);
+}
+
+.ui-main[data-closed-right] > .ui-dock:last-child,
+.ui-main[data-closed-left] > .ui-dock:first-child {
+  display: none;
+}
+
+.ui-main[data-closed-left] {
+  grid-template-columns: minmax(0, 1fr) 336px;
+}
+
+.ui-main[data-closed-left][data-closed-right] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* A side of the window. The left one says what is drawn or where you are,
  * the right one tells about it and changes it. */
 .ui-dock {
@@ -993,7 +1011,7 @@ textarea.ui-input {
 }
 
 /* The title is plain text, so what is in an element is at the far end. */
-.ui-panel__title > * {
+.ui-panel__title > :last-child {
   margin-left: auto;
   font-weight: 400;
 }
@@ -1373,6 +1391,7 @@ details[open] > summary.ui-panel__title::before {
 .ui-dialog__head,
 .ui-dialog__foot {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 4px 14px;
   min-height: 46px;
@@ -1387,6 +1406,8 @@ details[open] > summary.ui-panel__title::before {
 
 .ui-dialog__head h2 {
   margin: 0;
+  padding: 0;
+  border: 0;
   font-size: 0.95rem;
   font-weight: 600;
 }
@@ -1452,6 +1473,21 @@ summary.ui-panel__title:active {
     display: flex !important;
   }
 
+  /* One of the page's parts at a time, chosen with the tabs. */
+  .ui [data-tab]:not([data-shown]) {
+    display: none !important;
+  }
+
+  .ui-main > .ui-tabs {
+    order: -1;
+  }
+
+  .ui-main > .ui-dock,
+  .ui-main[data-closed-right] > .ui-dock:last-child,
+  .ui-main[data-closed-left] > .ui-dock:first-child {
+    display: flex;
+  }
+
   /* The page scrolls as a whole, and the parts follow one another. */
   .ui-window {
     display: flex;
@@ -1466,14 +1502,20 @@ summary.ui-panel__title:active {
     padding-block: 6px;
   }
 
+  /* Where you are gets a line of its own beside the logo. */
   .ui-crumb {
-    flex: 1 1 0;
+    flex: 1 1 calc(100% - 60px);
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
   .ui-toolbar {
     min-height: 50px;
+  }
+
+  .ui-toolbar .ui-input--find {
+    flex: 1 1 130px;
+    width: 130px;
   }
 
   .ui-main {

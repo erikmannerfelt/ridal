@@ -41,29 +41,35 @@ start it with `--allow-cross-site-requests`, which turns both checks off.
 
 The first page lists every radargram in its **group**, which is the survey,
 campaign or site given with `--group-name` when it was processed (or later
-in the GUI). Each group has a map of where its radargrams were recorded, and
-clicking a radargram opens it in the viewer.
+in the GUI), beside a map of where they were recorded. The name or the picture
+opens a radargram in the viewer. A click on the rest of its row marks its track
+on the map and shows its id, size, track length, file and processing date, and
+how much of it has been picked.
 
-- **Render profile**, at the top, decides how every image on the page and in
-  the viewer is drawn (see {doc}`rendering`).
-- **More info** under a radargram shows its id, size, track length, file and
-  processing date, and whether it has been picked.
-- **Hide all** / **Show all** and **Hide map** / **Show map** on a group
-  hide or show its radargrams and its map on this page. Which way the page
-  opens is set under **Opening the catalog** in your settings, with a
-  default for the project in its settings. A map is only loaded once it is shown and scrolled to, so hiding
-  the maps makes a large catalog quicker to open on a slow connection.
-  **Hide where all are unlisted** hides only the maps of groups whose
-  radargrams are all unlisted.
-- **Download** on a group, or **Download all**, gives the picked and derived
-  layer points of every radargram in it as one file, and their tracks as
-  GeoJSON.
+- **Find a radargram** lists what matches a name, an id, a group or a file, and
+  **Show only** what has no picks, has open tasks, is out of date with its
+  processing profile or is unlisted.
+- **Groups**, on the left, takes you to a group, both in the list and on the
+  map. The box beside its name decides whether its tracks are on the map, and
+  the arrow at its heading folds its radargrams away. Both are for this page
+  only: how it opens is set under **Opening the catalog** in your settings,
+  with a default for the project in its settings. The tracks and overviews of
+  what is not shown are not loaded, so hiding them makes a large catalog
+  quicker to open on a slow connection.
+- **Display** has two views: a **List**, and **Strips**, where every overview is
+  as long as its line. The view and the size are remembered by your browser.
+  The **overview profile** decides how the overviews are drawn and the
+  **viewer profile** what a radargram is opened with (see {doc}`rendering`);
+  **Save the profiles as my defaults** keeps your choice of them.
+- **Download** on a group, or in the menu bar for the whole catalog, gives the
+  picked and derived layer points of every radargram in it as one file, and
+  their tracks as GeoJSON.
 - **Edit → Edit properties** gives a radargram a name and a group of the
   project's own without changing its file, so that reprocessing does not lose
   them. The same dialog marks a radargram as **Unlisted**, which leaves it
   out of listings and merged downloads (although it can still be opened by
   anyone who knows its address), and sets its horizontal scale and the
-  bounds of its topographic correction. **Edit group** renames a group.
+  bounds of its topographic correction. **Rename…** at a group renames it.
 - **Edit → Change id…** gives a radargram a new id. An id cannot be
   changed in place, because picks and revisions are keyed by it, so the
   radargram is copied under the new id with its settings, raw data and
@@ -247,9 +253,9 @@ radargrams, which can be restored once the radargram is back.
 ## Adding raw data in bulk
 
 An `operator` can add the raw recordings of a whole survey at once with
-**Add data → Add raw data in bulk…** in the catalog (or **Add raw data in
+**Add data → Raw data in bulk…** in the catalog (or **Add raw data in
 bulk…** on the Processing page). It is for many recordings; **Add data →
-New radargram from raw data…** in the catalog is for one radargram, looked
+Radargram from raw data…** in the catalog is for one radargram, looked
 at before it is added. There, a file of several lines or channels is read
 as one of them: once the files are uploaded, the dialog lists what each
 holds and you choose which one the radargram is made from.

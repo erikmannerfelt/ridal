@@ -1024,6 +1024,8 @@
     for (const node of document.querySelectorAll("[data-notes-open]")) {
       node.hidden = !summary.may.read;
     }
+    // The catalog filters and counts by it.
+    document.dispatchEvent(new CustomEvent("ridal:notes-summary", { detail: summary }));
     return summary;
   }
 
@@ -1071,7 +1073,7 @@
     for (const badge of section.querySelectorAll('[data-notes-badge^="radargram:"]')) {
       const thread = byThread.get(badge.dataset.notesBadge);
       if (!thread || !(thread.notes || thread.open_tasks)) continue;
-      const title = badge.closest(".card-heading")?.querySelector(".card-title")?.textContent.trim();
+      const title = badge.closest(".radargram")?.querySelector(".radargram-title")?.textContent.trim();
       rows.push({ thread, href: badge.href, title: title || threadLabel(thread.thread) });
     }
     if (!rows.length) return el("p", "empty", "No radargram in this group has notes.");
@@ -1224,7 +1226,7 @@
       node.addEventListener("click", async () => {
         const key = node.dataset.notesOpen;
         const title = node.dataset.notesTitle ? `Notes on ${node.dataset.notesTitle}` : "Project notes";
-        openDialog(key, title, await refreshCatalog(), { section: node.closest("section") });
+        openDialog(key, title, await refreshCatalog(), { section: node.closest(".group") });
       });
     }
   }

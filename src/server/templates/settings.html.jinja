@@ -130,19 +130,19 @@
 
           {#- #314. Each group's own button changes it for that page. -#}
           <h3 class="ui-heading">Opening the catalog</h3>
-          {% call row("my-show-group-radargrams", "Radargrams", "Hidden opens on the groups, which is easier to find your way around with many.", true) %}
+          {% call row("my-show-group-radargrams", "Radargrams", "Folded opens on the groups, which is easier to find your way around with many.", true) %}
           <select id="my-show-group-radargrams" class="ui-input" autocomplete="off">
             <option value="">Project</option>
-            <option value="true">Shown</option>
-            <option value="false">Hidden</option>
+            <option value="true">Listed</option>
+            <option value="false">Folded</option>
           </select>
           {% endcall %}
-          {% call row("my-show-group-maps", "Maps", "A hidden map loads nothing, which helps on a slow connection.", true) %}
+          {% call row("my-show-group-maps", "Tracks on the map", "Those that are not shown are not loaded, which helps on a slow connection.", true) %}
           <select id="my-show-group-maps" class="ui-input" autocomplete="off">
             <option value="">Project</option>
-            <option value="true">Shown</option>
-            <option value="false">Hidden</option>
-            <option value="listed">Hide where all are unlisted</option>
+            <option value="true">Every group</option>
+            <option value="false">No group</option>
+            <option value="listed">Groups with something listed</option>
           </select>
           {% endcall %}
 
@@ -229,17 +229,17 @@
           <h3 class="ui-heading">Opening the catalog</h3>
           {#- #314 at the project layer. Shown is the built-in answer, so it
               is stored as absence. -#}
-          {% call row("default-show-group-radargrams", "Radargrams", "Hidden suits a project with hundreds of them.") %}
+          {% call row("default-show-group-radargrams", "Radargrams", "Folded suits a project with hundreds of them.") %}
           <select id="default-show-group-radargrams" class="ui-input" autocomplete="off"{{ locked }}>
-            <option value="">Shown</option>
-            <option value="false">Hidden</option>
+            <option value="">Listed</option>
+            <option value="false">Folded</option>
           </select>
           {% endcall %}
-          {% call row("default-show-group-maps", "Maps", "A hidden map loads nothing until someone shows it.") %}
+          {% call row("default-show-group-maps", "Tracks on the map", "Those that are not shown are not loaded until someone shows them.") %}
           <select id="default-show-group-maps" class="ui-input" autocomplete="off"{{ locked }}>
-            <option value="">Shown</option>
-            <option value="false">Hidden</option>
-            <option value="listed">Hide where all are unlisted</option>
+            <option value="">Every group</option>
+            <option value="false">No group</option>
+            <option value="listed">Groups with something listed</option>
           </select>
           {% endcall %}
 

@@ -373,6 +373,10 @@ pub struct RidalNetcdfMetadata {
     pub ridal_version: String,
     /// `(n_samples, n_traces)`, i.e. `(rows, columns)` of the `data` variable.
     pub shape: (usize, usize),
+    /// When the recording started, as the file writes it (RFC 3339).
+    pub start_datetime: Option<String>,
+    /// The antenna's centre frequency.
+    pub antenna_mhz: Option<f64>,
 }
 
 impl RidalNetcdfMetadata {
@@ -395,6 +399,17 @@ fn read_global_str_attr(file: &netcdf::File, name: &str) -> Option<String> {
         Ok(netcdf::AttributeValue::Str(s)) => Some(s),
         _ => None,
     }
+}
+
+/// Read a global attribute as a finite number. A single-precision one goes
+/// through its shortest decimal, so 1.6 MHz does not become 1.600000024.
+fn read_global_f64_attr(file: &netcdf::File, name: &str) -> Option<f64> {
+    let value = match file.attribute(name)?.value() {
+        Ok(netcdf::AttributeValue::Float(v)) => v.to_string().parse().ok()?,
+        Ok(netcdf::AttributeValue::Double(v)) => v,
+        _ => return None,
+    };
+    Some(value).filter(|v: &f64| v.is_finite())
 }
 
 /// Read a global attribute as a string, trying `primary` first and falling
@@ -499,6 +514,8 @@ pub fn inspect_ridal_netcdf(path: &Path) -> Result<RidalNetcdfKind, String> {
         recipe_hash: read_global_str_attr(&file, "ridal_recipe_hash"),
         ridal_version,
         shape,
+        start_datetime: read_global_str_attr(&file, "start_datetime"),
+        antenna_mhz: read_global_f64_attr(&file, "antenna_frequency"),
     }))
 }
 

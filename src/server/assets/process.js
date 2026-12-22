@@ -102,7 +102,9 @@
     draftReady = false;
     errorBox.hidden = true;
     progress.textContent = '';
-    result.hidden = true;
+    // Until there is a draft, what it would replace.
+    result.hidden = !(served && radargramId) || draftStage.hidden;
+    if (!result.hidden) show(false);
     toggle.hidden = true;
     commit.hidden = true;
     confirm.hidden = true;
@@ -117,6 +119,7 @@
   const profileLabel = document.getElementById('process-profile-label');
   const profileSlot = document.getElementById('process-profile-slot');
   function stage(raw) {
+    dialog.dataset.stage = raw ? 'raw' : 'draft';
     rawStage.hidden = !raw;
     draftStage.hidden = raw;
     upload.hidden = !raw;
@@ -725,7 +728,9 @@
     caption.textContent = draft
       ? 'Shown: the draft.'
       : 'Shown: as it is served now.';
-    toggle.textContent = draft ? 'Show current' : 'Show draft';
+    for (const button of toggle.children) {
+      button.setAttribute('aria-pressed', String((button.value === 'new') === draft));
+    }
   }
 
   async function poll() {
@@ -1034,8 +1039,8 @@
     copyRenderProfiles();
     lastRun = null;
     updateRun();
-    reset();
     stage(raw);
+    reset();
     recordingList.replaceChildren();
     // What another radargram's files needed is not this one's business.
     overridesBox.clearNeeds();
@@ -1174,7 +1179,10 @@
     }
   });
 
-  toggle.addEventListener('click', () => show(!showingDraft));
+  toggle.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (button) show(button.value === 'new');
+  });
 
   const TIER_WORDS = {
     current: 'unchanged',

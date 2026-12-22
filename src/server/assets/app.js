@@ -93,6 +93,8 @@ const RIDAL = Object.freeze({
   // an accidental 3-vs-4 discrepancy between two copy-pasted blocks; it is
   // now a named, intentional distinction.
   trackFocusWeight: 4,
+  // The radargram chosen in the catalog, on its map.
+  trackChosenColor: "#1a4fd6",
 
   // Other radargrams in the same group, shown for context on the viewer.
   siblingColor: "#bbb",
@@ -200,6 +202,40 @@ const RIDAL = Object.freeze({
       return [];
     }
   })(),
+
+  /** What this browser remembers under `key`, or null: storage can be off. */
+  remembered(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (_) {
+      return null;
+    }
+  },
+
+  /** Remember `value` in this browser, or forget it when it is null. */
+  remember(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch (_) {
+      // Only the memory of it is lost.
+    }
+  },
+
+  /** Show one of a narrow screen's tabs. Nothing happens on a wide one,
+   * where every part is in view already. */
+  showTab(name) {
+    document
+      .querySelector("nav[data-tabs]")
+      ?.dispatchEvent(new CustomEvent("ridal:show-tab", { detail: name }));
+  },
+
+  /** Keep a Leaflet map right when its element changes size, is shown or is
+   * hidden: it measures itself only when it is made. */
+  followSize(map) {
+    if (!("ResizeObserver" in window)) return;
+    new ResizeObserver(() => map.invalidateSize({ pan: false })).observe(map.getContainer());
+  },
 
   /** Put `message` into `element`, honouring blank-line paragraph breaks.
    *
@@ -1359,7 +1395,7 @@ const RIDAL = Object.freeze({
    * string, so the profile is read when the popup opens. The viewer's
    * profile can change without a page reload, and a popup built at load
    * time would keep showing the profile that was active then. */
-  popupContent(radargramId, label, profile) {
+  popupContent(radargramId, label, profile, overview = profile) {
     const query = profile ? `?profile=${encodeURIComponent(profile)}` : "";
 
     const link = document.createElement("a");
@@ -1370,7 +1406,8 @@ const RIDAL = Object.freeze({
 
     const thumb = document.createElement("img");
     thumb.className = "popup-thumb";
-    thumb.src = `${RIDAL.apiPath("datasets", radargramId, "views", "standard", "overview")}${query}`;
+    const drawn = overview ? `?profile=${encodeURIComponent(overview)}` : "";
+    thumb.src = `${RIDAL.apiPath("datasets", radargramId, "views", "standard", "overview")}${drawn}`;
     thumb.loading = "lazy";
     thumb.alt = "";
     link.appendChild(thumb);
@@ -2486,6 +2523,48 @@ const RIDAL = Object.freeze({
     return attach;
   })(),
 });
+
+(function setupPanels() {
+  /* The parts of a page beside its main one (docs/project/gui-design.md).
+   *
+   * On a narrow screen they are tabs: a `<nav data-tabs>` of buttons, each
+   * naming in `value` the `[data-tab]` parts it shows. ui.css hides the rest,
+   * and shows every part where there is room, so this never needs to know how
+   * wide the window is.
+   *
+   * On a wide one a `[data-toggle-side]` button closes that side of the page,
+   * and the browser remembers it under the button's `data-toggle-key`. */
+  for (const nav of document.querySelectorAll("nav[data-tabs]")) {
+    const buttons = [...nav.querySelectorAll("button")];
+    const parts = [...document.querySelectorAll("[data-tab]")];
+    const show = (name) => {
+      for (const button of buttons) {
+        button.setAttribute("aria-selected", String(button.value === name));
+      }
+      for (const part of parts) part.toggleAttribute("data-shown", part.dataset.tab === name);
+    };
+    for (const button of buttons) button.addEventListener("click", () => show(button.value));
+    nav.addEventListener("ridal:show-tab", (event) => show(event.detail));
+    const first = buttons.find((button) => button.getAttribute("aria-selected") === "true");
+    show((first || buttons[0]).value);
+  }
+
+  for (const button of document.querySelectorAll("button[data-toggle-side]")) {
+    const main = document.querySelector(".ui-main");
+    const attribute = `data-closed-${button.dataset.toggleSide}`;
+    const key = `ridal.closed.${button.dataset.toggleKey}.${button.dataset.toggleSide}`;
+    const set = (closed) => {
+      main.toggleAttribute(attribute, closed);
+      button.setAttribute("aria-pressed", String(!closed));
+    };
+    set(RIDAL.remembered(key) === "1");
+    button.addEventListener("click", () => {
+      const closed = !main.hasAttribute(attribute);
+      set(closed);
+      RIDAL.remember(key, closed ? "1" : null);
+    });
+  }
+})();
 
 /* Dismiss any menu on Escape or a click outside it.
  *

@@ -1,231 +1,194 @@
 {% extends "base.html.jinja" %}
 {% block title %}Radargram catalog - Ridal{% endblock %}
-{% block content %}
-  {#- One card definition, used by both the grouped and ungrouped sections,
-      so the two cannot drift apart. `profile` is a macro argument, not a
-      closed-over template variable -- minijinja macros do not reliably
-      see the enclosing template's context. `page_base` and `api_base` are
-      passed for the same reason. -#}
-  {% macro entry_card(e, profile, overview, page_base, api_base) %}
-  <li class="card" id="card-{{ e.radargram_id }}">
-    <a class="card-link" href="{{ page_base|safe }}/view/{{ e.radargram_id }}?profile={{ profile }}">
-      <span class="card-thumb">
-        {#- loading="lazy" is load-bearing, not decoration: #121 names it as
-            the mechanism by which "the browser and server render-worker
-            limit naturally bound initial work". Without it a 100-entry
-            catalog would ask the server to render 100 overviews at once. -#}
-        <img src="{{ api_base|safe }}/datasets/{{ e.radargram_id }}/views/standard/overview?profile={{ overview }}"
-             alt="" loading="lazy" decoding="async" fetchpriority="low">
-      </span>
-    </a>
-    {#- The name and what can be done to it on one line, under the picture.
-        Two anchors to the same place rather than one wrapping both, because
-        the menu is a button and a button inside a link is neither reliably
-        clickable nor announced correctly. -#}
-    <div class="card-heading">
-      <a class="card-title" href="{{ page_base|safe }}/view/{{ e.radargram_id }}?profile={{ profile }}">
-        {{- e.effective_label -}}
-      </a>
-      {#- Its notes at a glance (#587): open tasks, or how many notes, and a
-          dot for something new. Filled by notes.js for whoever reads them;
-          hidden otherwise, and for a radargram with none. -#}
-      <a class="notes-badge" data-notes-badge="radargram:{{ e.radargram_id }}"
-         href="{{ page_base|safe }}/view/{{ e.radargram_id }}?profile={{ profile }}#notes" hidden></a>
-      {#- One menu per card, because what it acts on is this radargram: a
-          page-level menu would have to ask which. `ui-menu` is the whole
-          behaviour -- app.js closes every one of them on an outside click
-          or Escape -- so replace and remove (#147) are new <li>s here and
-          nothing else. -#}
-      {% if can_edit_project %}
-      <details class="ui-menu card-menu">
-        <summary>Edit</summary>
-        <ul class="ui-menu__list">
-          <li>
-            <button type="button"
-                    data-edit-properties="{{ e.radargram_id }}"
-                    data-edit-label="{{ e.effective_label }}">Edit properties</button>
-          </li>
-          {#- Only for a radargram the project owns. Replacing one in an
-              external root would mean writing outside the project, which
-              Ridal never does -- so the item is absent rather than
-              present and refusing. -#}
-          {% if e.in_project %}
-          <li>
-            <button type="button"
-                    data-replace-radargram="{{ e.radargram_id }}"
-                    data-replace-label="{{ e.effective_label }}">Replace with a new version&hellip;</button>
-          </li>
-          {#- Processing on the server (#382). Applying a draft replaces the
-              file, so like Replace it is only for one the project owns.
-              process.js says "Attach raw data…" instead when the project
-              has none for it, once the menu is opened. -#}
-          <li>
-            <button type="button"
-                    data-process-radargram="{{ e.radargram_id }}">Process&hellip;</button>
-          </li>
-          {% endif %}
-          {#- A new id is a copy, a transfer of the picks and a removal
-              (#500): an id is never changed in place. -#}
-          <li>
-            <button type="button"
-                    data-rename-radargram="{{ e.radargram_id }}"
-                    data-rename-label="{{ e.effective_label }}"
-                    data-rename-in-project="{% if e.in_project %}1{% else %}0{% endif %}">Change id&hellip;</button>
-          </li>
-          {#- Two different words for two different things. A radargram in
-              the project is a file Ridal can delete; one in an external
-              root is not, and calling both "Remove" would promise
-              something about the archive that is not true. -#}
-          <li>
-            <button type="button" class="danger"
-                    data-remove-radargram="{{ e.radargram_id }}"
-                    data-remove-label="{{ e.effective_label }}"
-                    data-remove-in-project="{% if e.in_project %}1{% else %}0{% endif %}">
-              {%- if e.in_project %}Remove&hellip;{% else %}Stop serving&hellip;{% endif -%}
-            </button>
-          </li>
-        </ul>
-      </details>
-      {% endif %}
-    </div>
-    {#- Only ever rendered for someone who can change it: the listing filter
-        drops unlisted entries for everyone else, so this badge cannot leak
-        the fact that a radargram exists. -#}
-    {% if e.unlisted %}<p class="card-badge">Unlisted</p>{% endif %}
-    {#- Interpretation progress takes the front row and the shape moves
-        behind the toggle: the shape is the same on every card of a survey
-        and answers no question anyone is asking of a catalog, while "has
-        this been worked on?" is the reason to scan one.
+{#- A catalog with no groups at all (#369): "Ungrouped" is then every
+    radargram, so the name says nothing and its Download menu repeats the
+    catalog-wide one. -#}
+{%- set only_ungrouped = groups | length == 1 and groups[0].id == "_none" %}
 
-        Only when the catalog is a project. "No picks yet" and "there is
-        nowhere to save picks" are different states, and a card that says
-        nothing at all is the honest rendering of the second. -#}
-    <dl class="card-meta">
-      <dt>ID</dt><dd><code>{{ e.radargram_id }}</code></dd>
+{#- Metres below a kilometre, so the number agrees with the cursor readout in
+    the viewer; kilometres above, where metres would be five digits. -#}
+{% macro length(metres) -%}
+  {%- if metres >= 1000 -%}{{ "%.2f"|format(metres / 1000) }} km
+  {%- else -%}{{ "%.1f"|format(metres) }} m{%- endif -%}
+{%- endmacro %}
+
+{% macro mhz(value) -%}
+  {{ "%.1f"|format(value)|replace(".0", "") }} MHz
+{%- endmacro %}
+
+{#- One row of the list. The same element is a tile in the strips view: only
+    app.css differs. `profile` is a macro argument, not a closed-over template
+    variable -- minijinja macros do not reliably see the enclosing template's
+    context. The rest are passed for the same reason. -#}
+{% macro radargram(e, group_label, profile, overview, page_base, api_base, project, can_edit_project) %}
+<tr class="ui-table__row radargram" id="card-{{ e.radargram_id }}" data-radargram="{{ e.radargram_id }}"
+    data-find="{{ e.effective_label }} {{ e.radargram_id }} {{ group_label }} {{ e.relative_path }}"
+    data-length="{{ e.track_length_m or 0 }}"
+    {%- if e.line_count is not none %} data-picks="{{ e.line_count }}"{% endif %}
+    {%- if e.unlisted %} data-unlisted{% endif %}>
+  <td class="radargram-picture">
+    <a class="radargram-open" href="{{ page_base|safe }}/view/{{ e.radargram_id }}?profile={{ profile }}" tabindex="-1" aria-hidden="true">
+      {#- loading="lazy" is load-bearing, not decoration: #121 names it as
+          the mechanism by which "the browser and server render-worker limit
+          naturally bound initial work". Without it a 100-entry catalog would
+          ask the server to render 100 overviews at once. -#}
+      <img src="{{ api_base|safe }}/datasets/{{ e.radargram_id }}/views/standard/overview?profile={{ overview }}"
+           alt="" loading="lazy" decoding="async" fetchpriority="low">
+    </a>
+  </td>
+  <td class="radargram-name">
+    <a class="radargram-open radargram-title" href="{{ page_base|safe }}/view/{{ e.radargram_id }}?profile={{ profile }}">
+      {{- e.effective_label -}}
+    </a>
+    {#- Only ever rendered for someone who can change it: the listing filter
+        drops unlisted entries for everyone else, so this cannot leak the
+        fact that a radargram exists. -#}
+    {% if e.unlisted %}<span class="ui-tag">Unlisted</span>{% endif %}
+    {#- Its notes at a glance (#587): open tasks, or how many notes, and a dot
+        for something new. Filled by notes.js for whoever reads them; hidden
+        otherwise, and for a radargram with none. index.js puts the
+        processing state beside it. -#}
+    <span class="radargram-state"><a class="notes-badge" data-notes-badge="radargram:{{ e.radargram_id }}"
+       href="{{ page_base|safe }}/view/{{ e.radargram_id }}?profile={{ profile }}#notes" hidden></a></span>
+    {#- What the columns say, for a screen or a tile with no room for them. -#}
+    <span class="radargram-short">
+      {%- if e.track_length_m is not none %}{{ length(e.track_length_m) }}{% endif %}
+      {%- if e.antenna_mhz is not none %}, {{ mhz(e.antenna_mhz) }}{% endif %}
+      {%- if e.start_datetime %}, {{ e.start_datetime[:10] }}{% endif %}
+      {%- if e.line_count %}, {{ e.line_count }} line{% if e.line_count != 1 %}s{% endif %} picked{% endif -%}
+    </span>
+    {#- Read by index.js into the panel under the map when the row is chosen.
+        Here rather than in an attribute, so the server escapes and formats
+        it like everything else. -#}
+    <dl class="ui-facts" hidden>
+      <dt>Id</dt><dd><code>{{ e.radargram_id }}</code></dd>
+      {% if e.start_datetime %}<dt>Recorded</dt><dd>{{ e.start_datetime[:16]|replace("T", " ") }}</dd>{% endif %}
+      {% if e.antenna_mhz is not none %}<dt>Antenna</dt><dd>{{ mhz(e.antenna_mhz) }}</dd>{% endif %}
+      {% if e.track_length_m is not none %}<dt>Track length</dt><dd>{{ length(e.track_length_m) }}</dd>{% endif %}
+      <dt>Size</dt><dd>{{ e.shape[1] }} traces &times; {{ e.shape[0] }} samples</dd>
+      {#- "No picks yet" and "there is nowhere to save picks" are different
+          states, and saying nothing at all is the honest rendering of the
+          second. -#}
       {% if e.line_count is not none %}
       <dt>Picked</dt>
       <dd>
-        {%- if e.line_count == 0 -%}
-          <span class="meta-none">None yet</span>
+        {%- if e.line_count == 0 -%}None yet
         {%- else -%}
           {{ e.contributor_count }} contributor{% if e.contributor_count != 1 %}s{% endif %}
           ({{ e.line_count }} line{% if e.line_count != 1 %}s{% endif %})
         {%- endif -%}
       </dd>
       {% endif %}
+      <dt>Processed</dt><dd>{{ e.processing_datetime_display }}</dd>
+      <dt>File</dt><dd>{{ e.relative_path }}</dd>
     </dl>
-    {#- Shape, path and processed-datetime are secondary lookup info, not
-        scanning info -- tucked behind a details toggle so the card grid
-        stays scannable. -#}
-    <details class="meta-details card-more">
-      <summary>More info</summary>
-      <dl class="card-meta">
-        <dt>Size</dt><dd>{{ e.shape[1] }} traces &times; {{ e.shape[0] }} samples</dd>
-        {% if e.track_length_m is not none %}
-        {#- Metres below a kilometre, so the number agrees with the cursor
-            readout in the viewer; kilometres above, where metres would be a
-            five-digit figure. -#}
-        <dt>Track length</dt>
-        <dd>
-          {%- if e.track_length_m >= 1000 -%}
-            {{ "%.2f"|format(e.track_length_m / 1000) }} km
-          {%- else -%}
-            {{ "%.1f"|format(e.track_length_m) }} m
-          {%- endif -%}
-        </dd>
+  </td>
+  <td class="radargram-date">{% if e.start_datetime %}<time datetime="{{ e.start_datetime }}">{{ e.start_datetime[:10] }}</time>{% endif %}</td>
+  <td class="radargram-antenna">{% if e.antenna_mhz is not none %}{{ mhz(e.antenna_mhz) }}{% endif %}</td>
+  <td class="radargram-length ui-number">{% if e.track_length_m is not none %}{{ length(e.track_length_m) }}{% endif %}</td>
+  {% if project %}
+  <td class="radargram-picks ui-number{% if not e.line_count %} ui-muted{% endif %}">
+    {%- if e.line_count %}{{ e.contributor_count }}{% elif e.line_count is not none %}none{% endif -%}
+  </td>
+  {% endif %}
+  {#- One menu per radargram, because what it acts on is this one: a page-level
+      menu would have to ask which. -#}
+  {% if can_edit_project %}
+  <td class="radargram-menu">
+    <details class="ui-menu">
+      <summary>Edit</summary>
+      <div class="ui-menu__list ui-menu__list--end">
+        <button type="button" data-edit-properties="{{ e.radargram_id }}"
+                data-edit-label="{{ e.effective_label }}">Edit properties&hellip;</button>
+        {#- Only for a radargram the project owns. Replacing one in an external
+            root would mean writing outside the project, which Ridal never
+            does -- so the item is absent rather than present and refusing.
+            Applying a processed draft (#382) replaces the file, so that is
+            the same. process.js says "Attach raw data…" instead when the
+            project has none for it, once the menu is opened. -#}
+        {% if e.in_project %}
+        <button type="button" data-process-radargram="{{ e.radargram_id }}">Process&hellip;</button>
+        <button type="button" data-replace-radargram="{{ e.radargram_id }}"
+                data-replace-label="{{ e.effective_label }}">Replace with a new version&hellip;</button>
         {% endif %}
-        <dt>Path</dt><dd class="path">{{ e.relative_path }}</dd>
-        <dt>Processed</dt><dd>{{ e.processing_datetime_display }}</dd>
-      </dl>
+        {#- A new id is a copy, a transfer of the picks and a removal (#500):
+            an id is never changed in place. -#}
+        <button type="button" data-rename-radargram="{{ e.radargram_id }}"
+                data-rename-label="{{ e.effective_label }}"
+                data-rename-in-project="{% if e.in_project %}1{% else %}0{% endif %}">Change id&hellip;</button>
+        <hr>
+        {#- Two different words for two different things. A radargram in the
+            project is a file Ridal can delete; one in an external root is
+            not, and calling both "Remove" would promise something about the
+            archive that is not true. -#}
+        <button type="button" class="danger" data-remove-radargram="{{ e.radargram_id }}"
+                data-remove-label="{{ e.effective_label }}"
+                data-remove-in-project="{% if e.in_project %}1{% else %}0{% endif %}">
+          {%- if e.in_project %}Remove&hellip;{% else %}Stop serving&hellip;{% endif -%}
+        </button>
+      </div>
     </details>
-  </li>
-  {% endmacro %}
-
-  {#- One menu definition for every scope on the page: the catalog-wide one
-      and one per group. `base` is the API prefix the items hang off, so a
-      new merged product is a line here and works at every scope at once.
-      `project` is passed in for the same reason as `profile` above. -#}
-  {#- Each entry is gated on the caller's download scope, and the menu
-      disappears when nothing is left in it: a control that answers with an
-      error is a worse way to learn about a permission than never having
-      been offered one.
-
-      "Layer points" additionally needs a signed-in user. A merged download
-      covers one person's picks, and an anonymous reader has no "mine" to
-      resolve -- offering it would produce a request the server can only
-      refuse. -#}
-  {% macro download_menu(id, base, label, summary, project) %}
-  {%- set merged_points = project and current_user and can_download_derived -%}
-  {% if merged_points or can_download_all %}
-  <details class="ui-menu download-menu" id="download-menu-{{ id }}"
-           data-download-base="{{ base|safe }}" data-download-label="{{ label }}">
-    <summary>{{ summary }}</summary>
-    <ul class="ui-menu__list">
-      {% if merged_points %}
-        <li><button type="button" data-download="level2">Picked layer points</button></li>
-        <li><button type="button" data-download="derived">Derived layer points</button></li>
-      {% endif %}
-      {% if can_download_all %}
-        <li><button type="button" data-download="track.geojson">Tracks (GeoJSON)</button></li>
-      {% endif %}
-    </ul>
-  </details>
+  </td>
   {% endif %}
-  {% endmacro %}
+</tr>
+{% endmacro %}
 
-  {% if description_html %}
-  {#- The project's own words, rendered from Markdown server-side (#285).
-      Marked safe because `markdown::render` escaped any raw HTML in it;
-      that escaping, not this filter, is what makes it safe. -#}
-  <div class="catalog-description">{{ description_html|safe }}</div>
-  {% endif %}
+{#- One menu definition for every scope on the page: the catalog-wide one and
+    one per group. `base` is the API prefix the items hang off, so a new merged
+    product is a line here and works at every scope at once.
 
-  {#- Where a failed download explains itself. Empty until something goes
-      wrong, and above the group sections so the explanation is visible
-      wherever on the page the menu that failed was. -#}
-  <div id="download-error"></div>
-  {% if warnings %}
-    <div class="warning">
-      <strong>{{ warnings | length }} warning(s):</strong>
-      <ul>
-        {% for w in warnings %}<li>{{ w }}</li>{% endfor %}
-      </ul>
-    </div>
-  {% endif %}
+    Each entry is gated on the caller's download scope, and the menu disappears
+    when nothing is left in it: a control that answers with an error is a worse
+    way to learn about a permission than never having been offered one.
 
-  {#- The catalog-wide downloads sit with the catalog-wide control, above
-      the first group heading, so "everything" reads as the outer scope of
-      the per-group menus below rather than as another group. -#}
-  {#- A catalog with no groups at all (#369): "Ungrouped" is then every
-      radargram, so its heading says nothing and its Download menu repeats
-      the catalog-wide one, which no longer needs "all" to tell it apart. -#}
-  {%- set only_ungrouped = groups | length == 1 and groups[0].id == "_none" %}
-  <div class="controls">
-    <label>Render profile:
-      <select id="index-profile-select">
-        {% for p in profiles %}
-        <option value="{{ p }}" {% if p == active_profile %}selected{% endif %}>{{ p }}</option>
-        {% endfor %}
-      </select>
-    </label>
-    {{ download_menu("catalog", api_base ~ "/catalog", "all radargrams",
-                     "Download" if only_ungrouped else "Download all", project) }}
-    {#- Every way of adding data, in one menu (#409): three buttons side by
-        side read as three unrelated things. Each item keeps the condition
-        it had as a button, and the menu goes when none applies. index.js
-        closes it when an item is chosen. -#}
+    "Layer points" additionally needs a signed-in user. A merged download
+    covers one person's picks, and an anonymous reader has no "mine" to
+    resolve. -#}
+{% macro download_menu(id, base, label, project, end) %}
+{%- set merged_points = project and current_user and can_download_derived -%}
+{% if merged_points or can_download_all %}
+<details class="ui-menu download-menu" id="download-menu-{{ id }}"
+         data-download-base="{{ base|safe }}" data-download-label="{{ label }}">
+  <summary>Download</summary>
+  <div class="ui-menu__list{% if end %} ui-menu__list--end{% endif %}">
+    {% if merged_points %}
+    <button type="button" data-download="level2">Picked layer points&hellip;</button>
+    <button type="button" data-download="derived">Derived layer points&hellip;</button>
+    {% endif %}
+    {% if can_download_all %}
+    <button type="button" data-download="track.geojson">Tracks (GeoJSON)</button>
+    {% endif %}
+  </div>
+</details>
+{% endif %}
+{% endmacro %}
+
+{% block menus %}
+    {{ download_menu("catalog", api_base ~ "/catalog", "all radargrams", project, false) }}
+{% endblock %}
+{% block help %}
+        <a href="{{ docs_base|safe }}guide/gui.html" target="_blank" rel="noopener">The catalog</a>
+{% endblock %}
+
+{% block toolbar %}
+  <div class="ui-toolbar">
+    <input type="search" class="ui-input ui-input--find" id="find-radargram" placeholder="Find a radargram"
+           aria-label="Find a radargram" autocomplete="off">
+    {#- Every way of adding data, in one menu (#409): three buttons side by side
+        read as three unrelated things. -#}
     {% if can_edit_project %}
-    <details class="ui-menu add-menu" id="add-data-menu">
+    <hr>
+    <details class="ui-menu" id="add-data-menu">
       <summary>Add data</summary>
-      <ul class="ui-menu__list">
-        <li><button type="button" id="add-radargram">Add processed radargram&hellip;</button></li>
-        {#- A new radargram processed on the server from its raw data
-            (#382), through the same dialog the viewer processes with. -#}
-        <li><button type="button" id="process-new">New radargram from raw data&hellip;</button></li>
-        {#- Many recordings at once, grouped and named (#382 phase 7): a
-            page of its own, since a survey's worth does not fit a dialog. -#}
-        <li><a href="{{ page_base|safe }}/ingest{{ profile_query }}">Add raw data in bulk&hellip;</a></li>
-      </ul>
+      <div class="ui-menu__list">
+        <button type="button" id="add-radargram">Processed radargram&hellip;</button>
+        {#- A new radargram processed on the server from its raw data (#382),
+            through the same dialog the viewer processes with. -#}
+        <button type="button" id="process-new">Radargram from raw data&hellip;</button>
+        {#- Many recordings at once, grouped and named (#382 phase 7): a page of
+            its own, since a survey's worth does not fit a dialog. -#}
+        <a href="{{ page_base|safe }}/ingest{{ profile_query }}">Raw data in bulk&hellip;</a>
+      </div>
     </details>
     {#- Outside the menu: it has to stay in view while the upload runs. -#}
     <button type="button" id="add-radargram-cancel" hidden>Cancel upload</button>
@@ -235,141 +198,240 @@
         administrator the archive (#587). Hidden until notes.js knows this
         person reads notes. -#}
     {% if project and current_user %}
-    <button type="button" class="notes-open" data-notes-open="project" hidden>
-      Notes <span class="notes-badge" data-notes-badge="project" hidden></span>
+    <button type="button" data-notes-open="project" hidden>
+      Project notes <span class="notes-badge" data-notes-badge="project" hidden></span>
     </button>
     {% endif %}
-    <a class="docs-help" href="{{ docs_base|safe }}guide/gui.html"
-       target="_blank" rel="noopener" title="The catalog in the documentation">?</a>
+    <span class="ui-push ui-wide"></span>
+    <button type="button" class="ui-button ui-wide" data-toggle-side="right" data-toggle-key="catalog" aria-pressed="true">Map</button>
   </div>
-  {% if can_edit_project %}
-  <div id="add-radargram-status"></div>
-  {% endif %}
+{% endblock %}
 
-  {#- "Ungrouped" is just another entry in `groups` (see routes.rs's
-      index_page), not a special case: same map, same heading treatment.
-      The one exception is `only_ungrouped`, above. -#}
-  {#- A jump list above the first group (#309): a survey can run to dozens
-      of groups, and finding one by scrolling is the problem this solves.
-      Rendered only when there is a choice to make. Deliberately not
-      sticky; app.css says why. -#}
-  {% if groups | length > 1 %}
-  <nav class="group-list" aria-label="Groups">
-    <ul>
-      {% for group in groups %}
-      <li>
-        <a href="#group-{{ group.id }}">
-          <span class="group-list-label">{{ group.label }}</span>
-          {#- Listed radargrams for everyone; the unlisted count only for
-              someone who can already see those entries, so the badge cannot
-              announce that a radargram exists. -#}
-          <span class="group-list-count">{{ group.entries | length }}</span>
-          {% if can_administer and group.unlisted_entries %}
-          <span class="group-list-unlisted">({{ group.unlisted_entries | length }} unlisted)</span>
-          {% endif %}
-        </a>
-      </li>
-      {% endfor %}
-    </ul>
-  </nav>
-  {% endif %}
-  {% for group in groups %}
-  <section class="group" id="group-{{ group.id }}">
-    {#- The name, then its controls on the line beneath it (#320). They were
-        pushed to opposite ends of the row, which on a wide screen left the
-        name and the buttons that act on it far apart. Stacked, the buttons
-        belong visibly to the heading above them and still wrap on a phone. -#}
-    <div class="group-heading">
-      {% if not only_ungrouped %}
-      <h2>{{ group.label }}</h2>
+{% block page %}
+  <div class="ui-main ui-main--both catalog">
+    <aside class="ui-dock">
+      {#- Every group, to go to it (#309) and to choose whether its tracks are
+          on the map. Rendered only when there is a choice to make. -#}
+      {% if groups | length > 1 %}
+      <section class="ui-panel" data-tab="groups">
+        <h2 class="ui-panel__title">Groups
+          <button type="button" class="ui-link" id="fold-groups">Fold all</button>
+        </h2>
+        <nav class="group-list" aria-label="Groups">
+          {% for group in groups %}
+          <div class="ui-item" data-group="{{ group.id }}">
+            <input type="checkbox" autocomplete="off" data-map-group="{{ group.id }}" title="On the map"
+                   aria-label="Show {{ group.label }} on the map"{% if group.show_map %} checked{% endif %}>
+            <a href="#group-{{ group.id }}">{{ group.label }}</a>
+            {#- Listed radargrams for everyone; the unlisted count only for
+                someone who can already see those entries, so it cannot announce
+                that a radargram exists. -#}
+            <small><span class="group-list-count">{{ group.entries | length }}</span>
+              {%- if can_administer and group.unlisted_entries %}
+              <span class="group-list-unlisted">({{ group.unlisted_entries | length }} unlisted)</span>
+              {%- endif %}</small>
+          </div>
+          {% endfor %}
+        </nav>
+      </section>
       {% endif %}
-      <div class="group-actions">
-        {#- Hides this group's cards, not its map (#314): a catalog with
-            hundreds of radargrams is long because of the cards, and the
-            map is what tells the groups apart once they are hidden. Which
-            way the page opens is a setting, project-wide and per person;
-            the button changes it for this page without saving. A hidden
-            card's thumbnail is never requested, so hiding also spares the
-            server those overviews. -#}
-        {% if group.entries or group.unlisted_entries %}
-        <button type="button" class="group-toggle"
-                aria-controls="group-radargrams-{{ loop.index }}"
-                aria-expanded="{% if show_group_radargrams %}true{% else %}false{% endif %}"
-                data-hide-label="Hide all" data-show-label="Show all"
-        >{% if show_group_radargrams %}Hide all{% else %}Show all{% endif %}</button>
+      <details class="ui-panel" open data-tab="display">
+        <summary class="ui-panel__title">Display</summary>
+        <div class="ui-panel__body ui-pairs">
+          <span>View</span>
+          <div class="ui-choice" role="group" aria-label="View" id="display-view">
+            <button type="button" value="list" aria-pressed="true">List</button>
+            <button type="button" value="strips" aria-pressed="false">Strips</button>
+          </div>
+          <span>Size</span>
+          <div class="ui-choice" role="group" aria-label="Overview size" id="display-size">
+            <button type="button" value="s" aria-pressed="false">S</button>
+            <button type="button" value="m" aria-pressed="true">M</button>
+            <button type="button" value="l" aria-pressed="false">L</button>
+          </div>
+          <label class="ui-check ui-pairs__wide" id="display-length-row">
+            <input type="checkbox" id="display-length" autocomplete="off"> As long as the lines
+          </label>
+          <div class="ui-field ui-pairs__wide">
+            <label for="overview-profile-select">Overview profile</label>
+            <select id="overview-profile-select" autocomplete="off" data-auto="{{ overview_auto }}">
+              <option value="auto"{% if overview_setting == "auto" %} selected{% endif %}>Auto ({{ overview_auto }})</option>
+              <optgroup label="Always">
+                {% for p in overview_profiles if not p.faint %}
+                <option value="{{ p.name }}"{% if p.name == overview_setting %} selected{% endif %}>{{ p.name }}</option>
+                {% endfor %}
+              </optgroup>
+              <optgroup label="Faint at this size">
+                {% for p in overview_profiles if p.faint %}
+                <option value="{{ p.name }}"{% if p.name == overview_setting %} selected{% endif %}>{{ p.name }}</option>
+                {% endfor %}
+              </optgroup>
+            </select>
+            <p class="ui-hint" id="overview-profile-why" role="status"></p>
+          </div>
+          <div class="ui-field ui-pairs__wide">
+            <label for="index-profile-select">Viewer profile</label>
+            <select id="index-profile-select" autocomplete="off">
+              {% for g in viewer_profiles %}
+              <optgroup label="{{ g.label }}">
+                {% for p in g.profiles %}
+                <option value="{{ p.name }}"{% if p.name == active_profile %} selected{% endif %} data-overview="{{ p.overview }}">{{ p.label }}</option>
+                {% endfor %}
+              </optgroup>
+              {% endfor %}
+            </select>
+            <p class="ui-hint">Used when you open a radargram</p>
+          </div>
+          {#- Only the two profiles are saved on the server. How the list looks
+              is remembered by this browser. -#}
+          {% if project and current_user %}
+          <p class="ui-pairs__wide">
+            <button type="button" class="ui-link" id="save-display">Save the profiles as my defaults</button>
+            <span class="ui-hint" id="save-display-said" role="status"></span>
+          </p>
+          {% endif %}
+        </div>
+      </details>
+      <section class="ui-panel" data-tab="display">
+        <h2 class="ui-panel__title">Show only</h2>
+        <div id="show-only">
+          {% if project %}
+          <label class="ui-item"><input type="checkbox" value="unpicked" autocomplete="off"> Without picks</label>
+          {% endif %}
+          {#- Shown by index.js once there is something they could match. -#}
+          <label class="ui-item" hidden><input type="checkbox" value="tasks" autocomplete="off"> With open tasks</label>
+          <label class="ui-item" hidden><input type="checkbox" value="outdated" autocomplete="off"> Out of date</label>
+          {% if can_edit_project %}
+          <label class="ui-item"><input type="checkbox" value="unlisted" autocomplete="off"> Unlisted</label>
+          {% endif %}
+        </div>
+      </section>
+    </aside>
+
+    <nav class="ui-tabs ui-narrow" role="tablist" aria-label="Panels" data-tabs>
+      <button type="button" role="tab" value="list">Radargrams</button>
+      <button type="button" role="tab" value="map">Map</button>
+      <button type="button" role="tab" value="display">Display</button>
+      {% if groups | length > 1 %}<button type="button" role="tab" value="groups">Groups</button>{% endif %}
+    </nav>
+
+    <main class="catalog-middle" data-tab="list">
+      {#- What has something to say that must not scroll away: a finished batch
+          (#382, filled by app.js), a failed download, an upload under way. -#}
+      <div class="catalog-messages">
+        {% if in_project and may_process %}
+        <div id="batch-banner" class="batch-banner" role="status" hidden></div>
         {% endif %}
-        {#- The map, likewise, and also a setting, decided per group in
-            routes.rs: it can hide only the maps of groups whose radargrams
-            are all unlisted (#447). A hidden map is never created, so it
-            costs neither its tracks nor its basemap tiles: on a slow
-            connection that is most of what a large catalog takes to
-            open. -#}
-        <button type="button" class="group-map-toggle"
-                aria-controls="group-map-{{ loop.index }}"
-                aria-expanded="{% if group.show_map %}true{% else %}false{% endif %}"
-                data-hide-label="Hide map" data-show-label="Show map"
-        >{% if group.show_map %}Hide map{% else %}Show map{% endif %}</button>
-        {% if not only_ungrouped %}
-        {{ download_menu(
-             "group-" ~ loop.index,
-             api_base ~ "/groups/" ~ group.id,
-             group.label,
-             "Download",
-             project) }}
-        {% endif %}
-        {#- A group's own notes (#587): about the whole campaign rather than
-            one line of it. Not for "Ungrouped", which is not a group. -#}
-        {% if project and current_user and group.id != "_none" %}
-        <button type="button" class="notes-open" data-notes-open="group:{{ group.id }}"
-                data-notes-title="{{ group.label }}" hidden>
-          Notes <span class="notes-badge" data-notes-badge="group:{{ group.id }}" hidden></span>
-        </button>
-        {% endif %}
-        {#- "Ungrouped" is not a group, it is the radargrams in none, so
-            there is nothing about it to edit. -#}
-        {% if can_edit_project and group.id != "_none" %}
-        <details class="ui-menu group-menu">
-          <summary>Edit</summary>
-          <ul class="ui-menu__list">
-            <li>
-              <button type="button"
-                      data-edit-group="{{ group.id }}"
-                      data-edit-group-label="{{ group.label }}">Edit properties</button>
-            </li>
+        <div id="download-error"></div>
+        {% if can_edit_project %}<div id="add-radargram-status"></div>{% endif %}
+      </div>
+      <div class="ui-well" id="catalog-list">
+        {% if warnings %}
+        <details class="ui-message ui-message--warning catalog-warnings">
+          <summary>{{ warnings | length }} warning{% if warnings | length != 1 %}s{% endif %} about the files</summary>
+          <ul>
+            {% for w in warnings %}<li>{{ w }}</li>{% endfor %}
           </ul>
         </details>
         {% endif %}
+        {% if description_html %}
+        {#- The project's own words, rendered from Markdown server-side (#285).
+            Marked safe because `markdown::render` escaped any raw HTML in it;
+            that escaping, not this filter, is what makes it safe. -#}
+        <div class="catalog-description">{{ description_html|safe }}</div>
+        {% endif %}
+        {% if entries %}
+        <table class="ui-table radargrams">
+          <thead>
+            <tr>
+              <th>Radargram</th>
+              <th>Name</th>
+              <th class="radargram-date">Recorded</th>
+              <th class="radargram-antenna">Antenna</th>
+              <th class="radargram-length ui-number">Length</th>
+              {% if project %}<th class="radargram-picks ui-number" title="How many people have picked it">Picked by</th>{% endif %}
+              {% if can_edit_project %}<th class="radargram-menu"></th>{% endif %}
+            </tr>
+          </thead>
+          {% for group in groups %}
+          {#- "Ungrouped" is just another entry in `groups` (see routes.rs's
+              index_page), not a special case. The one exception is
+              `only_ungrouped`, above.
+
+              Whether its radargrams are listed (#314) and its tracks drawn are
+              settings, project-wide and per person; what is changed here is for
+              this page only. A folded row's overview is never requested, and
+              neither are the tracks of a group not on the map, so both also
+              spare the server and a slow connection. -#}
+          <tbody class="group" id="group-{{ group.id }}" data-group="{{ group.id }}"
+                 data-label="{{ group.label }}"
+                 {%- if not group.show_map %} data-map-hidden{% endif %}
+                 {%- if not show_group_radargrams %} data-folded{% endif %}>
+            <tr class="ui-table__group">
+              <td colspan="7">
+                <div class="group-heading">
+                  <button type="button" class="group-toggle" aria-controls="group-{{ group.id }}"
+                          aria-expanded="{% if show_group_radargrams %}true{% else %}false{% endif %}">
+                    {%- if only_ungrouped %}All radargrams{% else %}{{ group.label }}{% endif -%}
+                  </button>
+                  <small>
+                    {{- group.entries | length }} radargram{% if group.entries | length != 1 %}s{% endif %}
+                    {%- if group.length_m %}, {{ length(group.length_m) }}{% endif -%}
+                  </small>
+                  {#- Folded away rather than filtered out: whoever can unlist a
+                      radargram is the one who needs to find it again.
+                      `unlisted_entries` is only ever non-empty for `operator`
+                      and above (see routes.rs). -#}
+                  {% if group.unlisted_entries %}
+                  <button type="button" class="ui-link unlisted-toggle" aria-expanded="false" aria-controls="group-{{ group.id }}"
+                          title="Unlisted radargrams are left out of listings and merged downloads. They are not private: anyone who knows the address can open one.">
+                    {{- group.unlisted_entries | length }} unlisted</button>
+                  {% endif %}
+                  <div class="group-actions">
+                    {#- A group's own notes (#587): about the whole campaign
+                        rather than one line of it. Not for "Ungrouped", which
+                        is not a group. -#}
+                    {% if project and current_user and group.id != "_none" %}
+                    <button type="button" data-notes-open="group:{{ group.id }}"
+                            data-notes-title="{{ group.label }}" hidden>
+                      Notes <span class="notes-badge" data-notes-badge="group:{{ group.id }}" hidden></span>
+                    </button>
+                    {% endif %}
+                    {% if not only_ungrouped %}
+                    {{ download_menu("group-" ~ loop.index, api_base ~ "/groups/" ~ group.id, group.label, project, true) }}
+                    {% endif %}
+                    {#- "Ungrouped" is the radargrams in no group, so there is
+                        nothing about it to edit. -#}
+                    {% if can_edit_project and group.id != "_none" %}
+                    <button type="button" data-edit-group="{{ group.id }}"
+                            data-edit-group-label="{{ group.label }}">Rename&hellip;</button>
+                    {% endif %}
+                  </div>
+                </div>
+              </td>
+            </tr>
+            {% for e in group.entries %}{{ radargram(e, group.label, active_profile, overview_profile, page_base, api_base, project, can_edit_project) }}{% endfor %}
+            {% for e in group.unlisted_entries %}{{ radargram(e, group.label, active_profile, overview_profile, page_base, api_base, project, can_edit_project) }}{% endfor %}
+          </tbody>
+          {% endfor %}
+        </table>
+        {% endif %}
+        <p class="ui-empty" id="catalog-empty"{% if entries %} hidden{% endif %}>
+          {%- if entries %}Nothing matches.{% else %}No radargrams found.{% endif -%}
+        </p>
       </div>
-    </div>
-    <div class="group-map" id="group-map-{{ loop.index }}" data-group="{{ group.id }}"
-         {%- if not group.show_map %} hidden{% endif %}></div>
-    <div class="group-radargrams" id="group-radargrams-{{ loop.index }}"
-         {%- if not show_group_radargrams %} hidden{% endif %}>
-    <ul class="card-grid">
-      {% for e in group.entries %}{{ entry_card(e, active_profile, overview_profile, page_base, api_base) }}{% endfor %}
-    </ul>
-    {#- Collapsed rather than filtered away: whoever can unlist a radargram
-        is the one who needs to find it again. `unlisted_entries` is only
-        ever non-empty for `operator` and above (see routes.rs). -#}
-    {% if group.unlisted_entries %}
-    <details class="unlisted-group">
-      <summary>
-        {{ group.unlisted_entries | length }}
-        unlisted radargram{% if group.unlisted_entries | length != 1 %}s{% endif %}
-      </summary>
-      <p class="hint">
-        Unlisted radargrams are left out of listings and out of merged
-        downloads. They are not private: anyone who knows the address can
-        still open one.
-      </p>
-      <ul class="card-grid">
-        {% for e in group.unlisted_entries %}{{ entry_card(e, active_profile, overview_profile, page_base, api_base) }}{% endfor %}
-      </ul>
-    </details>
-    {% endif %}
-    </div>
-  </section>
-  {% endfor %}
+    </main>
+
+    <aside class="ui-dock catalog-side">
+      <div class="catalog-map" id="catalog-map" data-tab="map"></div>
+      {#- What the chosen radargram is. Filled from the row's own facts. -#}
+      <section class="catalog-chosen" id="chosen" aria-live="polite" hidden>
+        <h2 class="ui-panel__title"><span id="chosen-title"></span>
+          <button type="button" class="ui-link" id="chosen-close">Close</button></h2>
+        <div id="chosen-facts"></div>
+      </section>
+    </aside>
+  </div>
 
   {% if can_edit_project %}
   {% include "radargram_dialogs.html.jinja" %}
@@ -379,23 +441,26 @@
   {#- A group's own dialog. One field today; the group override is an object
       precisely so the next group-scoped setting is a row here rather than a
       migration. -#}
-  <dialog id="group-properties-dialog">
-    <h2 id="group-properties-title">Edit group</h2>
-    <p class="hint">
-      The group's name lives with the group, not with its members, so this
-      renames it everywhere at once and the radargram files are not touched.
-    </p>
-    <div id="group-properties-error" class="warning" hidden></div>
-    <div class="properties-fields">
-      <label>Name
-        <input type="text" id="group-properties-name" autocomplete="off">
-      </label>
-      <p class="hint" id="group-properties-file"></p>
+  <dialog id="group-properties-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="group-properties-title">
+    <div class="ui-dialog__head"><h2 id="group-properties-title">Edit group</h2></div>
+    <div class="ui-dialog__body">
+      <p class="hint">
+        The group's name lives with the group, not with its members, so this
+        renames it everywhere at once and the radargram files are not touched.
+      </p>
+      <div id="group-properties-error" class="warning" hidden></div>
+      <div class="properties-fields">
+        <label>Name
+          <input type="text" id="group-properties-name" autocomplete="off">
+        </label>
+        <p class="hint" id="group-properties-file"></p>
+      </div>
     </div>
-    <p>
-      <button type="button" id="group-properties-save">Save</button>
+    <div class="ui-dialog__foot">
+      <span class="ui-push"></span>
       <button type="button" id="group-properties-close">Cancel</button>
-    </p>
+      <button type="button" class="ui-button ui-button--main" id="group-properties-save">Save</button>
+    </div>
   </dialog>
   {% endif %}
 
@@ -404,97 +469,110 @@
 
   {#- Removal asks first, and says what it will do, because the two cases
       differ and the difference is not obvious from the button alone. -#}
-  <dialog id="remove-dialog">
-    <h2 id="remove-title">Remove radargram</h2>
-    <p id="remove-explain" class="hint"></p>
-    <div id="remove-error" class="warning" hidden></div>
-    <p>
-      <button type="button" id="remove-confirm" class="danger">Remove</button>
+  <dialog id="remove-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="remove-title">
+    <div class="ui-dialog__head"><h2 id="remove-title">Remove radargram</h2></div>
+    <div class="ui-dialog__body">
+      <p id="remove-explain" class="hint"></p>
+      <div id="remove-error" class="warning" hidden></div>
+    </div>
+    <div class="ui-dialog__foot">
+      <span class="ui-push"></span>
       <button type="button" id="remove-close">Cancel</button>
-    </p>
+      <button type="button" class="ui-button ui-button--danger" id="remove-confirm">Remove</button>
+    </div>
   </dialog>
 
   {#- Changing an id (#500). The confirmation is scaled to who is working on
       the radargram now, which index.js asks the server when it opens. -#}
-  <dialog id="rename-dialog">
-    <h2 id="rename-title">Change id</h2>
-    <p class="hint">
-      The radargram is copied under the new id with its settings and raw data,
-      everyone's saved picks are moved onto the copy, and the old one is
-      <span id="rename-fate">removed</span>, so its picks are archived as with
-      any removal. Links, downloads and scripts that use the old id keep it.
-    </p>
-    <div class="properties-fields">
-      <label>New id
-        <input type="text" id="rename-to" autocomplete="off" spellcheck="false"
-               pattern="[a-z0-9]([a-z0-9_\-]*[a-z0-9])?">
-      </label>
-      <p class="hint">Lowercase letters, digits, <code>-</code> and <code>_</code>.</p>
+  <dialog id="rename-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="rename-title">
+    <div class="ui-dialog__head"><h2 id="rename-title">Change id</h2></div>
+    <div class="ui-dialog__body">
+      <p class="hint">
+        The radargram is copied under the new id with its settings and raw data,
+        everyone's saved picks are moved onto the copy, and the old one is
+        <span id="rename-fate">removed</span>, so its picks are archived as with
+        any removal. Links, downloads and scripts that use the old id keep it.
+      </p>
+      <div class="properties-fields">
+        <label>New id
+          <input type="text" id="rename-to" autocomplete="off" spellcheck="false"
+                 pattern="[a-z0-9]([a-z0-9_\-]*[a-z0-9])?">
+        </label>
+        <p class="hint">Lowercase letters, digits, <code>-</code> and <code>_</code>.</p>
+      </div>
+      <div id="rename-activity" class="hint" aria-live="polite">Checking who is working on it&hellip;</div>
+      <div id="rename-retype-field" class="properties-fields" hidden>
+        <label>Type the current id, <code id="rename-current"></code>, to confirm
+          <input type="text" id="rename-retype" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+      <div id="rename-error" class="warning" hidden></div>
+      <div id="rename-result" hidden></div>
     </div>
-    <div id="rename-activity" class="hint" aria-live="polite">Checking who is working on it&hellip;</div>
-    <div id="rename-retype-field" class="properties-fields" hidden>
-      <label>Type the current id, <code id="rename-current"></code>, to confirm
-        <input type="text" id="rename-retype" autocomplete="off" spellcheck="false">
-      </label>
-    </div>
-    <div id="rename-error" class="warning" hidden></div>
-    <div id="rename-result" hidden></div>
-    <p>
-      <button type="button" id="rename-confirm" class="danger" disabled>Change id</button>
+    <div class="ui-dialog__foot">
+      <span class="ui-push"></span>
       <button type="button" id="rename-close">Cancel</button>
-    </p>
+      <button type="button" class="ui-button ui-button--danger" id="rename-confirm" disabled>Change id</button>
+    </div>
   </dialog>
   {% endif %}
 
-  <dialog id="group-download-dialog">
-    <h2 id="group-download-title">Download layer points</h2>
-    <p class="hint">
-      Every interpreted radargram in scope, merged into one file: one row per
-      point along each picked layer, with its depth and position. Each point
-      names the radargram it came from, so the merge is reversible.
-      Radargrams nobody has interpreted yet are left out.
-    </p>
-    {#- The same two lists, and the same resolved defaults, as the viewer's
-        own download dialog (#166). -#}
-    <div class="add-layer-fields">
-      <label>Spacing
-        <select id="group-spacing">
-          {% for option in spacings %}
-            <option value="{{ option.value }}"
-              {%- if option.value == active_spacing %} selected{% endif %}>{{ option.label }}</option>
-          {% endfor %}
-        </select>
+  <dialog id="group-download-dialog" class="ui-dialog ui-dialog--small" aria-labelledby="group-download-title">
+    <div class="ui-dialog__head"><h2 id="group-download-title">Download layer points</h2></div>
+    <div class="ui-dialog__body">
+      <p class="hint">
+        Every interpreted radargram in scope, merged into one file: one row per
+        point along each picked layer, with its depth and position. Each point
+        names the radargram it came from, so the merge is reversible.
+        Radargrams nobody has interpreted yet are left out.
+      </p>
+      {#- The same two lists, and the same resolved defaults, as the viewer's
+          own download dialog (#166). -#}
+      <div class="add-layer-fields">
+        <label>Spacing
+          <select id="group-spacing">
+            {% for option in spacings %}
+              <option value="{{ option.value }}"
+                {%- if option.value == active_spacing %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Format
+          <select id="group-format">
+            {% for option in formats %}
+              <option value="{{ option.value }}"
+                {%- if option.value == active_format %} selected{% endif %}>{{ option.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      {% if can_administer %}
+      {#- Shown only for the picked-points product, and only to an admin. -#}
+      <label class="checkbox" id="group-every-user-row" hidden>
+        <input type="checkbox" id="group-every-user">
+        For every user (all contributors' points in one file)
       </label>
-      <label>Format
-        <select id="group-format">
-          {% for option in formats %}
-            <option value="{{ option.value }}"
-              {%- if option.value == active_format %} selected{% endif %}>{{ option.label }}</option>
-          {% endfor %}
-        </select>
+      {% endif %}
+      {#- Shown only for the derived-layer-points product. -#}
+      <label class="checkbox" id="group-include-unlisted-row" hidden>
+        <input type="checkbox" id="group-include-unlisted">
+        Include unlisted
       </label>
     </div>
-    {% if can_administer %}
-    {#- Shown only for the picked-points product, and only to an admin. -#}
-    <label class="checkbox" id="group-every-user-row" hidden>
-      <input type="checkbox" id="group-every-user">
-      For every user (all contributors' points in one file)
-    </label>
-    {% endif %}
-    {#- Shown only for the derived-layer-points product. -#}
-    <label class="checkbox" id="group-include-unlisted-row" hidden>
-      <input type="checkbox" id="group-include-unlisted">
-      Include unlisted
-    </label>
-    <p>
-      <button type="button" id="group-download-go">Download</button>
+    <div class="ui-dialog__foot">
+      <span class="ui-push"></span>
       <button type="button" id="group-download-close">Close</button>
-    </p>
+      <button type="button" class="ui-button ui-button--main" id="group-download-go">Download</button>
+    </div>
   </dialog>
 
-  {% if not entries %}
-    <p>No radargrams found.</p>
-  {% endif %}
+{% endblock %}
+{% block bar %}
+  <footer class="ui-status">
+    <span id="catalog-total"></span>
+    <span class="ui-push"></span>
+    <span id="catalog-tasks"></span>
+  </footer>
 {% endblock %}
 {% block extrascript %}
 <script src="/static/index.js"></script>

@@ -204,6 +204,10 @@ class Dataset:
     shape: tuple[int, int]
     """``(samples, traces)``."""
     track_length_m: float | None
+    start_datetime: str | None
+    """When the recording started. ``None`` from a server before 0.14 too."""
+    antenna_mhz: float | None
+    """The antenna's centre frequency. ``None`` from a server before 0.14 too."""
     in_project: bool
     unlisted: bool
     line_count: int | None
@@ -225,6 +229,8 @@ class Dataset:
                 revision_id=d["revision_id"],
                 shape=(int(samples), int(traces)),
                 track_length_m=d["track_length_m"],
+                start_datetime=d.get("start_datetime"),
+                antenna_mhz=d.get("antenna_mhz"),
                 in_project=d["in_project"],
                 unlisted=d["unlisted"],
                 line_count=d["line_count"],

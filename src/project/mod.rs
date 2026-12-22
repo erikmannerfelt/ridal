@@ -425,7 +425,7 @@ pub struct ProcessingSection {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CatalogSection {
     /// Whether each group's radargrams are listed when the catalog opens,
-    /// or hidden behind the group's "Show all" button. Unset means shown.
+    /// or folded away under the group's heading. Unset means listed.
     ///
     /// A project default as well as a personal one: a survey with hundreds
     /// of radargrams is a property of the project, and whoever set it up is
@@ -434,8 +434,8 @@ pub struct CatalogSection {
     /// it for that page.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_group_radargrams: Option<bool>,
-    /// Which groups' maps are shown when the catalog opens; the others wait
-    /// behind the group's "Show map" button. Unset means shown.
+    /// Which groups' tracks are on the map when the catalog opens; the others
+    /// wait for the box beside the group's name. Unset means every group's.
     ///
     /// On the same terms as `show_group_radargrams`. A hidden map asks the
     /// server for nothing, which on a slow connection is most of what a
@@ -1174,12 +1174,11 @@ impl Project {
              [export]\n\
              \n\
              # How the radargram catalog opens. `show_group_radargrams = false`\n\
-             # opens it with each group's radargrams hidden behind its \"Show\n\
-             # all\" button, which helps once a project has hundreds of them.\n\
-             # `show_group_maps = false` does the same for each group's map,\n\
-             # behind its \"Show map\" button, and `show_group_maps = \"listed\"`\n\
-             # hides only the maps of groups whose radargrams are all\n\
-             # unlisted. Set both from Project settings\n\
+             # opens it with every group folded, which helps once a project\n\
+             # has hundreds of them. `show_group_maps = false` leaves every\n\
+             # group's tracks off the map until its box is ticked, and\n\
+             # `show_group_maps = \"listed\"` only those of groups whose\n\
+             # radargrams are all unlisted. Set both from Project settings\n\
              # in the browser. Left unset, both are shown; a person can\n\
              # override either in their own settings.\n\
              [catalog]\n\

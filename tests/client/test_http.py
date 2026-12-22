@@ -27,6 +27,8 @@ DATASET: dict[str, Any] = {
     "revision_id": "c92181a29a7b28b99605e463f6890a27",
     "shape": [977, 551],
     "track_length_m": 1234.5,
+    "start_datetime": "2025-03-27T09:12:00+00:00",
+    "antenna_mhz": 25.0,
     "in_project": True,
     "unlisted": False,
     "line_count": 2,

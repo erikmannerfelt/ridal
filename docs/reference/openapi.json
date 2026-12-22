@@ -14152,6 +14152,8 @@
           "revision_id",
           "shape",
           "track_length_m",
+          "start_datetime",
+          "antenna_mhz",
           "in_project",
           "unlisted",
           "line_count",
@@ -14221,6 +14223,21 @@
             ],
             "format": "double",
             "description": "The track's total length in metres (#319), summed over its segments.\n`null` when the file has no readable track."
+          },
+          "start_datetime": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the recording started, as the file stores it (RFC 3339). `null`\nwhen the file does not say."
+          },
+          "antenna_mhz": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The antenna's centre frequency in MHz. `null` when the file does not\nsay."
           },
           "in_project": {
             "type": "boolean",

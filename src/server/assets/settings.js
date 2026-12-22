@@ -79,8 +79,9 @@
   const dropProfileOverride = () => {
     const strip = (href) => {
       const url = new URL(href, location.href);
-      if (!url.searchParams.has("profile")) return null;
+      if (!url.searchParams.has("profile") && !url.searchParams.has("overview")) return null;
       url.searchParams.delete("profile");
+      url.searchParams.delete("overview");
       return url;
     };
     const page = strip(location.href);
@@ -352,7 +353,6 @@
   const toChoice = (value) => (value === null || value === undefined ? "" : String(value));
   const fromChoice = (value) =>
     value === "" ? null : value === "true" ? true : value === "false" ? false : value;
-  const CHOICES = { "": "shown", true: "shown", false: "hidden", listed: "hidden where all are unlisted" };
 
   /* Beside a personal setting that is not the project's: a way back to it. */
   function showSources() {
@@ -425,7 +425,9 @@
     ]) {
       const select = byId(id);
       if (!select) continue;
-      select.options[0].textContent = theirs(CHOICES[toChoice(theirsNow)]);
+      // Unset is the first answer after "Project".
+      const now = [...select.options].find((o) => o.value !== "" && o.value === toChoice(theirsNow)) || select.options[1];
+      select.options[0].textContent = theirs(now.text);
       select.value = toChoice(value);
     }
     // Absent means shown, which is what the viewer did before the toggles

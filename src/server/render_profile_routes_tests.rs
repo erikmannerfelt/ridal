@@ -735,13 +735,26 @@ async fn the_pages_group_profiles_and_offer_the_editor() {
     assert!(html.contains("<summary>Display: Personal: seismic</summary>"));
     assert!(html.contains("/static/profile_editor.js"));
 
-    // The catalog's thumbnails are never personal, so neither are its
-    // choices, but for the one the page is on.
-    let catalog = get(&app, "/").await.text;
-    assert!(catalog.contains(r#"value="survey""#));
-    assert!(!catalog.contains("personal-mine"));
+    // The catalog's overviews are never personal, so a personal profile is
+    // among its viewer profiles only, with the shared one it brings.
     let catalog = get(&app, "/?profile=personal-mine").await.text;
-    assert!(catalog.contains(r#"value="personal-mine""#));
+    let (overviews, viewers) = catalog
+        .split_once(r#"id="overview-profile-select""#)
+        .unwrap()
+        .1
+        .split_once(r#"id="index-profile-select""#)
+        .unwrap();
+    assert!(overviews.contains(r#"value="survey""#));
+    assert!(!overviews.contains("personal-mine"));
+    let mine = viewers
+        .split_once(r#"value="personal-mine" selected"#)
+        .unwrap()
+        .1;
+    assert!(
+        !mine[..mine.find('>').unwrap()].contains("personal"),
+        "{mine}"
+    );
+    assert!(!catalog.contains("overview?profile=personal-"));
 
     let settings = get(&app, "/settings").await;
     assert_eq!(settings.status, StatusCode::OK);

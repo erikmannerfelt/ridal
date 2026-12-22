@@ -139,7 +139,7 @@ pub struct Preferences {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub basemap: Option<String>,
     /// Whether the catalog opens with each group's radargrams listed, or
-    /// with them hidden behind the group's "Show all" button (#314).
+    /// with the groups folded (#314).
     ///
     /// `None` falls through to the project's `[catalog]` default and then to
     /// shown. A dropdown with "Project default" rather than a checkbox, so
@@ -147,8 +147,7 @@ pub struct Preferences {
     /// person in a project that hides them can still say "show them to me".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_group_radargrams: Option<bool>,
-    /// Which groups' maps the catalog opens with shown; the others wait
-    /// behind their "Show map" button. On the same terms as
+    /// Which groups' tracks the catalog opens with on its map. On the same terms as
     /// [`Preferences::show_group_radargrams`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub show_group_maps: Option<super::GroupMaps>,

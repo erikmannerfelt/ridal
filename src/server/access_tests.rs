@@ -2105,9 +2105,17 @@ async fn hiding_group_radargrams_cascades_from_the_project_to_the_person() {
     ]);
     let erik = sign_in(&app, "erik").await;
     let student = sign_in(&app, "student").await;
-    // The button arrives saying what pressing it will do.
-    let shown = |text: &str| text.contains(">Hide all</button>") && !text.contains(">Show all<");
-    let hidden = |text: &str| text.contains(">Show all</button>") && !text.contains(">Hide all<");
+    // The page arrives with the group folded or not, and its button says so.
+    let folded = |text: &str| {
+        let group = text.split(r#"<tbody class="group""#).nth(1).unwrap();
+        let folded = group[..group.find('>').unwrap()].contains("data-folded");
+        let toggle = group.split(r#"class="group-toggle""#).nth(1).unwrap();
+        let expanded = toggle[..toggle.find('>').unwrap()].contains(r#"aria-expanded="true""#);
+        assert_eq!(folded, !expanded, "{text}");
+        folded
+    };
+    let shown = |text: &str| !folded(text);
+    let hidden = folded;
 
     let page = get(&app, "/", Some(&student)).await;
     assert!(shown(&page.text), "{}", page.text);
@@ -2123,11 +2131,6 @@ async fn hiding_group_radargrams_cascades_from_the_project_to_the_person() {
     assert_eq!(saved.body["default_show_group_radargrams"], false);
     let page = get(&app, "/", Some(&student)).await;
     assert!(hidden(&page.text), "{}", page.text);
-    assert!(
-        page.text.contains("aria-expanded=\"false\""),
-        "{}",
-        page.text
-    );
 
     // One person's own wins over it, for them alone -- and "shown" is kept
     // as sent, since in this project it is not the same as deferring.
@@ -2176,8 +2179,9 @@ async fn hiding_group_radargrams_cascades_from_the_project_to_the_person() {
 
 #[tokio::test]
 async fn hiding_group_maps_cascades_from_the_project_to_the_person() {
-    // The map's counterpart of #314, on the same terms. A hidden map is
-    // marked `hidden` in the page itself, so it is never created.
+    // The map's counterpart of #314, on the same terms. A group that is not
+    // on the map is marked in the page itself, so its tracks are never
+    // asked for.
     let hash = password_hash();
     let (dir, app) = app_with(vec![
         activated("erik", Role::Operator, DownloadScope::All, &hash),
@@ -2185,16 +2189,8 @@ async fn hiding_group_maps_cascades_from_the_project_to_the_person() {
     ]);
     let erik = sign_in(&app, "erik").await;
     let student = sign_in(&app, "student").await;
-    let shown = |text: &str| {
-        text.contains(">Hide map</button>")
-            && !text.contains(">Show map<")
-            && !text.contains("data-group=\"_none\" hidden")
-    };
-    let hidden = |text: &str| {
-        text.contains(">Show map</button>")
-            && !text.contains(">Hide map<")
-            && text.contains("data-group=\"_none\" hidden")
-    };
+    let shown = |text: &str| !text.contains("data-map-hidden");
+    let hidden = |text: &str| text.contains("data-map-hidden");
 
     let page = get(&app, "/", Some(&student)).await;
     assert!(shown(&page.text), "{}", page.text);
@@ -2211,7 +2207,7 @@ async fn hiding_group_maps_cascades_from_the_project_to_the_person() {
     let page = get(&app, "/", Some(&student)).await;
     assert!(hidden(&page.text), "{}", page.text);
     // The radargrams' setting is its own: hiding maps leaves them listed.
-    assert!(page.text.contains(">Hide all</button>"), "{}", page.text);
+    assert!(!page.text.contains("data-folded"), "{}", page.text);
 
     // One person's own wins over it, for them alone.
     let saved = put(
@@ -3149,11 +3145,11 @@ async fn listed_group_maps_hides_only_the_maps_of_groups_with_nothing_listed() {
     let app = site_router(dir.path(), AccessOptions::default());
     let erik = sign_in(&app, "erik").await;
 
-    // Whether each group's map opens hidden, in page order.
+    // Whether each group's tracks are left off the map, in page order.
     let maps_hidden = |text: &str| -> Vec<bool> {
-        text.split(r#"<div class="group-map""#)
+        text.split(r#"<tbody class="group""#)
             .skip(1)
-            .map(|rest| rest[..rest.find('>').unwrap()].ends_with(" hidden"))
+            .map(|rest| rest[..rest.find('>').unwrap()].contains("data-map-hidden"))
             .collect()
     };
     let page = get(&app, "/", Some(&erik)).await;
@@ -3171,12 +3167,17 @@ async fn listed_group_maps_hides_only_the_maps_of_groups_with_nothing_listed() {
     let marker = std::fs::read_to_string(project_root(dir.path()).join("ridal.toml")).unwrap();
     assert!(marker.contains(r#"show_group_maps = "listed""#), "{marker}");
 
-    // Drønbreen has a listed radargram and keeps its map; Kroppbreen's only
-    // one is unlisted, so its map waits behind its button.
+    // Drønbreen has a listed radargram and stays on the map; Kroppbreen's
+    // only one is unlisted, so its box beside the map is not ticked.
     let page = get(&app, "/", Some(&erik)).await;
     assert_eq!(maps_hidden(&page.text), vec![false, true], "{}", page.text);
-    assert_eq!(page.text.matches(">Hide map</button>").count(), 1);
-    assert_eq!(page.text.matches(">Show map</button>").count(), 1);
+    let boxes: Vec<bool> = page
+        .text
+        .split("data-map-group=")
+        .skip(1)
+        .map(|rest| rest[..rest.find('>').unwrap()].ends_with(" checked"))
+        .collect();
+    assert_eq!(boxes, vec![true, false], "{}", page.text);
 
     // A picker never sees Kroppbreen, and Drønbreen's map is shown.
     let student = sign_in(&app, "student").await;
