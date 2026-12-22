@@ -352,22 +352,6 @@ where
     output
 }
 
-/// Convert numbers of seconds since UNIX epoch into an RFC3339 datetime string in UTC
-///
-/// # Arguments
-/// - `seconds`: The number of seconds since UNIX epoch
-///
-/// # Examples
-///
-///
-/// # Returns
-/// A string representation of the datetime
-pub fn seconds_to_rfc3339(seconds: f64) -> String {
-    chrono::DateTime::from_timestamp(seconds as i64, (seconds.fract() * 1e9) as u32)
-        .unwrap()
-        .to_rfc3339()
-}
-
 pub enum Axis2D {
     Row,
     Col,
@@ -730,16 +714,6 @@ mod tests {
         assert_eq!(
             super::quantiles(&values, &[0.1, 0.5, 0.9], Some(2)),
             [0, 2, 4]
-        );
-    }
-
-    #[test]
-    fn test_seconds_to_rfc3339() {
-        let seconds = 1_600_000_000_f64;
-
-        assert_eq!(
-            super::seconds_to_rfc3339(seconds),
-            "2020-09-13T12:26:40+00:00"
         );
     }
 

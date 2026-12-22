@@ -126,7 +126,7 @@ fn writes() -> std::sync::MutexGuard<'static, ()> {
 /// with a `Z`. One form throughout, so that times from different threads
 /// sort as text.
 pub fn now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+    crate::datetime::rfc3339_z_seconds(crate::datetime::now())
 }
 
 /// What a thread is attached to.

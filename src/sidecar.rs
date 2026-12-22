@@ -62,7 +62,7 @@ pub struct Overrides {
         feature = "server",
         schema(value_type = Option<String>, format = Date, required = true)
     )]
-    pub date: Option<chrono::NaiveDate>,
+    pub date: Option<crate::datetime::Date>,
     /// m, added to every altitude read from the recording's own positions
     /// (#558).
     #[serde(default)]
@@ -75,21 +75,19 @@ pub struct Overrides {
 pub(crate) mod date_serde {
     use serde::{Deserialize, Deserializer, Serializer};
 
-    const FORMAT: &str = "%Y-%m-%d";
-
     pub fn serialize<S: Serializer>(
-        date: &Option<chrono::NaiveDate>,
+        date: &Option<crate::datetime::Date>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
         match date {
-            Some(date) => serializer.serialize_str(&date.format(FORMAT).to_string()),
+            Some(date) => serializer.serialize_str(&crate::datetime::format_date(*date)),
             None => serializer.serialize_none(),
         }
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,
-    ) -> Result<Option<chrono::NaiveDate>, D::Error> {
+    ) -> Result<Option<crate::datetime::Date>, D::Error> {
         #[derive(Deserialize)]
         #[serde(untagged)]
         enum Written {
@@ -108,7 +106,7 @@ pub(crate) mod date_serde {
                 datetime.to_string()
             }
         };
-        chrono::NaiveDate::parse_from_str(&text, FORMAT)
+        crate::datetime::parse_date(&text)
             .map(Some)
             .map_err(|_| serde::de::Error::custom(format!("date must be YYYY-MM-DD, not {text:?}")))
     }
@@ -489,14 +487,14 @@ pub fn from_assignments(assignments: &[Assignment]) -> Result<Overrides, String>
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Value {
     Number(f32),
-    Date(chrono::NaiveDate),
+    Date(crate::datetime::Date),
 }
 
 impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Value::Number(number) => write!(f, "{number}"),
-            Value::Date(date) => write!(f, "{}", date.format("%Y-%m-%d")),
+            Value::Date(date) => write!(f, "{}", crate::datetime::format_date(*date)),
         }
     }
 }
@@ -842,7 +840,7 @@ mod tests {
             let path = write(dir.path(), &format!("[overrides]\n{text}\n"));
             assert_eq!(
                 overrides_of(&ramac(dir.path(), Some(path))).unwrap().date,
-                chrono::NaiveDate::from_ymd_opt(2014, 4, 5),
+                crate::datetime::ymd(2014, 4, 5),
                 "{text}"
             );
         }
@@ -916,7 +914,7 @@ mod tests {
             },
             Overrides {
                 sampling_mhz: Some(200.),
-                date: chrono::NaiveDate::from_ymd_opt(2014, 4, 5),
+                date: crate::datetime::ymd(2014, 4, 5),
                 ..Default::default()
             },
         ] {
@@ -1116,7 +1114,7 @@ mod tests {
             antenna_mhz: Some(1.),
             antenna_separation_m: Some(1.),
             sampling_mhz: Some(1.),
-            date: chrono::NaiveDate::from_ymd_opt(2014, 4, 5),
+            date: crate::datetime::ymd(2014, 4, 5),
             altitude_offset_m: Some(1.),
         };
         let table = toml::Table::try_from(all).unwrap();
@@ -1183,7 +1181,7 @@ mod tests {
     fn a_value_is_held_to_its_key_s_kind() {
         let only = Overrides {
             antenna_mhz: Some(50.),
-            date: chrono::NaiveDate::from_ymd_opt(2014, 4, 5),
+            date: crate::datetime::ymd(2014, 4, 5),
             altitude_offset_m: Some(-3.),
             ..Default::default()
         };

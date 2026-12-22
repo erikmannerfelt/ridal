@@ -521,7 +521,7 @@ pub fn sweep(
     store: &DocumentStore,
     radargram: &RadargramId,
     current: Option<&str>,
-    now: chrono::DateTime<chrono::Utc>,
+    now: crate::datetime::Timestamp,
 ) -> Result<Vec<String>, SnapshotError> {
     let kept = list(store, radargram)?;
     if kept
@@ -570,9 +570,10 @@ pub fn sweep(
         records
             .and_then(|records| records.iter().find(|r| r.revision_id == revision))
             .and_then(|record| record.superseded_at.as_deref())
-            .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+            .and_then(|at| crate::datetime::parse_rfc3339(at).ok())
             .is_some_and(|at| {
-                now.signed_duration_since(at) > chrono::Duration::days(KEPT_AFTER_ENDING_DAYS)
+                crate::datetime::seconds_between(at, now)
+                    > KEPT_AFTER_ENDING_DAYS as f64 * crate::datetime::DAY_SECONDS
             })
     };
 
@@ -664,9 +665,7 @@ mod tests {
             &Expectation::Any,
         )
         .unwrap();
-        let now = chrono::DateTime::parse_from_rfc3339("2026-10-14T00:00:00Z")
-            .unwrap()
-            .with_timezone(&chrono::Utc);
+        let now = crate::datetime::parse_rfc3339("2026-10-14T00:00:00Z").unwrap();
         ledger::update(&store, |l| {
             for (revision, at) in [
                 ("live", "2026-01-01T00:00:00Z"),
@@ -704,7 +703,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("anna.gprinterp.json"), "not json").unwrap();
 
-        let removed = sweep(&store, &id, None, chrono::Utc::now()).unwrap();
+        let removed = sweep(&store, &id, None, crate::datetime::now()).unwrap();
         assert!(removed.is_empty());
         assert_eq!(list(&store, &id).unwrap(), vec!["old".to_string()]);
     }

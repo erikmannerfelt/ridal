@@ -55,7 +55,7 @@ pub struct HeaderOverrides {
     pub sampling_mhz: Option<f32>,
     /// The UTC date of positions that record only a time of day; only for
     /// a format they are read from with a date ([`crate::formats::takes_date`]).
-    pub date: Option<chrono::NaiveDate>,
+    pub date: Option<crate::datetime::Date>,
 }
 
 /// Why [`read_header_and_positions`] could not read a recording.

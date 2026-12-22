@@ -190,7 +190,7 @@ pub async fn put_profile(
         &id,
         edit,
         &caller.audit_name(),
-        &chrono::Utc::now().to_rfc3339(),
+        &crate::datetime::now_rfc3339(),
         &expectation_from(&headers),
     )
     .map_err(processing_error)?;

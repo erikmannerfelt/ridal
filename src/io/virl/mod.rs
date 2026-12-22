@@ -89,12 +89,8 @@ struct TimedFix {
 /// Each fix's time of day on `date`, moving to the next day when the time
 /// of day goes back by more than 12 hours. A fix not later than the one
 /// before is left out, since the times between fixes are interpolated.
-fn timed_fixes(fixes: &[Fix], date: chrono::NaiveDate) -> Vec<TimedFix> {
-    let midnight = date
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight exists")
-        .and_utc()
-        .timestamp() as f64;
+fn timed_fixes(fixes: &[Fix], date: crate::datetime::Date) -> Vec<TimedFix> {
+    let midnight = crate::datetime::midnight_seconds(date);
     let mut out: Vec<TimedFix> = Vec::new();
     let mut previous_of_day: Option<f64> = None;
     let mut days = 0.;
@@ -144,7 +140,7 @@ pub fn load_virl_meta(
     override_antenna_mhz: Option<f32>,
     override_antenna_separation: Option<f32>,
     sampling_mhz: Option<f32>,
-    date: Option<chrono::NaiveDate>,
+    date: Option<crate::datetime::Date>,
 ) -> Result<gpr::GPRMeta, Box<dyn Error>> {
     let recording = read(path)?;
     let antenna = "VIRL".to_string();
@@ -195,7 +191,7 @@ pub fn load_virl_meta(
 /// No date given, a recording made without a GPS, or no usable fix.
 pub fn load_virl_positions(
     path: &Path,
-    date: Option<chrono::NaiveDate>,
+    date: Option<crate::datetime::Date>,
     projected_crs: Option<&String>,
 ) -> Result<gpr::GPRLocation, Box<dyn Error>> {
     let date = date.ok_or_else(|| {
@@ -268,14 +264,8 @@ mod tests {
 
     #[test]
     fn fixes_are_dated_and_cross_midnight() {
-        let date = chrono::NaiveDate::from_ymd_opt(2014, 4, 5).unwrap();
-        let midnight = date
-            .succ_opt()
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc()
-            .timestamp() as f64;
+        let date = crate::datetime::ymd(2014, 4, 5).unwrap();
+        let midnight = crate::datetime::midnight_seconds(date) + crate::datetime::DAY_SECONDS;
         let fixes = [
             fix(0, 86398.),
             fix(2, 86399.),

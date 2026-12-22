@@ -475,10 +475,11 @@ fn value(
                 ))
             }
         },
-        Field::Date => chrono::DateTime::from_timestamp(output.start_seconds.floor() as i64, 0)
-            .ok_or_else(|| format!("{}: its start time is not a date", output.label))?
-            .format("%Y%m%d")
-            .to_string(),
+        Field::Date => {
+            let start = crate::datetime::from_unix(output.start_seconds.floor() as i64)
+                .ok_or_else(|| format!("{}: its start time is not a date", output.label))?;
+            crate::datetime::format_date(crate::datetime::utc_date(start)).replace('-', "")
+        }
         Field::Group => batch
             .group_id
             .as_ref()

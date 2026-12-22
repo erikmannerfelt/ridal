@@ -384,15 +384,9 @@ mod tests {
             .to_string();
         assert!(error.contains("--set date=YYYY-MM-DD"), "{error}");
 
-        let date = chrono::NaiveDate::from_ymd_opt(2008, 5, 3).unwrap();
+        let date = crate::datetime::ymd(2008, 5, 3).unwrap();
         let location = load_virl_positions(&hdr, Some(date), None).unwrap();
-        let midnight = date
-            .succ_opt()
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc()
-            .timestamp() as f64;
+        let midnight = crate::datetime::midnight_seconds(date) + crate::datetime::DAY_SECONDS;
         assert_eq!(
             location
                 .cor_points
@@ -409,7 +403,7 @@ mod tests {
     fn the_header_is_the_tables_rows_and_the_bins_size() {
         let dir = tempfile::tempdir().unwrap();
         let hdr = recording(dir.path());
-        let date = chrono::NaiveDate::from_ymd_opt(2008, 5, 3);
+        let date = crate::datetime::ymd(2008, 5, 3);
         let error = load_virl_meta(&hdr, 0.168, Some(20.), None, None, date)
             .unwrap_err()
             .to_string();
@@ -452,7 +446,7 @@ mod tests {
         assert_eq!(meta.last_trace, 2);
         for error in [
             virl_fix_count(&hdr).unwrap_err().to_string(),
-            load_virl_positions(&hdr, chrono::NaiveDate::from_ymd_opt(2008, 5, 3), None)
+            load_virl_positions(&hdr, crate::datetime::ymd(2008, 5, 3), None)
                 .unwrap_err()
                 .to_string(),
         ] {

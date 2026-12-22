@@ -3,6 +3,7 @@
 
 mod cli;
 mod coords;
+mod datetime;
 mod dem;
 mod export;
 /// A radargram built from arrays: `ridal.write_netcdf` in Python, its only
@@ -234,7 +235,7 @@ pub mod ridal {
         py: Python<'_>,
         name: &str,
         value: Option<Py<PyAny>>,
-    ) -> PyResult<Option<chrono::NaiveDate>> {
+    ) -> PyResult<Option<crate::datetime::Date>> {
         use pyo3::exceptions::{PyTypeError, PyValueError};
         let Some(value) = value else {
             return Ok(None);
@@ -255,11 +256,9 @@ pub mod ridal {
                 "{name} must be a datetime.date or a \"YYYY-MM-DD\" string"
             )));
         };
-        chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d")
+        crate::datetime::parse_date(text.trim())
             .map(Some)
-            .map_err(|e| {
-                PyValueError::new_err(format!("{name} {text:?} is not a YYYY-MM-DD date: {e}"))
-            })
+            .map_err(|_| PyValueError::new_err(format!("{name} {text:?} is not a YYYY-MM-DD date")))
     }
 
     /// `overrides=` (#559): a mapping of sidecar keys to values, read as a
@@ -363,7 +362,7 @@ pub mod ridal {
     ) -> PyResult<crate::sidecar::Overrides> {
         let number = |value: Option<f32>| value.map(|v| toml::Value::Float(v.into()));
         let date = date_arg(py, "override_date", date)?
-            .map(|date| toml::Value::String(date.format("%Y-%m-%d").to_string()));
+            .map(|date| toml::Value::String(crate::datetime::format_date(date)));
         overrides_arg(
             py,
             overrides,
@@ -1876,7 +1875,7 @@ pub mod ridal {
         let channel = channel_arg(channel)?;
         let number = |value: Option<f32>| value.map(|v| toml::Value::Float(v.into()));
         let date = date_arg(py, "date", date)?
-            .map(|date| toml::Value::String(date.format("%Y-%m-%d").to_string()));
+            .map(|date| toml::Value::String(crate::datetime::format_date(date)));
         let set = overrides_arg(
             py,
             overrides,

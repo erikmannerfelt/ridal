@@ -424,7 +424,7 @@ pub async fn reprocess(
             profile: profile.id.clone(),
             version: profile.current().version,
             started_by: caller.audit_name(),
-            started_at: chrono::Utc::now().to_rfc3339(),
+            started_at: crate::datetime::now_rfc3339(),
             finished_at: None,
             items,
             seen_at: None,
@@ -624,7 +624,7 @@ async fn drive(state: Arc<AppState>, caller: Caller, id: String) {
         tokio::time::sleep(TICK).await;
     }
 
-    let at = chrono::Utc::now().to_rfc3339();
+    let at = crate::datetime::now_rfc3339();
     append(
         project,
         &Entry::Finished {
@@ -909,7 +909,7 @@ pub async fn mark_batch_seen(
             project,
             &Entry::Seen {
                 batch_id: found.id,
-                at: chrono::Utc::now().to_rfc3339(),
+                at: crate::datetime::now_rfc3339(),
             },
         );
     }

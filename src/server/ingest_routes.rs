@@ -180,7 +180,7 @@ impl PlanRequest {
         let date = self
             .date
             .as_deref()
-            .and_then(|text| chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok());
+            .and_then(|text| crate::datetime::parse_date(text.trim()).ok());
         crate::sidecar::Overrides {
             date: self.overrides.date.or(date),
             ..self.overrides
@@ -944,7 +944,7 @@ pub fn read_all(
     crs: Option<&String>,
     dem: Option<&raw::SourceDem>,
     antennas: &BTreeMap<String, crate::sidecar::Overrides>,
-    date: Option<chrono::NaiveDate>,
+    date: Option<crate::datetime::Date>,
     cache: &ReadCache,
 ) -> Result<Vec<Read>, String> {
     let dem_path = dem.and_then(|d| raw::file_path(data_dir, &d.file.blake3));
@@ -1378,13 +1378,13 @@ pub fn plan(
                 display_name: display_names[index].clone(),
                 id_overridden: id_overridden[index],
                 display_name_overridden: display_name_overridden[index],
-                start_time: crate::tools::seconds_to_rfc3339(first.start_seconds),
-                stop_time: crate::tools::seconds_to_rfc3339(stop),
+                start_time: crate::datetime::seconds_to_rfc3339(first.start_seconds),
+                stop_time: crate::datetime::seconds_to_rfc3339(stop),
                 antenna_mhz: first.key.antenna_mhz,
                 antenna_mhz_override,
                 antenna_separation_override,
                 sampling_mhz_override,
-                date: from_upload.date.map(|d| d.format("%Y-%m-%d").to_string()),
+                date: from_upload.date.map(crate::datetime::format_date),
                 overrides: crate::sidecar::Overrides {
                     antenna_mhz: antenna_mhz_override,
                     antenna_separation_m: antenna_separation_override,
@@ -1407,8 +1407,12 @@ pub fn plan(
                     name: read.name.clone(),
                     files: read.files.clone(),
                     part: read.part,
-                    start_time: Some(crate::tools::seconds_to_rfc3339(ok.grouping.start_seconds)),
-                    stop_time: Some(crate::tools::seconds_to_rfc3339(ok.grouping.stop_seconds)),
+                    start_time: Some(crate::datetime::seconds_to_rfc3339(
+                        ok.grouping.start_seconds,
+                    )),
+                    stop_time: Some(crate::datetime::seconds_to_rfc3339(
+                        ok.grouping.stop_seconds,
+                    )),
                     antenna: Some(ok.antenna.clone()),
                     antenna_mhz: Some(ok.grouping.key.antenna_mhz),
                     traces: Some(ok.traces),
@@ -2213,13 +2217,13 @@ mod tests {
             crate::sidecar::Overrides {
                 antenna_mhz: Some(25.),
                 sampling_mhz: Some(200.),
-                date: chrono::NaiveDate::from_ymd_opt(2014, 4, 5),
+                date: crate::datetime::ymd(2014, 4, 5),
                 ..Default::default()
             }
         );
         // The same date in `overrides`, as the page sends it.
         request.date = None;
-        request.overrides.date = chrono::NaiveDate::from_ymd_opt(2014, 4, 5);
+        request.overrides.date = crate::datetime::ymd(2014, 4, 5);
         assert_eq!(plan_with(&request).outputs[0].overrides, output.overrides);
         assert!(
             output.start_time.starts_with("2014-04-05T12:00"),
@@ -2255,7 +2259,7 @@ mod tests {
             .into(),
             ..Default::default()
         };
-        request.overrides.date = chrono::NaiveDate::from_ymd_opt(2008, 5, 3);
+        request.overrides.date = crate::datetime::ymd(2008, 5, 3);
         let reads = read_all(
             data_dir,
             &recordings,

@@ -217,7 +217,7 @@ async fn an_invite_into_a_project_adds_the_membership_on_redemption() {
     site.create_project(&key("glac"), Some("glac"), None)
         .unwrap();
     let (token, pending) = invite::mint_for_project(
-        chrono::Utc::now().timestamp(),
+        crate::datetime::unix_seconds(crate::datetime::now()),
         key("glac"),
         Role::Picker,
         DownloadScope::Picks,

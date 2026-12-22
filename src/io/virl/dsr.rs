@@ -253,20 +253,14 @@ mod tests {
             .to_string();
         assert!(error.contains("--set date=YYYY-MM-DD"), "{error}");
 
-        let date = chrono::NaiveDate::from_ymd_opt(2014, 4, 5).unwrap();
+        let date = crate::datetime::ymd(2014, 4, 5).unwrap();
         let location = load_virl_positions(&path, Some(date), None).unwrap();
         let times = location
             .cor_points
             .iter()
             .map(|p| (p.trace_n, p.time_seconds))
             .collect::<Vec<_>>();
-        let midnight = date
-            .succ_opt()
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc()
-            .timestamp() as f64;
+        let midnight = crate::datetime::midnight_seconds(date) + crate::datetime::DAY_SECONDS;
         assert_eq!(
             times,
             [(0, midnight - 2.), (2, midnight - 1.), (5, midnight + 3.)]
@@ -277,7 +271,7 @@ mod tests {
     #[test]
     fn the_header_needs_the_sampling_and_antenna_frequencies() {
         let (_dir, path) = write(&file());
-        let date = chrono::NaiveDate::from_ymd_opt(2014, 4, 5);
+        let date = crate::datetime::ymd(2014, 4, 5);
         let error = load_virl_meta(&path, 0.168, Some(25.), None, None, date)
             .unwrap_err()
             .to_string();

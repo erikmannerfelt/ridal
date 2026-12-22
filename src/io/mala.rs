@@ -163,11 +163,11 @@ pub fn load_cor(
         // Parse the date and time columns into datetime, then convert to seconds after UNIX epoch.
         // In some odd cases, the time information is wrong. Those lines should b eskipped
         let Ok(datetime_obj) =
-            chrono::DateTime::parse_from_rfc3339(&format!("{}T{}+00:00", data[1], time_str))
+            crate::datetime::parse_rfc3339(&format!("{}T{}+00:00", data[1], time_str))
         else {
             continue;
         };
-        let datetime = datetime_obj.timestamp() as f64;
+        let datetime = crate::datetime::unix_seconds(datetime_obj) as f64;
 
         let Ok(altitude) = data[7].parse::<f64>() else {
             continue;
@@ -301,9 +301,7 @@ mod tests {
         assert_eq!(locations.cor_points[0].altitude, 100.0);
         assert_eq!(
             locations.cor_points[0].time_seconds,
-            chrono::DateTime::parse_from_rfc3339("2022-01-01T00:00:01+00:00")
-                .unwrap()
-                .timestamp() as f64
+            crate::datetime::parse_rfc3339_seconds("2022-01-01T00:00:01+00:00").unwrap()
         );
 
         // Check that the second point has inverted signs (since it's 78*S, 16*W)

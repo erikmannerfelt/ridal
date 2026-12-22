@@ -436,8 +436,10 @@ Altitude range:\t\t{:.1}-{:.1} m.
 Centroid:\t\tE {:.1} m, N: {:.1} m, Z: {:.1} m.
 CRS:\t\t\t{}
 ",
-            tools::seconds_to_rfc3339(self.cor_points[0].time_seconds),
-            tools::seconds_to_rfc3339(self.cor_points[self.cor_points.len() - 1].time_seconds),
+            crate::datetime::seconds_to_rfc3339(self.cor_points[0].time_seconds),
+            crate::datetime::seconds_to_rfc3339(
+                self.cor_points[self.cor_points.len() - 1].time_seconds
+            ),
             duration,
             self.cor_points.len(),
             self.cor_points.len() as f32 / length as f32,

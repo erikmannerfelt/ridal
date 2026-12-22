@@ -243,18 +243,17 @@ pub fn load_coords_csv(
                 format!("trace '{}' is not a 0-based trace index", fields[trace_col]),
             )
         })?;
-        let time = chrono::DateTime::parse_from_rfc3339(fields[time_col]).map_err(|_| {
-            at(
-                line,
-                format!(
-                    "time '{}' is not ISO 8601 with a UTC offset, \
-                     such as 2025-03-27T10:15:02Z or 2025-03-27T12:15:02+02:00",
-                    fields[time_col]
-                ),
-            )
-        })?;
         let time_seconds =
-            time.timestamp() as f64 + f64::from(time.timestamp_subsec_nanos()) * 1e-9;
+            crate::datetime::parse_rfc3339_seconds(fields[time_col]).map_err(|_| {
+                at(
+                    line,
+                    format!(
+                        "time '{}' is not ISO 8601 with a UTC offset, \
+                     such as 2025-03-27T10:15:02Z or 2025-03-27T12:15:02+02:00",
+                        fields[time_col]
+                    ),
+                )
+            })?;
         let longitude = number(lon_col, "lon")?;
         let latitude = number(lat_col, "lat")?;
         if !(-180. ..=180.).contains(&longitude) || !(-90. ..=90.).contains(&latitude) {
@@ -402,14 +401,13 @@ pub fn write_coords_csv(
         // To the millisecond: the times are interpolated in floating point,
         // and nothing that positions a trace is finer.
         let millis = (row.time_seconds * 1000.).round();
-        let time = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(millis as i64)
-            .ok_or_else(|| {
-                format!(
-                    "trace {}: time {} is out of range",
-                    row.trace, row.time_seconds
-                )
-            })?
-            .to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true);
+        let time = crate::datetime::from_unix_millis(millis as i64).ok_or_else(|| {
+            format!(
+                "trace {}: time {} is out of range",
+                row.trace, row.time_seconds
+            )
+        })?;
+        let time = crate::datetime::rfc3339_z(time);
         text += &format!("{},{time},{:.9},{:.9}", row.trace, row.lon, row.lat);
         match (with_alt, row.alt) {
             (true, Some((alt, origin))) => {

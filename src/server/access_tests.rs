@@ -9747,7 +9747,7 @@ async fn moving_someone_elses_picks_needs_an_administrator_and_names_are_theirs(
     let page = get(&app, &format!("/view/{RADARGRAM}"), Some(&pia)).await;
     assert_eq!(page.status, StatusCode::OK);
     let mut picks = document(RADARGRAM);
-    picks["date_modified"] = json!(chrono::Utc::now().to_rfc3339());
+    picks["date_modified"] = json!(crate::datetime::now_rfc3339());
     let saved = put(&app, &interpretation_uri("pia"), &picks, Some(&pia)).await;
     assert!(saved.status.is_success(), "{}", saved.text);
 

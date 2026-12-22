@@ -9,7 +9,6 @@ use serde::Serialize;
 use crate::formats::{self, ResolvedInput};
 use crate::gpr::{GPRLocation, GPRMeta, LocationCorrection};
 use crate::processing::input;
-use crate::tools;
 
 #[derive(Debug, Clone)]
 pub struct InfoParams {
@@ -304,8 +303,8 @@ fn location_summary(location: &GPRLocation) -> Result<LocationSummary, String> {
     Ok(LocationSummary {
         n_points: location.cor_points.len(),
         crs: location.crs.clone(),
-        start_time: tools::seconds_to_rfc3339(location.cor_points[0].time_seconds),
-        stop_time: tools::seconds_to_rfc3339(
+        start_time: crate::datetime::seconds_to_rfc3339(location.cor_points[0].time_seconds),
+        stop_time: crate::datetime::seconds_to_rfc3339(
             location.cor_points[location.cor_points.len() - 1].time_seconds,
         ),
         duration_s: duration,

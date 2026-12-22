@@ -760,9 +760,10 @@ pub struct RecordingArgs {
         long,
         value_name = "YYYY-MM-DD",
         help_heading = "Overrides",
-        hide_short_help = true
+        hide_short_help = true,
+        value_parser = crate::datetime::parse_date_arg
     )]
-    pub override_date: Option<chrono::NaiveDate>,
+    pub override_date: Option<crate::datetime::Date>,
 
     /// Which channel of a GSSI file recorded with several to read, from 1 as GSSI numbers them; the same channel is read from every file given. Required for a file of more than one channel, except by batch-process, which without it makes each channel its own output. Channels are recorded side by side and are never merged.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
@@ -807,7 +808,7 @@ impl RecordingArgs {
                 "--override-date",
                 "date",
                 self.override_date
-                    .map(|date| toml::Value::String(date.format("%Y-%m-%d").to_string())),
+                    .map(|date| toml::Value::String(crate::datetime::format_date(date))),
             ),
         ];
         crate::sidecar::from_assignments(&per_key_assignments(per_key, &self.overrides))
@@ -1137,9 +1138,10 @@ pub struct OverrideArgs {
         long,
         value_name = "YYYY-MM-DD",
         help_heading = "Per-key values",
-        hide_short_help = true
+        hide_short_help = true,
+        value_parser = crate::datetime::parse_date_arg
     )]
-    pub date: Option<chrono::NaiveDate>,
+    pub date: Option<crate::datetime::Date>,
 
     /// Remove a value, by its key in the sidecar (antenna_mhz, antenna_separation_m, sampling_mhz, date). Repeatable, or comma-separated.
     #[arg(long, value_name = "KEY", value_delimiter = ',')]
@@ -1175,7 +1177,7 @@ impl OverrideArgs {
                 "--date",
                 "date",
                 self.date
-                    .map(|date| toml::Value::String(date.format("%Y-%m-%d").to_string())),
+                    .map(|date| toml::Value::String(crate::datetime::format_date(date))),
             ),
         ];
         crate::sidecar::from_assignments(&per_key_assignments(per_key, &self.set))
@@ -1978,7 +1980,7 @@ fn print_info_record(record: &crate::inspect::InfoRecord) {
             );
         }
         if let Some(date) = sidecar.applied.date {
-            println!("Date:\t\t{}", date.format("%Y-%m-%d"));
+            println!("Date:\t\t{}", crate::datetime::format_date(date));
         }
     }
     println!();
@@ -2935,7 +2937,7 @@ mod tests {
 
     #[test]
     fn any_sidecar_key_is_overridden_with_one_option() {
-        let date = chrono::NaiveDate::from_ymd_opt(2024, 4, 5);
+        let date = crate::datetime::ymd(2024, 4, 5);
         assert_eq!(
             info_overrides(&[
                 "--override",
@@ -3556,8 +3558,10 @@ fn print_invite(name: &str, token: &str, expires: i64) {
     println!("  /invite/{token}");
     println!("Prefix it with the address the server is reached on, e.g.");
     println!("  http://localhost:8000/invite/{token}");
-    if let Some(when) = chrono::DateTime::from_timestamp(expires, 0) {
-        println!("Expires {}", when.format("%Y-%m-%d %H:%M UTC"));
+    if let Some(when) = crate::datetime::from_unix(expires) {
+        let (hour, minute, _) = crate::datetime::utc_time_parts(when);
+        let date = crate::datetime::format_date(crate::datetime::utc_date(when));
+        println!("Expires {date} {hour:02}:{minute:02} UTC");
     }
     println!();
     println!(
@@ -3642,7 +3646,7 @@ fn site_token_add_command(args: &SiteTokenAddArgs) -> Result<(), String> {
         .collect::<Result<Vec<_>, _>>()?;
     tokens::check_grants(&site, account, &grants).map_err(|e| e.to_string())?;
     let lifetime = tokens::parse_lifetime(&args.expires).map_err(|e| e.to_string())?;
-    let now = chrono::Utc::now().timestamp();
+    let now = crate::datetime::unix_seconds(crate::datetime::now());
     let (text, token) =
         tokens::mint(now, name.clone(), &args.name, grants, lifetime).map_err(|e| e.to_string())?;
     tokens::update(site.store(), |set| {
@@ -3690,8 +3694,13 @@ fn site_token_list_command(args: &SiteTokenListArgs) -> Result<(), String> {
             .as_ref()
             .map_or("(no account)", |name| name.as_str());
         let expires = match token.expires {
-            Some(at) => chrono::DateTime::from_timestamp(at, 0)
-                .map(|at| format!("expires {}", at.format("%Y-%m-%d")))
+            Some(at) => crate::datetime::from_unix(at)
+                .map(|at| {
+                    format!(
+                        "expires {}",
+                        crate::datetime::format_date(crate::datetime::utc_date(at))
+                    )
+                })
                 .unwrap_or_default(),
             None => "NEVER EXPIRES".to_string(),
         };
@@ -3750,8 +3759,12 @@ fn site_init_command(args: &SiteInitArgs) -> Result<(), String> {
 fn site_account_add_command(args: &SiteAccountAddArgs) -> Result<(), String> {
     let site = open_site(&args.path)?;
     let name = crate::identity::UserId::new(args.name.clone())?;
-    let (token, invite) =
-        crate::site::accounts::invite::mint(chrono::Utc::now().timestamp(), None, None, None)?;
+    let (token, invite) = crate::site::accounts::invite::mint(
+        crate::datetime::unix_seconds(crate::datetime::now()),
+        None,
+        None,
+        None,
+    )?;
     crate::site::accounts::update(site.store(), |set| {
         use crate::site::accounts::AccountError;
         if set.get(&name).is_some() {
@@ -3977,8 +3990,12 @@ fn site_account_set_command(args: &SiteAccountSetArgs) -> Result<(), String> {
 fn site_account_reset_command(args: &SiteAccountResetArgs) -> Result<(), String> {
     let site = open_site(&args.path)?;
     let name = crate::identity::UserId::new(args.name.clone())?;
-    let (token, invite) =
-        crate::site::accounts::invite::mint(chrono::Utc::now().timestamp(), None, None, None)?;
+    let (token, invite) = crate::site::accounts::invite::mint(
+        crate::datetime::unix_seconds(crate::datetime::now()),
+        None,
+        None,
+        None,
+    )?;
     crate::site::accounts::update(site.store(), |set| {
         use crate::site::accounts::AccountError;
         let account = set

@@ -575,7 +575,7 @@ pub async fn promote_interpretation(
         }
     }
 
-    let at = chrono::Utc::now().to_rfc3339();
+    let at = crate::datetime::now_rfc3339();
 
     // Before anything is overwritten. This is what makes adopting
     // reversible, which is what makes it defensible at all.

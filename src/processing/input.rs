@@ -153,8 +153,8 @@ pub(crate) fn load_meta(
 /// else its sidecar's.
 fn date_of(
     resolved: &ResolvedInput,
-    override_date: Option<chrono::NaiveDate>,
-) -> Result<Option<chrono::NaiveDate>, Box<dyn Error>> {
+    override_date: Option<crate::datetime::Date>,
+) -> Result<Option<crate::datetime::Date>, Box<dyn Error>> {
     Ok(match override_date {
         Some(date) => Some(date),
         None => crate::sidecar::overrides_of(resolved)?.date,
@@ -191,7 +191,7 @@ pub(crate) fn load_gpr(
     resolved: &ResolvedInput,
     meta: GPRMeta,
     location: GPRLocation,
-    override_date: Option<chrono::NaiveDate>,
+    override_date: Option<crate::datetime::Date>,
 ) -> Result<crate::gpr::GPR, Box<dyn Error>> {
     let override_date = date_of(resolved, override_date)?;
     let gpr = match resolved.kind {
@@ -297,7 +297,7 @@ fn native_or_csv_positions(
     resolved: &ResolvedInput,
     positions: &Path,
     crs: Option<&String>,
-    override_date: Option<chrono::NaiveDate>,
+    override_date: Option<crate::datetime::Date>,
 ) -> Result<GPRLocation, Box<dyn Error>> {
     let dated_by_override =
         !formats::is_coords_csv(positions) && formats::takes_date(resolved.kind);
@@ -439,7 +439,7 @@ mod tests {
     // Each refusal comes before anything is read, so no file exists.
     #[test]
     fn the_date_is_overridden_only_for_positions_without_their_own() {
-        let date = chrono::NaiveDate::from_ymd_opt(2024, 8, 15);
+        let date = crate::datetime::ymd(2024, 8, 15);
         let refused = |resolved: &ResolvedInput, positions: &str| {
             let given = crate::sidecar::Overrides {
                 date,

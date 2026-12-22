@@ -662,7 +662,7 @@ pub fn hidden_project(path: &str) -> Response {
 
 /// Seconds since the epoch.
 pub fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    crate::datetime::unix_seconds(crate::datetime::now())
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for Caller {

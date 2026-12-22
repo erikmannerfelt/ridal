@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Utc};
 use ndarray::Array2;
 #[cfg(feature = "python")]
 use numpy::{PyArray1, PyArray2};
@@ -182,12 +181,6 @@ fn export_var_to_py<'py>(py: Python<'py>, var: &ExportVariable<'_>) -> PyResult<
     Ok(dict.unbind().into())
 }
 
-/// Helper: RFC3339 from seconds since epoch (UTC), safe unwrap for your data.
-fn seconds_to_rfc3339(sec: f64) -> String {
-    let ts = sec as i64;
-    DateTime::<Utc>::from_timestamp(ts, 0).unwrap().to_rfc3339()
-}
-
 impl GPR {
     pub fn export_dataset(&self) -> Result<ExportDataset<'_>, String> {
         let width = self.width();
@@ -213,9 +206,13 @@ impl GPR {
         attrs.insert("Conventions".into(), ExportAttr::String("CF-1.7".into()));
 
         // start/stop datetimes from track
-        let start_dt = seconds_to_rfc3339(self.location.cor_points[0].time_seconds);
-        let stop_dt = seconds_to_rfc3339(
-            self.location.cor_points[self.location.cor_points.len() - 1].time_seconds,
+        // To the whole second.
+        let start_dt =
+            crate::datetime::seconds_to_rfc3339(self.location.cor_points[0].time_seconds.trunc());
+        let stop_dt = crate::datetime::seconds_to_rfc3339(
+            self.location.cor_points[self.location.cor_points.len() - 1]
+                .time_seconds
+                .trunc(),
         );
 
         attrs.insert("start_datetime".into(), ExportAttr::String(start_dt));
@@ -227,7 +224,7 @@ impl GPR {
         // are still read as a fallback by the inspector for existing files.
         attrs.insert(
             "ridal_processing_datetime".into(),
-            ExportAttr::String(chrono::Local::now().to_rfc3339()),
+            ExportAttr::String(crate::datetime::now_local_rfc3339()),
         );
         attrs.insert(
             "ridal_version".into(),

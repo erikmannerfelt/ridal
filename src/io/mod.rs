@@ -209,9 +209,10 @@ fn read_gga(gga_str: &str, date: &str) -> Result<(f64, crate::coords::Coord, f64
     let min = slice(time_str, 2..4)?.to_string();
     let sec = slice(time_str, 4..time_str.len())?.to_string();
 
-    let datetime =
-        chrono::DateTime::parse_from_rfc3339(&format!("{}T{}:{}:{}+00:00", date, hr, min, sec))?
-            .timestamp() as f64;
+    let datetime = crate::datetime::unix_seconds(crate::datetime::parse_rfc3339(&format!(
+        "{}T{}:{}:{}+00:00",
+        date, hr, min, sec
+    ))?) as f64;
 
     Ok((datetime, coord, elev))
 }

@@ -8,8 +8,6 @@
 
 use std::path::{Path, PathBuf};
 
-use chrono::Datelike;
-
 use super::{Overrides, Value, OVERRIDE_KEYS, SCHEMA, SIDECAR_SUFFIX};
 use crate::formats::{self, FormatKind, LineSelection, ResolvedInput};
 
@@ -145,15 +143,18 @@ fn item(value: Value) -> toml_edit::Item {
             let shortest: f64 = number.to_string().parse().expect("a float's own text");
             toml_edit::value(shortest)
         }
-        Value::Date(date) => toml_edit::value(toml_edit::Datetime {
-            date: Some(toml_edit::Date {
-                year: date.year() as u16,
-                month: date.month() as u8,
-                day: date.day() as u8,
-            }),
-            time: None,
-            offset: None,
-        }),
+        Value::Date(date) => {
+            let (year, month, day) = crate::datetime::date_parts(date);
+            toml_edit::value(toml_edit::Datetime {
+                date: Some(toml_edit::Date {
+                    year: year as u16,
+                    month: month as u8,
+                    day: day as u8,
+                }),
+                time: None,
+                offset: None,
+            })
+        }
     }
 }
 
@@ -739,7 +740,7 @@ mod tests {
 
     #[test]
     fn a_date_is_written_as_a_toml_date_for_a_format_that_takes_one() {
-        let date = chrono::NaiveDate::from_ymd_opt(2014, 4, 5);
+        let date = crate::datetime::ymd(2014, 4, 5);
         let dated = Edit {
             set: Overrides {
                 date,

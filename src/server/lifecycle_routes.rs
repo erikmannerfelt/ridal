@@ -144,7 +144,7 @@ fn project_for<'a>(
 }
 
 fn now() -> String {
-    chrono::Utc::now().to_rfc3339()
+    crate::datetime::now_rfc3339()
 }
 
 /// Upload a processed `.nc` file as the request body, or add one sent in chunks
