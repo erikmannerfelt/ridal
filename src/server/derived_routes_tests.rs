@@ -1686,3 +1686,34 @@ async fn points_of_a_released_item_are_the_consensus() {
         assert!((value("own_m") - depth(2.0)).abs() < 1e-6, "{url}");
     }
 }
+
+/// A ratio of an attribute in metres and a layer is of two lengths. The layer
+/// was given as a sample number, so this one came out 50 times too small.
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn a_ratio_divides_metres_by_metres() {
+    let hash = password_hash();
+    let (_dir, app) = app_with_picks(
+        vec![activated("op", Role::Operator, DownloadScope::All, &hash)],
+        &[("op", 4.0)],
+    );
+    let op = sign_in(&app, "op").await;
+    let mut ratio = item("ratio", "half / whole", json!("project"));
+    ratio["unit"] = json!("dimensionless");
+    let saved = put(
+        &app,
+        "/api/v1/derived",
+        &derived_set(json!([
+            item("whole", "median(bed)", json!("project")),
+            // One layer minus another, which makes it a length and not a
+            // position: a position would become a sample number as well.
+            item("half", "median(bed) - median(bed) * 0.5", json!("project")),
+            ratio,
+        ])),
+        Some(&op),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+    let value = first_value(&app, "ratio", &op).await;
+    assert!((value - 0.5).abs() < 1e-6, "{value}");
+}
