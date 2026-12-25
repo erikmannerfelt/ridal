@@ -1705,7 +1705,9 @@ async fn a_ratio_divides_metres_by_metres() {
         "/api/v1/derived",
         &derived_set(json!([
             item("whole", "median(bed)", json!("project")),
-            item("half", "abs(median(bed) - 0.04)", json!("project")),
+            // One layer minus another, which makes it a length and not a
+            // position: a position would become a sample number as well.
+            item("half", "median(bed) - median(bed) * 0.5", json!("project")),
             ratio,
         ])),
         Some(&op),
