@@ -6,7 +6,9 @@
 //! cloud-optimized one; it has no overviews, which a grid of this size does
 //! not need.
 
-use std::io::Write;
+use std::io::{Read, Write};
+
+use rayon::prelude::*;
 
 use super::interpolate::Grid;
 
@@ -34,6 +36,7 @@ pub fn write(
     let across = grid.columns.div_ceil(TILE);
     let down = grid.rows.div_ceil(TILE);
     let tiles: Vec<Vec<u8>> = (0..across * down)
+        .into_par_iter()
         .map(|t| tile(grid, values, t % across, t / across))
         .collect();
 
@@ -140,6 +143,64 @@ pub fn write(
     out
 }
 
+/// The values of a file that [`write`] made, as they were given to it: by row
+/// from the north, NaN where there is none. Only for those, so that a map that
+/// was kept is one file and not also a copy to draw it from.
+pub fn read(bytes: &[u8]) -> Option<(usize, usize, Vec<f32>)> {
+    let u16_at = |at: usize| -> Option<u16> {
+        Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?))
+    };
+    let u32_at = |at: usize| -> Option<usize> {
+        Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
+    };
+    if bytes.get(..4)? != b"II\x2a\x00" {
+        return None;
+    }
+    let directory = u32_at(4)?;
+    // How many numbers a tag has, and where the first is.
+    let find = |wanted: u16| -> Option<(usize, usize)> {
+        (0..usize::from(u16_at(directory)?))
+            .map(|i| directory + 2 + 12 * i)
+            .find(|at| u16_at(*at) == Some(wanted))
+            .and_then(|at| {
+                let count = u32_at(at + 4)?;
+                Some((count, if count > 1 { u32_at(at + 8)? } else { at + 8 }))
+            })
+    };
+    let (columns, rows) = (u32_at(find(256)?.1)?, u32_at(find(257)?.1)?);
+    if columns.checked_mul(rows)? > super::interpolate::MOST_CELLS {
+        return None;
+    }
+    let ((tiles, offsets), (_, sizes)) = (find(324)?, find(325)?);
+    let across = columns.div_ceil(TILE);
+    if tiles != across * rows.div_ceil(TILE) {
+        return None;
+    }
+    let mut values = vec![f32::NAN; columns * rows];
+    let mut tile = Vec::with_capacity(TILE * TILE * 4);
+    for t in 0..tiles {
+        let from = u32_at(offsets + 4 * t)?;
+        let packed = bytes.get(from..from.checked_add(u32_at(sizes + 4 * t)?)?)?;
+        tile.clear();
+        // One byte more than there should be is enough to know it is wrong.
+        flate2::read::ZlibDecoder::new(packed)
+            .take((TILE * TILE * 4 + 1) as u64)
+            .read_to_end(&mut tile)
+            .ok()?;
+        if tile.len() != TILE * TILE * 4 {
+            return None;
+        }
+        for (i, value) in tile.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (t % across * TILE + i % TILE, t / across * TILE + i / TILE);
+            let value = f32::from_le_bytes(*value);
+            if x < columns && y < rows && value != NO_DATA {
+                values[y * columns + x] = value;
+            }
+        }
+    }
+    Some((columns, rows, values))
+}
+
 /// One tile, compressed. Past the edges of the grid it has no data.
 fn tile(grid: &Grid, values: &[f32], column: usize, row: usize) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(TILE * TILE * 4);
@@ -204,6 +265,14 @@ mod tests {
         values[5] = f32::NAN;
         let metadata = [("RIDAL_METHOD", "kriging & <more>".to_string())];
         let bytes = write(&grid, &values, 32633, "Tykkelse på isen", &metadata);
+        let (columns, rows, back) = read(&bytes).unwrap();
+        assert_eq!((columns, rows), (300, 40));
+        assert!(back[5].is_nan());
+        assert!((0..300 * 40).all(|i| i == 5 || back[i] == values[i]));
+        // Cut short, or something else: nothing rather than a panic.
+        for end in [0, 3, 8, 100, bytes.len() / 2, bytes.len() - 1] {
+            assert!(read(&bytes[..end]).is_none(), "{end}");
+        }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("surface.tif");
         std::fs::write(&path, bytes).unwrap();

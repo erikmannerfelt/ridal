@@ -1443,6 +1443,16 @@ pub(super) fn project_api() -> OpenApiRouter<std::sync::Arc<AppState>> {
         ))
         .routes(routes!(super::interpolation_routes::interpolate_item))
         .routes(routes!(super::interpolation_routes::interpolate_geotiff))
+        .routes(routes!(
+            super::map_routes::list_maps,
+            super::map_routes::save_map
+        ))
+        .routes(routes!(
+            super::map_routes::get_map,
+            super::map_routes::change_map,
+            super::map_routes::delete_map
+        ))
+        .routes(routes!(super::map_routes::map_geotiff))
 }
 
 /// Build the complete Axum application over `state`.

@@ -84,6 +84,7 @@ mod interpolation_routes_tests;
 pub mod launch;
 pub mod lifecycle_routes;
 pub mod login_throttle;
+pub mod map_routes;
 pub mod markdown;
 pub mod needs;
 #[cfg(test)]

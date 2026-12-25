@@ -247,6 +247,7 @@ const PATH_PARAMETERS: &[(&str, &str)] = &[
     ("y", "The tile's row, from 0."),
     ("token", "The token a staged replacement was given."),
     ("outline", "An outline, by id."),
+    ("map", "A saved map's id."),
     (
         "blake3",
         "A stored raw file's blake3 hash, as its upload answered.",

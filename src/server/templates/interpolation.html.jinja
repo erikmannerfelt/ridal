@@ -33,6 +33,10 @@
     <label class="ui-range interpolation-opacity" title="How much of the map shows through">Opacity
       <input type="range" id="opacity" min="0" max="100" value="85" autocomplete="off"></label>
     <span class="ui-push"></span>
+    <button type="button" class="ui-button" id="open-maps">Saved maps…</button>
+    {% if can_save %}
+    <button type="button" class="ui-button" id="save-map" disabled>Save map…</button>
+    {% endif %}
     <button type="button" class="ui-button" id="download-uncertainty" disabled>Download uncertainty</button>
     <button type="button" class="ui-button ui-button--main" id="download" disabled>{{ icon("M9 3v9M5 8l4 4 4-4M3 15h12") }}<span>Download GeoTIFF</span></button>
   </div>
@@ -174,6 +178,48 @@
     </main>
     <aside class="ui-dock" aria-label="The result" data-tab="result" id="result" data-writable="{% if writable %}true{% else %}false{% endif %}"></aside>
   </div>
+  <dialog class="ui-dialog interpolation-maps" id="maps-dialog" aria-labelledby="maps-title">
+    <div class="ui-dialog__head">
+      <h2 id="maps-title">Saved maps</h2>
+      <span class="ui-push"></span>
+      <label class="ui-check">Sort by
+        <select id="maps-order" class="ui-input" autocomplete="off">
+          <option value="at">newest</option>
+          <option value="bytes">largest</option>
+          <option value="name">name</option>
+          <option value="by">person</option>
+        </select></label>
+    </div>
+    <div class="ui-dialog__body">
+      <p id="maps-room"></p>
+      <div id="maps-table"></div>
+      <div id="maps-problem" class="ui-message ui-message--warning" role="alert" hidden></div>
+    </div>
+    <div class="ui-dialog__foot">
+      <button type="button" class="ui-button ui-button--danger" id="maps-delete" hidden></button>
+      <span class="ui-push"></span>
+      <button type="button" class="ui-button" id="maps-close">Close</button>
+    </div>
+  </dialog>
+  {% if can_save %}
+  <dialog class="ui-dialog ui-dialog--small" id="save-dialog" data-shares="{% if can_share_all %}all{% else %}released{% endif %}" aria-labelledby="save-title">
+    <form id="save-form" autocomplete="off">
+      <div class="ui-dialog__head"><h2 id="save-title">Save map</h2></div>
+      <div class="ui-dialog__body">
+        <label class="ui-field"><span class="ui-label">Name</span>
+          <input id="save-name" class="ui-input" maxlength="200" required></label>
+        <label class="ui-check"><input type="checkbox" id="save-shared"> <span>Everyone in the project may see it</span></label>
+        <p class="ui-hint" id="save-hint"></p>
+        <div id="save-problem" class="ui-message ui-message--warning" role="alert" hidden></div>
+      </div>
+      <div class="ui-dialog__foot">
+        <span class="ui-push"></span>
+        <button type="button" class="ui-button" id="save-cancel">Cancel</button>
+        <button type="submit" class="ui-button ui-button--main" id="save-confirm">Save</button>
+      </div>
+    </form>
+  </dialog>
+  {% endif %}
 {% endif %}
 {% endblock %}
 {% block bar %}

@@ -3360,6 +3360,31 @@ pre.steps-highlight {
   margin-top: 6px;
 }
 
+/* One table, and not a preview beside settings. */
+.interpolation-maps .ui-dialog__body {
+  display: block;
+  overflow: auto;
+  padding: 14px 16px 16px;
+}
+
+.interpolation-maps .ui-check {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.interpolation-maps td {
+  vertical-align: middle;
+}
+
+.interpolation-maps td small {
+  display: block;
+  color: var(--ui-muted);
+}
+
+.interpolation-maps .ui-number {
+  white-space: nowrap;
+}
+
 .interpolation-map.is-drawing {
   cursor: crosshair;
 }

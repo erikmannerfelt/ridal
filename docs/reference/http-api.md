@@ -324,11 +324,15 @@ polygons kept by the project; it is sent as the body of a `PUT`, as a
 GeoPackage, GeoJSON or a zipped Shapefile, and kept in WGS84. Only polygons
 within 5 km of a radargram are kept, so a whole glacier inventory can be sent.
 
-Nothing that is interpolated is stored. Both endpoints take the same settings
-and work the surface out anew: `POST /api/v1/interpolation` answers with what
-the page shows, and `POST /api/v1/interpolation/geotiff` with the file. A
-setting that is left out is worked out from the values, and the answer says
-what it came to.
+`POST /api/v1/interpolation` answers with what the page shows, and
+`POST /api/v1/interpolation/geotiff` with the file. Both take the same settings
+and work the surface out anew. A setting that is left out is worked out from the
+values, and the answer says what it came to. `resolution.finest` in it is the
+smallest `cell` that is not refused.
+
+A **map** is such a surface that is kept, with the settings it was made with.
+It is private to its maker and operators until it is `shared`, and `bytes` is
+how much room it takes.
 
 :::{http-endpoints} Interpolation
 :::

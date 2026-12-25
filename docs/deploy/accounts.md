@@ -60,9 +60,9 @@ above it can:
 | Role | Can |
 |---|---|
 | `viewer` | Browse the catalog, open radargrams, set their own display preferences, and keep render profiles of their own. |
-| `picker` | Pick and save their own interpretations, and make private derived items. |
-| `operator` | Upload, replace, copy and remove radargrams, give a radargram a new id when every pick on it is their own, correct their metadata, define layers, project-wide derived items and the project's render profiles, change the project's settings, and see in the pick manager how much everyone has picked. |
-| `admin` | Manage this project's members and access settings, release derived results computed from everyone's picks, set the project's size limit, archive someone's picks, restore archived picks, move everyone's picks to a new radargram id, and permanently delete archived picks. |
+| `picker` | Pick and save their own interpretations, make private derived items, and save interpolated maps. |
+| `operator` | Upload, replace, copy and remove radargrams, give a radargram a new id when every pick on it is their own, correct their metadata, define layers, project-wide derived items and the project's render profiles, change the project's settings, add outlines, list and delete everyone's saved maps, and see in the pick manager how much everyone has picked. |
+| `admin` | Manage this project's members and access settings, release derived results and share maps computed from everyone's picks, set the project's size limit, archive someone's picks, restore archived picks, move everyone's picks to a new radargram id, and permanently delete archived picks. |
 
 Nobody can change someone else's picks, not even an administrator. An
 interpretation belongs to the person who drew it. What an administrator can

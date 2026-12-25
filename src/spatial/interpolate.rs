@@ -100,8 +100,15 @@ pub struct Resolution {
     pub error: f64,
     /// About how far apart the lines are: the area by their length.
     pub gap: f64,
-    /// The finest cell of which there may be as many as it takes.
+    /// How far apart values are, along the lines or from one line to the next,
+    /// whichever is less.
+    pub apart: f64,
+    /// The finest cell there may be, in metres. Half of `apart` is the finest
+    /// detail that values can tell of, and this is a round number below that,
+    /// or more where there would be too many cells.
     pub finest: f64,
+    /// Whether it is the number of cells that decides `finest`.
+    pub finest_by_count: bool,
 }
 
 /// The cells that are recommended, in metres.
@@ -299,6 +306,53 @@ fn telling_distance(shape: Shape, range: f64) -> f64 {
         .unwrap_or(power)
 }
 
+/// To two digits, to be read.
+fn rounded(v: f64) -> f64 {
+    let power = 10f64.powf(v.log10().floor() - 1.0);
+    // Divided by its inverse where it is small, which has no digits of its own
+    // to add: 3.8 and not 3.8000000000000003.
+    if power < 1.0 {
+        let inverse = (1.0 / power).round();
+        (v * inverse).round() / inverse
+    } else {
+        (v / power).round() * power
+    }
+}
+
+/// 1, 2.5 or 5 times a power of ten: the nearest that is not above `size`.
+fn step_below(size: f64) -> f64 {
+    let power = 10f64.powf(size.log10().floor());
+    [5.0, 2.5]
+        .map(|m| m * power)
+        .into_iter()
+        .find(|v| *v <= size * 1.001)
+        .unwrap_or(power)
+}
+
+/// The finest cell for `detail`, the finest detail there is, and whether that
+/// was too many cells so that a larger one had to do.
+///
+/// A step finer than the values call for is let through: it costs little, and
+/// whoever wants it to match another grid has a reason. What it is there to
+/// stop is a cell of a millimetre, which looks like accuracy and is none.
+fn finest(detail: f64, wanted: [Xy; 2]) -> (f64, bool) {
+    let by_values = step_below(detail / 2.0);
+    if Grid::around(wanted, by_values).is_ok() {
+        return (by_values, false);
+    }
+    let two_digits = |v: f64| {
+        let power = 10f64.powf(v.log10().floor() - 1.0);
+        rounded((v / power - 1e-6).ceil() * power)
+    };
+    let [low, high] = wanted;
+    let box_ = (high[0] - low[0]) * (high[1] - low[1]);
+    let mut cell = two_digits((box_ / MOST_CELLS as f64).sqrt().max(by_values));
+    while Grid::around(wanted, cell).is_err() {
+        cell = two_digits(cell * 1.02);
+    }
+    (cell, true)
+}
+
 /// See [`Resolution`]. `slope` is how steep the surface typically is, and
 /// `spacing` how far apart values along a line are.
 fn recommend(
@@ -307,12 +361,15 @@ fn recommend(
     area: f64,
     length: f64,
     spacing: f64,
-    box_: f64,
+    wanted_box: [Xy; 2],
 ) -> Resolution {
+    let [low, high] = wanted_box;
+    let box_ = (high[0] - low[0]) * (high[1] - low[1]);
     let gap = area / length.max(spacing);
+    let apart = gap.min(spacing);
     // Lines that agree to the centimetre still say nothing about what is
     // between them, and a surface that is flat still has a shape.
-    let least = (gap / 40.0).max(spacing / 2.0);
+    let least = (gap / 40.0).max(apart / 2.0);
     let most = (gap / 2.0).min(area.sqrt() / 20.0).max(least);
     let wanted = if slope > 0.0 { error / slope } else { most }.clamp(least, most);
     let cell = STEPS
@@ -326,12 +383,15 @@ fn recommend(
                 .find(|step| box_ / (step * step) <= MOST_RECOMMENDED)
         })
         .unwrap_or(STEPS[STEPS.len() - 1]);
+    let (finest, finest_by_count) = finest(apart / 2.0, wanted_box);
     Resolution {
-        cell,
-        change: slope * cell,
+        cell: cell.max(finest),
+        change: slope * cell.max(finest),
         error,
         gap,
-        finest: (box_ / MOST_CELLS as f64).sqrt(),
+        apart,
+        finest,
+        finest_by_count,
     }
 }
 
@@ -345,6 +405,11 @@ pub enum Error {
     },
     TooManyCells {
         cells: f64,
+    },
+    /// Finer than [`Resolution::finest`].
+    TooFine {
+        cell: f64,
+        resolution: Resolution,
     },
     /// The part asked for is not on the outline.
     NothingWithin,
@@ -370,6 +435,23 @@ impl std::fmt::Display for Error {
                  Choose larger cells.",
                 cells / 1e6,
                 MOST_CELLS / 1_000_000
+            ),
+            // Whoever asks for a millimetre most likely thinks it is a matter
+            // of accuracy, so this says that it is not.
+            Error::TooFine { cell, resolution } => write!(
+                f,
+                "Cells of {cell} m are too small: {} m is the finest here, since {}. {} m is \
+                 recommended, and smaller cells do not make the map more accurate.",
+                resolution.finest,
+                if resolution.finest_by_count {
+                    format!(
+                        "a grid can have at most {} million cells",
+                        MOST_CELLS / 1_000_000
+                    )
+                } else {
+                    format!("values are about {} m apart", rounded(resolution.apart))
+                },
+                resolution.cell
             ),
             Error::NothingWithin => write!(
                 f,
@@ -781,8 +863,14 @@ pub fn interpolate(
         probed.len() as f64 * probes.cell.powi(2),
         length,
         spacing,
-        size(wanted),
+        wanted,
     );
+    if let Some(cell) = settings
+        .cell
+        .filter(|cell| *cell < resolution.finest * 0.999)
+    {
+        return Err(Error::TooFine { cell, resolution });
+    }
 
     let grid = Grid::around(wanted, settings.cell.unwrap_or(resolution.cell))?;
     let cells: Vec<Option<usize>> = (0..grid.rows * grid.columns)
@@ -1568,16 +1656,20 @@ mod tests {
             cell: Some(0.1),
             ..settings
         };
-        assert!(matches!(
-            error(&lines, &[0], &fine),
-            Error::TooManyCells { .. }
-        ));
+        // Values are 10 m apart.
+        let error = error(&lines, &[0], &fine);
+        assert!(
+            matches!(error, Error::TooFine { resolution, .. } if resolution.finest == 2.5),
+            "{error}"
+        );
     }
 
     #[test]
     fn the_recommended_cell_rounds_off_less_than_a_line_is_off_by() {
         // Lines about 400 m apart over 20 km2, as on a valley glacier.
-        let of = |slope: f64, error: f64| recommend(slope, error, 2e7, 5e4, 5.0, 4e7).cell;
+        let of_size = |x: f64, y: f64| [[5e5, 8e6], [5e5 + x, 8e6 + y]];
+        let glacier = of_size(8e3, 5e3);
+        let of = |slope: f64, error: f64| recommend(slope, error, 2e7, 5e4, 5.0, glacier).cell;
         assert_eq!(of(0.15, 1.8), 10.0);
         assert_eq!(of(0.15, 3.2), 20.0);
         assert_eq!(of(0.15, 10.0), 50.0);
@@ -1586,9 +1678,12 @@ mod tests {
         // A flat surface still has a shape.
         assert_eq!(of(0.0, 1.0), 200.0);
         // Lines 1 m apart over 100 m by 50 m.
-        assert_eq!(recommend(0.2, 0.1, 5e3, 5e3, 0.25, 5e3).cell, 0.5);
+        assert_eq!(
+            recommend(0.2, 0.1, 5e3, 5e3, 0.25, of_size(100.0, 50.0)).cell,
+            0.5
+        );
         // Never a grid too large to make.
-        assert!(recommend(1.0, 1e-6, 1e10, 1e10, 0.25, 1e10).cell >= 100.0);
+        assert!(recommend(1.0, 1e-6, 1e10, 1e10, 0.25, of_size(1e5, 1e5)).cell >= 100.0);
         let surface = run(&survey([0.0; 6]), &Settings::default());
         assert_eq!(surface.grid.cell, surface.resolution.cell);
         assert!(STEPS.contains(&surface.grid.cell));
@@ -1602,5 +1697,43 @@ mod tests {
             (finer.grid.cell, finer.resolution.cell),
             (7.0, surface.grid.cell)
         );
+    }
+
+    /// Somebody will ask for a millimetre.
+    #[test]
+    fn the_finest_cell_is_a_little_finer_than_the_values_can_tell() {
+        let of_size = |x: f64, y: f64| [[5e5, 8e6], [5e5 + x, 8e6 + y]];
+        // Values 5 m apart tell of nothing finer than 2.5 m.
+        assert_eq!(finest(2.5, of_size(1500.0, 1000.0)), (1.0, false));
+        // Lines 1 m apart with values as close, and closer.
+        assert_eq!(finest(0.5, of_size(100.0, 50.0)), (0.25, false));
+        assert_eq!(finest(0.125, of_size(100.0, 50.0)), (0.05, false));
+        // A whole glacier, which would be too many of those.
+        let glacier = of_size(7110.0, 7700.0);
+        let (cell, by_count) = finest(2.5, glacier);
+        assert!(by_count && (3.7..3.9).contains(&cell), "{cell}");
+        assert!(Grid::around(glacier, cell).is_ok());
+        // Long and thin, where rounding out to whole cells adds the most.
+        let thin = of_size(1e6, 1.0);
+        let (cell, _) = finest(1e-3, thin);
+        assert!(Grid::around(thin, cell).is_ok());
+
+        // Densely measured from line to line, though not along the lines.
+        let dense = recommend(0.5, 0.1, 4e4, 3e4, 5.0, of_size(200.0, 200.0));
+        assert_eq!((dense.cell, dense.finest), (0.5, 0.25));
+        for cell in [1e-3, 5e-9, 1e-300] {
+            let settings = Settings {
+                cell: Some(cell),
+                ..Settings::default()
+            };
+            let error = interpolate(
+                &survey([0.0; 6]),
+                10.0,
+                &[super::tests::glacier()],
+                &[0],
+                &settings,
+            );
+            assert!(matches!(error, Err(Error::TooFine { .. })), "{cell}");
+        }
     }
 }

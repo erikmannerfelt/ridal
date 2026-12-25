@@ -522,6 +522,7 @@
         <div class="settings-block">
           <div class="ui-meter"><span id="storage-meter"></span></div>
           <p><span id="storage-used">&hellip;</span> of <span id="storage-cap">&hellip;</span> used</p>
+          <p id="storage-maps" hidden><span></span> <a href="{{ page_base|safe }}/interpolation#maps">See and delete them</a></p>
         </div>
         {% if can_edit_access %}
         <form id="storage-form" novalidate>

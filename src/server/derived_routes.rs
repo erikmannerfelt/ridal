@@ -75,7 +75,7 @@ fn derived_error(error: DerivedError) -> ApiError {
 /// Operators and above can already read every interpretation, so an aggregate
 /// of them reveals nothing new. A project with no authentication configured
 /// behaves as it did before #131.
-fn may_see_cross_user(caller: &Caller) -> bool {
+pub(super) fn may_see_cross_user(caller: &Caller) -> bool {
     caller.may(Role::Operator) || !caller.authentication_configured
 }
 
@@ -294,6 +294,13 @@ pub(super) struct Along {
     audience: Audience,
     pub name: String,
     pub expression: String,
+}
+
+impl Along {
+    /// Whether it is a released consensus, which is the same for everyone.
+    pub fn released(&self) -> bool {
+        self.audience == Audience::Released
+    }
 }
 
 /// The item the caller may see with this id.

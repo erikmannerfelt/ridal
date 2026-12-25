@@ -61,6 +61,7 @@ const PARAMETERS: &[(&str, &str)] = &[
     ("name", "viewer-none"),
     ("thread", "radargram:line-01"),
     ("outline", "glacier"),
+    ("map", "bed"),
 ];
 
 /// What a [`Case`] can build its requests from.
@@ -579,6 +580,35 @@ fn interpolation() -> Value {
     })
 }
 
+/// A map everybody sees.
+fn saved_map() -> Vec<Step> {
+    let mut steps = interpolable();
+    steps.push(send_as_admin(
+        "POST",
+        "/api/v1/projects/{key}/interpolation/maps",
+        |_, _| {
+            Payload::Json(json!({
+                "name": "bed", "settings": interpolation(), "shared": true,
+            }))
+        },
+    ));
+    steps
+}
+
+/// A map of the picker's own, which the ones who only change or delete it need
+/// no download scope for and so could not make through the API.
+fn pickers_map(site: &StdPath) {
+    let map = json!({
+        "id": "bed", "name": "Bed", "by": "picker-none", "at": "2026-01-01T00:00:00Z",
+        "shared": false, "version": "1", "what": "Bed", "released": false, "everyones": false, "unit": "m",
+        "outline": "Glacier", "crs": "EPSG:32633", "west": 0.0, "north": 0.0, "cell": 1.0,
+        "columns": 1, "rows": 1, "mean": 0.0, "area": 1.0, "inputs": "", "settings": {},
+    });
+    let dir = super::access_tests::data(site).join("maps/bed");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("map.json"), map.to_string()).unwrap();
+}
+
 fn archived_project() -> Vec<Step> {
     vec![send_as_admin(
         "POST",
@@ -917,6 +947,16 @@ const CASES: &[Case] = &[
     Case::new("interpolate_geotiff")
         .setup(interpolable)
         .body(|_, _| Payload::Json(json!({"settings": interpolation()}))),
+    Case::new("list_maps"),
+    Case::new("save_map").setup(interpolable).body(|_, _| {
+        Payload::Json(json!({"name": "Bed", "settings": interpolation()}))
+    }),
+    Case::new("get_map").setup(saved_map),
+    Case::new("change_map")
+        .prepare(pickers_map)
+        .body(|_, _| Payload::Json(json!({"shared": true}))),
+    Case::new("delete_map").prepare(pickers_map),
+    Case::new("map_geotiff").setup(saved_map),
     // Level 2 points.
     Case::new("interpretation_level2").setup(interpreted),
     Case::new("derived_level2").setup(derived_item),

@@ -2396,7 +2396,29 @@ to reproduce the Mannerfelt et al. (2026) consensus — is in
 
 `src/spatial/` turns values along lines into a surface within polygons. It
 knows nothing of radargrams, picks or people; `server/interpolation_routes.rs`
-gathers those and is the only caller. Nothing it makes is stored.
+gathers those and is the only caller.
+
+**Saved maps** (`project/maps.rs`, `server/map_routes.rs`) keep the result and
+not only the settings, since the picks behind it change. The two GeoTIFFs are the
+only copy of the numbers: `geotiff::read` reads back what `geotiff::write`
+writes, and the page's picture is made from that. `map.json` is small and holds
+all that a list needs, is written last and removed first, so a directory without
+one is left from an interrupted save, and the next save clears it. Sizes are
+measured from the files and never counted. `inputs` is a hash of the values and
+outlines, not of the documents they come from, so that opening a map can say
+whether they changed. Only its maker can be told, or anyone when the item is a
+released consensus: others see other picks.
+
+Sharing one follows the permission model of derived results: a map of everyone's
+unreleased picks (`everyones`), or of someone else's, is shared only by an
+administrator, or saving would be a way around `Audience::Released`.
+
+**A grid cannot be made too fine by mistake** (`Resolution::finest`). Values at a
+distance `apart` say nothing of detail finer than half of it. The limit is a
+round step below half of *that*, so as not to stop somebody with a reason, and
+coarser where there would be over 4 million cells. Those also bound the size of a
+saved map (about 25 MiB before compression, under 10 MiB on a real glacier), each
+person has an allowance, and the project's `max_bytes` counts maps too.
 
 **Crossovers are levelled before kriging, not inside it.** Errors of radar lines
 are correlated along the line, and the textbook answer is to put that

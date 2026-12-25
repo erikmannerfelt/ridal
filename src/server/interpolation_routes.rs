@@ -5,8 +5,8 @@
 //! POST /api/v1/interpolation/geotiff  the same surface as a file
 //! ```
 //!
-//! Both take the same settings and work it out from the start; nothing is
-//! kept. The maths is in [`crate::spatial`], which knows nothing of
+//! Both take the same settings and work it out from the start. Keeping one is
+//! [`super::map_routes`]. The maths is in [`crate::spatial`], which knows nothing of
 //! radargrams, picks or people. This module gathers what goes in, under the
 //! same rules for whose picks may be seen as every other derived result
 //! ([`super::derived_routes`]), and says what came out.
@@ -22,15 +22,19 @@ use serde::{Deserialize, Serialize};
 
 use super::app::{AppState, MergeScope};
 use super::auth::Caller;
-use super::derived_routes::{along_expression, along_item, values_along, Along};
+use super::derived_routes::{
+    along_expression, along_item, may_see_cross_user, values_along, Along,
+};
 use super::interp_routes::readable_project;
+use super::map_routes::Made;
 use super::needs::Needs;
 use super::outline_routes::{no_such_outline, read_error};
 use super::routes::{entry_path, ApiError, ErrorBody, OrInternal};
 use crate::coords::{from_wgs84, to_wgs84, Coord, Crs};
-use crate::identity::{OutlineId, RadargramId};
+use crate::identity::{MapId, OutlineId, RadargramId};
 use crate::interp::derive::Unit;
 use crate::interp::{level2, source};
+use crate::project::maps::{Files, SavedMap};
 use crate::project::outlines::{self, Feature, LonLat};
 use crate::project::roles::DownloadScope;
 use crate::project::Project;
@@ -58,7 +62,7 @@ const MOST_PIXELS: usize = 1000;
 ///
 /// It says where the surface is wanted and nothing about the values: those
 /// outside it are used as well, and so is what is known at the outline's edge.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum InterpolationDomain {
     /// What is near a line.
@@ -84,7 +88,7 @@ pub enum InterpolationDomain {
 /// What to interpolate, within what, and how. Only `outline` and one of `item`
 /// and `expression` have to be there: everything else has a default that suits
 /// the values.
-#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InterpolationBody {
     /// A derived item, by id.
@@ -214,7 +218,80 @@ struct Worked {
     feature_of: Vec<usize>,
     /// The polygons of the chosen features, as the surface numbers them.
     parts: Vec<usize>,
+    /// See [`fingerprint`].
+    inputs: String,
     surface: Surface,
+}
+
+/// The values to interpolate, whichever way the body names them.
+fn along(state: &AppState, caller: &Caller, body: &InterpolationBody) -> Result<Along, ApiError> {
+    match (&body.item, &body.expression) {
+        (Some(item), None) => along_item(state, caller, item),
+        (None, Some(expression)) => {
+            along_expression(state, expression, body.unit.unwrap_or(Unit::Meters))
+        }
+        _ => Err(ApiError::bad_request(
+            "item_required",
+            "Say what to interpolate: either 'item' or 'expression'.",
+        )),
+    }
+}
+
+/// A hash of the values and the outlines a surface is made from, to tell later
+/// whether they are still the same. Of the values themselves and not of the
+/// documents they are from, so that a pick elsewhere, or a layer's new colour,
+/// does not count.
+fn fingerprint(
+    project: &Project,
+    body: &InterpolationBody,
+    gathered: &Gathered,
+) -> Result<String, ApiError> {
+    let mut hasher = blake3::Hasher::new();
+    let other = match &body.domain {
+        Some(InterpolationDomain::Outline { outline, .. }) => Some(outline),
+        _ => None,
+    };
+    for id in [&body.outline].into_iter().chain(other) {
+        let (_, version) = outlines::read(project.documents(), id)
+            .map_err(read_error)?
+            .ok_or_else(|| no_such_outline(id))?;
+        hasher.update(version.as_str().as_bytes());
+    }
+    for id in &gathered.lines {
+        hasher.update(id.as_str().as_bytes());
+        hasher.update(b"\0");
+    }
+    for o in &gathered.observations {
+        for number in [o.line as f64, o.at[0], o.at[1], o.value] {
+            hasher.update(&number.to_le_bytes());
+        }
+    }
+    Ok(hasher.finalize().to_hex().to_string())
+}
+
+/// Whether what a kept map was made from has changed. `None` when this caller
+/// cannot tell, since they see other picks than the one who made it.
+pub(super) fn has_changed(
+    state: &AppState,
+    caller: &Caller,
+    map: &SavedMap,
+    own: bool,
+) -> Option<bool> {
+    // Settings of another version of Ridal may no longer be understood.
+    let body: InterpolationBody = serde_json::from_value(map.settings.clone()).ok()?;
+    let now = || -> Result<Option<String>, ApiError> {
+        let along = along(state, caller, &body)?;
+        if !own && !(map.released && along.released()) {
+            return Ok(None);
+        }
+        let gathered = gather(state, caller, &along, body.radargrams.as_deref())?;
+        fingerprint(readable_project(state)?, &body, &gathered).map(Some)
+    };
+    match now() {
+        Ok(inputs) => inputs.map(|inputs| inputs != map.inputs),
+        // The item or the outline is gone.
+        Err(_) => (own || map.released).then_some(true),
+    }
 }
 
 fn work_out(
@@ -223,25 +300,14 @@ fn work_out(
     body: &InterpolationBody,
 ) -> Result<Worked, ApiError> {
     body.check()?;
-    let along = match (&body.item, &body.expression) {
-        (Some(item), None) => along_item(state, caller, item)?,
-        (None, Some(expression)) => {
-            along_expression(state, expression, body.unit.unwrap_or(Unit::Meters))?
-        }
-        _ => {
-            return Err(ApiError::bad_request(
-                "item_required",
-                "Say what to interpolate: either 'item' or 'expression'.",
-            ))
-        }
-    };
+    let along = along(state, caller, body)?;
     let project = readable_project(state)?;
     let (outline, _) = outlines::read(project.documents(), &body.outline)
         .map_err(read_error)?
         .ok_or_else(|| no_such_outline(&body.outline))?;
 
     let gathered = gather(state, caller, &along, body.radargrams.as_deref())?;
-    let Some((unit, name)) = gathered.unit.zip(gathered.crs) else {
+    let Some((unit, name)) = gathered.unit.zip(gathered.crs.clone()) else {
         return Err(ApiError::not_found(
             "nothing_to_interpolate",
             format!(
@@ -251,6 +317,7 @@ fn work_out(
             ),
         ));
     };
+    let inputs = fingerprint(project, body, &gathered)?;
     let observations = gathered.observations;
     let spacing = gathered.spacing;
     let epsg = crate::project::raw::epsg_code(&name)
@@ -332,6 +399,7 @@ fn work_out(
         chosen,
         feature_of,
         parts,
+        inputs,
         surface,
     })
 }
@@ -738,31 +806,9 @@ pub async fn interpolate_geotiff(
         uncertainty,
     } = body;
     offloaded(state, caller, settings, move |worked, settings| {
-        let kind = if uncertainty { "uncertainty of " } else { "" };
-        let unit = unit_name(worked.unit);
-        let description = format!(
-            "{kind}{}{}",
-            worked.along.name,
-            if unit.is_empty() {
-                String::new()
-            } else {
-                format!(" ({unit})")
-            }
-        );
-        let values = if uncertainty {
-            &worked.surface.uncertainty
-        } else {
-            &worked.surface.values
-        };
-        let bytes = geotiff::write(
-            &worked.surface.grid,
-            values,
-            worked.epsg,
-            &description,
-            &metadata(&worked),
-        );
+        let bytes = tiff(&worked, uncertainty);
         let slug = |text: &str| {
-            crate::identity::RadargramId::from_fallback(text)
+            RadargramId::from_fallback(text)
                 .map_or_else(|_| "surface".to_string(), |id| id.to_string())
         };
         let what = settings.item.as_deref().unwrap_or("expression");
@@ -772,17 +818,126 @@ pub async fn interpolate_geotiff(
             slug(what),
             if uncertainty { "_uncertainty" } else { "" }
         );
-        Ok((
-            [
-                (header::CONTENT_TYPE, "image/tiff".to_string()),
-                (header::CACHE_CONTROL, "no-store".to_string()),
-                super::routes::attachment(&filename),
-            ],
-            bytes,
-        )
-            .into_response())
+        Ok(tiff_response(&filename, bytes))
     })
     .await
+}
+
+pub(super) fn tiff_response(filename: &str, bytes: Vec<u8>) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "image/tiff".to_string()),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            super::routes::attachment(filename),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+/// The surface, or its uncertainty, as a file.
+fn tiff(worked: &Worked, uncertainty: bool) -> Vec<u8> {
+    let kind = if uncertainty { "uncertainty of " } else { "" };
+    let unit = unit_name(worked.unit);
+    let description = format!(
+        "{kind}{}{}",
+        worked.along.name,
+        if unit.is_empty() {
+            String::new()
+        } else {
+            format!(" ({unit})")
+        }
+    );
+    let values = if uncertainty {
+        &worked.surface.uncertainty
+    } else {
+        &worked.surface.values
+    };
+    geotiff::write(
+        &worked.surface.grid,
+        values,
+        worked.epsg,
+        &description,
+        &metadata(worked),
+    )
+}
+
+/// A surface, ready to be kept.
+pub(super) async fn made(
+    state: Arc<AppState>,
+    caller: Caller,
+    body: InterpolationBody,
+) -> Result<Made, ApiError> {
+    let cross_user = may_see_cross_user(&caller);
+    offloaded(state, caller, body, move |worked, body| {
+        let everyones = cross_user && !worked.along.released();
+        let shown = view(&worked)?;
+        let grid = &worked.surface.grid;
+        let map = SavedMap {
+            id: MapId::new("map").expect("a slug"),
+            name: String::new(),
+            by: String::new(),
+            at: String::new(),
+            shared: false,
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            what: worked.along.name.clone(),
+            released: worked.along.released(),
+            everyones,
+            unit: unit_name(worked.unit).to_string(),
+            outline: worked.outline.clone(),
+            crs: shown.crs.clone(),
+            west: grid.west,
+            north: grid.north,
+            cell: grid.cell,
+            columns: grid.columns,
+            rows: grid.rows,
+            mean: shown.mean,
+            area: shown.area,
+            inputs: worked.inputs.clone(),
+            settings: serde_json::to_value(body).or_internal("map_write_failed")?,
+        };
+        // The picture is made again from the file.
+        let mut surface = serde_json::to_value(shown).or_internal("map_write_failed")?;
+        surface.as_object_mut().expect("a struct").remove("picture");
+        Ok(Made {
+            map,
+            files: Files {
+                surface: surface.to_string(),
+                values: tiff(&worked, false),
+                uncertainty: tiff(&worked, true),
+            },
+        })
+    })
+    .await
+}
+
+/// The picture of a map that was kept, from its files.
+pub(super) fn picture_of(
+    map: &SavedMap,
+    values: &[u8],
+    uncertainty: &[u8],
+) -> Result<serde_json::Value, ApiError> {
+    let read = |bytes: &[u8]| {
+        geotiff::read(bytes)
+            .filter(|(columns, rows, _)| (*columns, *rows) == (map.columns, map.rows))
+            .map(|(.., values)| values)
+            .ok_or_else(|| {
+                ApiError::internal(
+                    "map_read_failed",
+                    format!("The files of '{}' are damaged.", map.id),
+                )
+            })
+    };
+    let grid = interpolate::Grid {
+        west: map.west,
+        north: map.north,
+        cell: map.cell,
+        columns: map.columns,
+        rows: map.rows,
+    };
+    let crs = Crs::from_user_input(&map.crs).map_err(|e| ApiError::internal("crs_failed", e))?;
+    let picture = picture(&grid, &read(values)?, &read(uncertainty)?, &crs)?;
+    serde_json::to_value(picture).or_internal("map_read_failed")
 }
 
 /// Work a surface out off the async executor under a render permit, as the
@@ -968,7 +1123,12 @@ fn view(worked: &Worked) -> Result<Interpolated, ApiError> {
         resolution: surface.resolution,
         suggested_distance: surface.suggested_distance,
         far: surface.far,
-        picture: picture(surface, &worked.crs)?,
+        picture: picture(
+            &surface.grid,
+            &surface.values,
+            &surface.uncertainty,
+            &worked.crs,
+        )?,
         method: surface.method,
         scores: surface.scores.clone(),
         left_out_lines: surface.left_out_lines,
@@ -1018,9 +1178,13 @@ fn from_mercator([x, y]: Xy) -> LonLat {
 /// The surface resampled to Web Mercator, so that it lies where it is on a
 /// web map. A grid in UTM stretched between its corners would not: north in
 /// it is not north on the map.
-fn picture(surface: &Surface, crs: &Crs) -> Result<Picture, ApiError> {
+fn picture(
+    grid: &interpolate::Grid,
+    surface: &[f32],
+    unsure: &[f32],
+    crs: &Crs,
+) -> Result<Picture, ApiError> {
     let failed = |e| ApiError::internal("crs_failed", e);
-    let grid = &surface.grid;
     let (east, south) = (
         grid.west + grid.columns as f64 * grid.cell,
         grid.north - grid.rows as f64 * grid.cell,
@@ -1081,8 +1245,8 @@ fn picture(surface: &Surface, crs: &Crs) -> Result<Picture, ApiError> {
                     + (of(at(i, j + 1)) * (1.0 - s) + of(at(i + 1, j + 1)) * s) * t
             };
             let place = [mix(|c| c.x), mix(|c| c.y)];
-            values.extend(grid.sample(&surface.values, place).to_le_bytes());
-            uncertainty.extend(grid.sample(&surface.uncertainty, place).to_le_bytes());
+            values.extend(grid.sample(surface, place).to_le_bytes());
+            uncertainty.extend(grid.sample(unsure, place).to_le_bytes());
         }
     }
     let base64 = base64::engine::general_purpose::STANDARD;

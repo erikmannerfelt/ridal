@@ -952,7 +952,7 @@ pub(super) fn too_large(needed: u64, room: u64, cap: u64) -> ApiError {
     )
 }
 
-fn human(bytes: u64) -> String {
+pub(super) fn human(bytes: u64) -> String {
     const UNITS: [(u64, &str); 4] = [
         (1024 * 1024 * 1024, "GB"),
         (1024 * 1024, "MB"),

@@ -87,6 +87,7 @@ pub mod derived;
 pub mod interpretations;
 pub mod jsonl;
 pub mod layers;
+pub mod maps;
 pub mod members;
 pub mod migrate;
 pub mod notes;

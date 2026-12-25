@@ -1877,6 +1877,13 @@ pub async fn interpolation_page(
             project => state.project.is_some(),
             // Adding and deleting outlines.
             writable => caller.may(crate::project::roles::Role::Operator),
+            // Keeping maps, and changing those of one's own.
+            can_save => caller.may(crate::project::roles::Role::Picker),
+            // Whether every map they make is theirs to share, and not only
+            // those of a released consensus.
+            can_share_all => caller.may(crate::project::roles::Role::Admin)
+                || !caller.authentication_configured
+                || !super::derived_routes::may_see_cross_user(&caller),
             can_interpolate =>
                 caller.may_download(crate::project::roles::DownloadScope::Results),
             active_profile => active_profile,

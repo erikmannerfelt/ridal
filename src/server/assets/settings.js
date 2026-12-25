@@ -428,6 +428,14 @@
         "--part",
         `${Math.min(100, (100 * settings.size_bytes) / settings.max_bytes || 0)}%`,
       );
+      // Beside the total rather than part of it: the maps are easy to make
+      // many of, and the page to delete them on is another one.
+      RIDAL.fetchJson(RIDAL.apiPath("interpolation", "maps")).then(({ maps, bytes }) => {
+        const one = maps.length === 1;
+        byId("storage-maps").hidden = !maps.length;
+        byId("storage-maps").firstElementChild.textContent =
+          `${maps.length} saved map${one ? "" : "s"} take${one ? "s" : ""} ${formatBytes(bytes)} of it.`;
+      }, () => {});
       setValue(
         "storage-max",
         settings.max_bytes === null || settings.max_bytes === undefined

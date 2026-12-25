@@ -6588,6 +6588,440 @@
         }
       }
     },
+    "/api/v1/projects/{key}/interpolation/maps": {
+      "parameters": [
+        {
+          "name": "key",
+          "in": "path",
+          "description": "The project's key. `ridal gui` serves its one project as `default`.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "The saved maps there are for the caller: their own and those shared with the\nproject, or every one for an operator. Each with the room it takes.",
+        "operationId": "list_maps",
+        "responses": {
+          "200": {
+            "description": "The maps.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: the project requires a login to read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "anyone"
+        }
+      },
+      "post": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "Interpolate as `POST /api/v1/interpolation` does, and keep the result. It\nstays as it is when the picks change.",
+        "operationId": "save_map",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveMapBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`name_required`, or as for `POST /api/v1/interpolation`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role is too low (`insufficient_role`), or the server is read-only (`read_only`), or the project is archived (`archived`), or an API token's grant is below it (`token_limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "As for `POST /api/v1/interpolation`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_project`: the server is serving files that are not a project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`maps_full`: the caller's maps would take more than they may. `project_full`: the project would.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "picker",
+          "download": "results"
+        }
+      }
+    },
+    "/api/v1/projects/{key}/interpolation/maps/{map}": {
+      "parameters": [
+        {
+          "name": "key",
+          "in": "path",
+          "description": "The project's key. `ridal gui` serves its one project as `default`.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "map",
+          "in": "path",
+          "description": "A saved map's id.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "A saved map as it was when it was saved.",
+        "operationId": "get_map",
+        "responses": {
+          "200": {
+            "description": "The map.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: sign in, or the project requires a login to read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's download scope is too low (`download_not_permitted`), or an API token's grant is below it (`token_limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`no_such_map`, or it is someone else's and not shared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "anyone",
+          "download": "results"
+        }
+      },
+      "delete": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "Delete a saved map and its files, for everyone. An operator can delete\nanyone's.",
+        "operationId": "delete_map",
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "`authentication_required`: sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role is too low (`insufficient_role`), or the server is read-only (`read_only`), or the project is archived (`archived`), or an API token's grant is below it (`token_limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`no_such_map`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_project`: the server is serving files that are not a project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "picker",
+          "own": true
+        }
+      },
+      "patch": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "Rename a saved map, or change who sees it. Its id stays. An operator can\nchange anyone's, but only an administrator can share a map of everyone's\npicks before they are released, or of someone else's.",
+        "operationId": "change_map",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMapBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`name_required`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`sharing_needs_admin`, or `not_your_map`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`no_such_map`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_project`: the server is serving files that are not a project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "picker",
+          "own": true
+        }
+      }
+    },
+    "/api/v1/projects/{key}/interpolation/maps/{map}/geotiff": {
+      "parameters": [
+        {
+          "name": "key",
+          "in": "path",
+          "description": "The project's key. `ridal gui` serves its one project as `default`.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "map",
+          "in": "path",
+          "description": "A saved map's id.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "A saved map as a GeoTIFF, as `POST /api/v1/interpolation/geotiff` answered\nwhen it was saved.",
+        "operationId": "map_geotiff",
+        "parameters": [
+          {
+            "name": "uncertainty",
+            "in": "query",
+            "description": "The uncertainty of the values and not the values.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as an attachment.",
+            "content": {
+              "image/tiff": {}
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: sign in, or the project requires a login to read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's download scope is too low (`download_not_permitted`), or an API token's grant is below it (`token_limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`no_such_map`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "anyone",
+          "download": "results"
+        }
+      }
+    },
     "/api/v1/projects/{key}/interpretations": {
       "parameters": [
         {
@@ -13930,6 +14364,26 @@
           }
         }
       },
+      "ChangeMapBody": {
+        "type": "object",
+        "description": "The body of `PATCH /api/v1/interpolation/maps/{map}`. What is left out stays.",
+        "properties": {
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "shared": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether everyone in the project may see it."
+          }
+        },
+        "additionalProperties": false
+      },
       "Choice": {
         "type": "object",
         "description": "One entry a select offers: the value to send back, and what a person\nreads.",
@@ -18297,6 +18751,173 @@
           }
         }
       },
+      "MapDocument": {
+        "type": "object",
+        "description": "`GET /api/v1/interpolation/maps/{map}`.",
+        "required": [
+          "map",
+          "settings",
+          "surface",
+          "changed"
+        ],
+        "properties": {
+          "map": {
+            "$ref": "#/components/schemas/MapView"
+          },
+          "settings": {
+            "type": "object",
+            "description": "The settings it was made with, as `POST /api/v1/interpolation` takes\nthem."
+          },
+          "surface": {
+            "$ref": "#/components/schemas/Interpolated",
+            "description": "As `POST /api/v1/interpolation` answered then."
+          },
+          "changed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the picks or the outline are no longer what it was made from.\n`null` when the caller sees other picks than its maker does, and so\ncannot tell."
+          }
+        }
+      },
+      "MapId": {
+        "type": "string"
+      },
+      "MapList": {
+        "type": "object",
+        "description": "`GET /api/v1/interpolation/maps`.",
+        "required": [
+          "maps",
+          "bytes",
+          "own_bytes",
+          "allowance"
+        ],
+        "properties": {
+          "maps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MapView"
+            },
+            "description": "The newest first."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How much room these take together.",
+            "minimum": 0
+          },
+          "own_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How much room the caller's own take.",
+            "minimum": 0
+          },
+          "allowance": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The most the caller's own may take. `null` for an operator, who has\nonly the project's limit.",
+            "minimum": 0
+          }
+        }
+      },
+      "MapView": {
+        "type": "object",
+        "description": "A saved map, without the map itself.",
+        "required": [
+          "id",
+          "name",
+          "by",
+          "at",
+          "shared",
+          "may_change",
+          "may_share",
+          "may_open",
+          "what",
+          "unit",
+          "outline",
+          "cell",
+          "columns",
+          "rows",
+          "mean",
+          "area",
+          "bytes"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/MapId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "description": "The account that saved it."
+          },
+          "at": {
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Whether everyone in the project sees it."
+          },
+          "may_change": {
+            "type": "boolean",
+            "description": "Whether the caller may rename and delete it."
+          },
+          "may_share": {
+            "type": "boolean",
+            "description": "Whether the caller may share it."
+          },
+          "may_open": {
+            "type": "boolean",
+            "description": "Whether the caller may open and download it."
+          },
+          "what": {
+            "type": "string",
+            "description": "What was interpolated."
+          },
+          "unit": {
+            "type": "string",
+            "description": "The unit of the values, empty when they have none."
+          },
+          "outline": {
+            "type": "string"
+          },
+          "cell": {
+            "type": "number",
+            "format": "double",
+            "description": "The size of a cell in metres."
+          },
+          "columns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mean": {
+            "type": "number",
+            "format": "double",
+            "description": "The mean of the values."
+          },
+          "area": {
+            "type": "number",
+            "format": "double",
+            "description": "The area in square metres."
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How much room it takes on the server.",
+            "minimum": 0
+          }
+        }
+      },
       "Me": {
         "type": "object",
         "description": "`GET /api/v1/auth/me`: who the caller is.",
@@ -21834,7 +22455,9 @@
           "change",
           "error",
           "gap",
-          "finest"
+          "apart",
+          "finest",
+          "finest_by_count"
         ],
         "properties": {
           "cell": {
@@ -21857,10 +22480,19 @@
             "format": "double",
             "description": "About how far apart the lines are: the area by their length."
           },
+          "apart": {
+            "type": "number",
+            "format": "double",
+            "description": "How far apart values are, along the lines or from one line to the next,\nwhichever is less."
+          },
           "finest": {
             "type": "number",
             "format": "double",
-            "description": "The finest cell of which there may be as many as it takes."
+            "description": "The finest cell there may be, in metres. Half of `apart` is the finest\ndetail that values can tell of, and this is a round number below that,\nor more where there would be too many cells."
+          },
+          "finest_by_count": {
+            "type": "boolean",
+            "description": "Whether it is the number of cells that decides `finest`."
           }
         }
       },
@@ -22134,6 +22766,29 @@
             "description": "Whether it is still waiting for its radargram's lock, behind another\nrender of the same radargram, rather than rendering. Never for a\nlevel 2 export, which takes no radargram's lock."
           }
         }
+      },
+      "SaveMapBody": {
+        "type": "object",
+        "description": "The body of `POST /api/v1/interpolation/maps`.",
+        "required": [
+          "name",
+          "settings"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What to call it. Its id is made from this."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/InterpolationBody",
+            "description": "As in `POST /api/v1/interpolation`."
+          },
+          "shared": {
+            "type": "boolean",
+            "description": "Whether everyone in the project may see it. Default: only the caller\nand operators. Of everyone's picks before they are released, only an\nadministrator can."
+          }
+        },
+        "additionalProperties": false
       },
       "Saved": {
         "type": "object",

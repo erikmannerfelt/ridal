@@ -20,6 +20,11 @@ my_survey/
       derived.json                derived items
     outlines/
       <outline>.json              polygons to interpolate within
+    maps/
+      <map>/                      an interpolated map that somebody saved
+        map.json                  its name, who sees it, and its settings
+        surface.json              what the page shows beside the map
+        values.tif, uncertainty.tif  the map itself
     preferences/
       <user>.json                 one person's display preferences
     notes/

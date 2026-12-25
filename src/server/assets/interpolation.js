@@ -9,6 +9,9 @@
  * empty box means "work it out", and shows as its placeholder what that came
  * to.
  *
+ * A map that was saved is shown as it was then, with its settings in the form.
+ * Touching any of them leaves it, and shows a new surface.
+ *
  * The server sends the value of every pixel rather than its colour, which is
  * what lets the page tell what is under the cursor, and change the colours
  * without asking. */
@@ -16,6 +19,8 @@
   const $ = (id) => document.getElementById(id);
   const form = $("settings");
   const OWN = "\u0000own";
+  /* About what a saved map takes beside its two grids of numbers. */
+  const MAP_FACTS = 400_000;
   const METHODS = {
     kriging: "Kriging",
     kriging_edge_trend: "Kriging, thicker away from the edge",
@@ -44,6 +49,8 @@
    * being drawn. */
   let ring = null;
   let drawing = null;
+  /* The saved map that is shown, or null when it is a new surface. */
+  let opened = null;
 
   /* ---------- the map ---------- */
 
@@ -242,7 +249,9 @@
       },
     });
     outlineLayer.addLayer(polygons);
-    map.fitBounds(polygons.getBounds(), { padding: [20, 20] });
+    // Without moving there, which would keep a surface that comes meanwhile
+    // from being gone to.
+    map.fitBounds(polygons.getBounds(), { padding: [20, 20], animate: false });
   }
 
   const inUse = () => new Set(picked ?? result?.polygons ?? []);
@@ -492,6 +501,7 @@
       show(null);
       return;
     }
+    leave();
     const mine = (asking = new AbortController());
     working("Interpolating…");
     try {
@@ -524,9 +534,10 @@
       for (const v of pixels.uncertainty) {
         if (v > pixels.mostUncertain) pixels.mostUncertain = v;
       }
-      if (arriving) map.fitBounds(result.picture.bounds, { padding: [30, 30] });
+      if (arriving) map.fitBounds(result.picture.bounds, { padding: [30, 30], animate: false });
       arriving = false;
     }
+    if ($("save-map")) $("save-map").disabled = !result || Boolean(opened);
     $("download").disabled = !result;
     $("download-uncertainty").disabled = !result;
     drawSurface();
@@ -568,10 +579,11 @@
     const change = say(best.change * (grid.cell / best.cell));
     const gap = Number(best.gap.toPrecision(2));
     const now = `The surface changes by about ${change} from one cell of ${grid.cell} m to the next, and a line may be off by ${say(best.error)}.`;
-    if (grid.cell > best.cell) return `${now} Smaller cells would show more of what was measured.`;
+    const finest = ` The finest possible here is ${best.finest} m.`;
+    if (grid.cell > best.cell) return `${now} Smaller cells would show more of what was measured.${finest}`;
     const lines = `The lines are about ${gap} m apart`;
-    if (grid.cell < best.cell) return `${now} ${lines}: cells this small look smoother but tell no more.`;
-    return `${now} ${lines}, so smaller cells tell no more.`;
+    if (grid.cell < best.cell) return `${now} ${lines}: cells this small look smoother but tell no more.${finest}`;
+    return `${now} ${lines}, so smaller cells tell no more.${finest}`;
   }
 
   /* ---------- the result ---------- */
@@ -606,7 +618,7 @@
       return;
     }
     const unit = UNITS[result.unit];
-    host.replaceChildren(legend(), summary(unit), accuracy(), meetings(), ...variogram(unit));
+    host.replaceChildren(...(opened ? [aboutMap()] : []), legend(), summary(unit), accuracy(), meetings(), ...variogram(unit));
   }
 
   /** What is missing before there can be a surface. */
@@ -783,7 +795,20 @@
 
   /* ---------- downloading ---------- */
 
+  const link = (href, name) => {
+    const made = element("a", { href, download: name });
+    document.body.append(made);
+    made.click();
+    made.remove();
+  };
+  const mapFile = (id, uncertainty = false) =>
+    `${RIDAL.apiPath("interpolation", "maps", id, "geotiff")}${uncertainty ? "?uncertainty=true" : ""}`;
+
   async function download(uncertainty) {
+    if (opened) {
+      link(mapFile(opened.id, uncertainty), "");
+      return;
+    }
     working("Writing the file…");
     try {
       const response = await fetch(RIDAL.apiPath("interpolation", "geotiff"), {
@@ -796,16 +821,287 @@
         throw new Error(body?.error?.message || RIDAL.upstreamMessage(response.status));
       }
       const href = URL.createObjectURL(await response.blob());
-      const link = element("a", { href, download: RIDAL.filenameFrom(response.headers.get("content-disposition")) });
-      document.body.append(link);
-      link.click();
-      link.remove();
+      link(href, RIDAL.filenameFrom(response.headers.get("content-disposition")));
       setTimeout(() => URL.revokeObjectURL(href), 0);
     } catch (error) {
       problem(error.message);
     }
     working("");
   }
+
+  /* ---------- saved maps ---------- */
+
+  const mapsPath = (...rest) => RIDAL.apiPath("interpolation", "maps", ...rest);
+  const day = (at) => {
+    const when = new Date(at);
+    return Number.isNaN(when.getTime()) ? at : when.toLocaleDateString();
+  };
+  const action = (text, does, className = "ui-link") => {
+    const made = element("button", { type: "button", className, textContent: text });
+    made.addEventListener("click", does);
+    return made;
+  };
+
+  /** Have the address name the map shown, so that it can be sent to someone. */
+  function address() {
+    const here = new URL(window.location.href);
+    if (opened) here.searchParams.set("map", opened.id);
+    else here.searchParams.delete("map");
+    here.hash = "";
+    window.history.replaceState(null, "", here);
+  }
+
+  function leave() {
+    if (!opened) return;
+    opened = null;
+    address();
+  }
+
+  /** Put settings in the form as they were sent. */
+  async function fill(s) {
+    $("item").value = s.item ?? OWN;
+    if (s.expression) $("expression").value = s.expression;
+    if (s.unit) $("unit").value = s.unit;
+    $("own-expression").hidden = $("item").value !== OWN;
+    for (const box of document.querySelectorAll("#radargram-list input")) {
+      box.checked = !s.radargrams || s.radargrams.includes(box.value);
+    }
+    sayRadargrams();
+    $("outline").value = s.outline;
+    picked = s.polygons ?? null;
+    $("filter").value = s.filter ?? "";
+    await showOutline();
+    $("domain").value = s.domain?.kind ?? "";
+    $("distance").value = s.domain?.distance ?? "";
+    if (s.domain?.outline) $("domain-outline").value = s.domain.outline;
+    if (s.domain?.ring) ring = s.domain.ring;
+    sayDomain();
+    drawDomain();
+    const cell = s.cell ? String(s.cell) : "";
+    const listed = [...$("resolution").options].some((o) => o.value === cell);
+    $("resolution").value = listed ? cell : "other";
+    $("cell").value = listed ? "" : cell;
+    $("other-cell").hidden = listed;
+    form.elements.edge.value = s.edge?.kind ?? "";
+    $("edge-value").value = s.edge?.value ?? 0;
+    $("open-divides").checked = s.open_divides ?? true;
+    $("fill-holes").checked = Boolean(s.fill_holes);
+    $("method").value = s.method ?? "";
+    $("shape").value = s.shape ?? "matern";
+    for (const name of ["error", "range", "least", "greatest"]) $(name).value = s[name] ?? "";
+  }
+
+  async function openMap(id) {
+    clearTimeout(timer);
+    asking?.abort();
+    const mine = (asking = new AbortController());
+    working("Opening the map…");
+    try {
+      const answer = await RIDAL.fetchJson(mapsPath(id), { signal: mine.signal });
+      if (asking !== mine) return;
+      await fill(answer.settings);
+      if (asking !== mine) return;
+      clearTimeout(timer);
+      problem("");
+      opened = { ...answer.map, changed: answer.changed };
+      arriving = true;
+      show(answer.surface);
+      address();
+      RIDAL.showTab("map");
+    } catch (error) {
+      if (asking !== mine) return;
+      problem(error.message);
+    }
+    working("");
+  }
+
+  function aboutMap() {
+    const map = opened;
+    const notes = [];
+    if (map.changed) {
+      notes.push(
+        element("p", {
+          className: "ui-message ui-message--warning",
+          textContent: "The picks or the outline have changed since. This is the map as it was saved.",
+        }),
+      );
+    } else if (map.changed === null) {
+      notes.push(hint("It is made of other picks than you see, so whether they have changed since is not known."));
+    }
+    const actions = element("div", { className: "ui-actions" });
+    actions.append(action("Interpolate again", () => ask(0)));
+    if (map.may_change) {
+      actions.append(
+        action("Change…", () => openSaving(map)),
+        action("Delete", () => deleteMaps([map]), "ui-link ui-link--danger"),
+      );
+    }
+    return panel(
+      map.name,
+      facts([
+        ["Saved", `${day(map.at)} by ${map.by}`],
+        ["Seen by", map.shared ? "everyone in the project" : `${map.by} and operators`],
+        ["Size", RIDAL.formatBytes(map.bytes)],
+      ]),
+      ...notes,
+      actions,
+    );
+  }
+
+  let maps = [];
+
+  async function listMaps() {
+    const list = await RIDAL.fetchJson(mapsPath());
+    maps = list.maps;
+    const room = [
+      maps.length
+        ? `${maps.length} map${maps.length === 1 ? "" : "s"}, ${RIDAL.formatBytes(list.bytes)} together.`
+        : "No map has been saved yet.",
+    ];
+    if (list.allowance !== null && $("save-map")) {
+      room.push(`Yours take ${RIDAL.formatBytes(list.own_bytes)} of the ${RIDAL.formatBytes(list.allowance)} you may use.`);
+    }
+    $("maps-room").textContent = room.join(" ");
+    drawMaps();
+  }
+
+  function drawMaps() {
+    const order = $("maps-order").value;
+    const sorted = [...maps];
+    if (order === "bytes") sorted.sort((a, b) => b.bytes - a.bytes);
+    if (order === "name" || order === "by") sorted.sort((a, b) => a[order].localeCompare(b[order]));
+    const change = maps.some((m) => m.may_change);
+    const head = element("tr", {}, ...(change ? [element("th")] : []));
+    for (const name of ["Map", "Size", "Cell", "Saved", "Seen by", ""]) {
+      head.append(element("th", { textContent: name, className: ["Cell", "Size"].includes(name) ? "ui-number" : "" }));
+    }
+    const rows = sorted.map((m) => {
+      const row = element("tr");
+      if (change) {
+        const cell = element("td");
+        if (m.may_change) {
+          const box = element("input", { type: "checkbox", value: m.id });
+          box.setAttribute("aria-label", `Choose ${m.name}`);
+          box.addEventListener("change", sayChosen);
+          cell.append(box);
+        }
+        row.append(cell);
+      }
+      const open = m.may_open
+        ? action(m.name, () => {
+            $("maps-dialog").close();
+            openMap(m.id);
+          })
+        : element("span", { textContent: m.name, title: "Opening someone else's picks needs the download scope picks." });
+      row.append(
+        element("td", {}, open, element("small", { textContent: `${m.what}, ${m.outline}` })),
+        element("td", { className: "ui-number", textContent: RIDAL.formatBytes(m.bytes) }),
+        element("td", { className: "ui-number" }, `${m.cell} m`, element("small", { textContent: `${m.columns} × ${m.rows}` })),
+        element("td", {}, day(m.at), element("small", { textContent: m.by })),
+        element("td", { textContent: m.shared ? "Everyone" : "Owner, operators" }),
+        element("td", {}, ...(m.may_open ? [element("a", { href: mapFile(m.id), download: "", textContent: "GeoTIFF" })] : [])),
+      );
+      return row;
+    });
+    $("maps-table").replaceChildren(
+      ...(rows.length ? [RIDAL.scrollingTable("", element("thead", {}, head), element("tbody", {}, ...rows))] : []),
+    );
+    sayChosen();
+  }
+
+  const chosenMaps = () => {
+    const ids = [...$("maps-table").querySelectorAll("input:checked")].map((b) => b.value);
+    return maps.filter((m) => ids.includes(m.id));
+  };
+  const together = (some) => RIDAL.formatBytes(some.reduce((sum, m) => sum + m.bytes, 0));
+
+  function sayChosen() {
+    const chosen = chosenMaps();
+    $("maps-delete").hidden = !chosen.length;
+    $("maps-delete").textContent = `Delete ${chosen.length} (${together(chosen)})`;
+  }
+
+  async function deleteMaps(some) {
+    const what = some.length === 1 ? `the map "${some[0].name}"` : `${some.length} maps`;
+    if (!window.confirm(`Delete ${what} (${together(some)}), for everyone?`)) return;
+    const failed = [];
+    for (const map of some) {
+      try {
+        await RIDAL.fetchJson(mapsPath(map.id), { method: "DELETE" });
+        // Its settings are still in the form, so a new surface takes its place.
+        if (opened?.id === map.id) ask(0);
+      } catch (error) {
+        failed.push(error.message);
+      }
+    }
+    if ($("maps-dialog").open) {
+      await listMaps().catch((error) => failed.push(error.message));
+      mapsProblem(failed.join("\n"));
+    } else {
+      problem(failed.join("\n"));
+    }
+  }
+
+  const mapsProblem = (message) => {
+    $("maps-problem").hidden = !message;
+    if (message) RIDAL.setMessage($("maps-problem"), message);
+  };
+
+  function openMaps() {
+    mapsProblem("");
+    $("maps-dialog").showModal();
+    listMaps().catch((error) => mapsProblem(error.message));
+  }
+
+  /** The dialog that saves what is shown, or changes `map`. */
+  function openSaving(map = null) {
+    $("save-title").textContent = map ? "Change map" : "Save map";
+    $("save-name").value = map?.name ?? `${result.name}, ${$("outline").selectedOptions[0].textContent}`;
+    $("save-shared").checked = Boolean(map?.shared);
+    const released = items.find((i) => i.id === $("item").value)?.audience === "released";
+    const mayShare = map ? map.may_share || map.shared : released || $("save-dialog").dataset.shares === "all";
+    $("save-shared").disabled = !mayShare;
+    $("save-problem").hidden = true;
+    const { columns, rows } = result.grid;
+    const why = mayShare ? "" : "Only an administrator can share a map of picks that are not yours and not released. ";
+    $("save-hint").textContent = map
+      ? why
+      : `${why}It takes at most ${RIDAL.formatBytes(columns * rows * 8 + MAP_FACTS)}, and stays as it is when the picks change. Operators can see and delete every map.`;
+    $("save-dialog").dataset.map = map?.id ?? "";
+    $("save-dialog").showModal();
+    $("save-name").select();
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    const id = $("save-dialog").dataset.map;
+    const body = { name: $("save-name").value, shared: $("save-shared").checked };
+    if (!id) body.settings = settings();
+    $("save-confirm").disabled = true;
+    try {
+      const map = await RIDAL.fetchJson(id ? mapsPath(id) : mapsPath(), {
+        method: id ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      $("save-dialog").close();
+      opened = { ...map, changed: id ? opened.changed : false };
+      address();
+      show(result);
+    } catch (error) {
+      $("save-problem").hidden = false;
+      RIDAL.setMessage($("save-problem"), error.message);
+    }
+    $("save-confirm").disabled = false;
+  }
+
+  $("open-maps").addEventListener("click", openMaps);
+  $("maps-close").addEventListener("click", () => $("maps-dialog").close());
+  $("maps-order").addEventListener("change", drawMaps);
+  $("maps-delete").addEventListener("click", () => deleteMaps(chosenMaps()));
+  $("save-map")?.addEventListener("click", () => openSaving());
+  $("save-cancel")?.addEventListener("click", () => $("save-dialog").close());
+  $("save-form")?.addEventListener("submit", save);
 
   /* ---------- the form ---------- */
 
@@ -905,6 +1201,19 @@
             ),
           ),
       );
+      const saved = new URLSearchParams(window.location.search).get("map");
+      if (window.location.hash === "#maps") openMaps();
+      if (saved) {
+        await openMap(saved);
+        if (opened) return;
+        // Deleted, or not for this reader. The page says so over a new one.
+        const why = $("problem").textContent;
+        address();
+        await showOutline();
+        await request();
+        problem(why);
+        return;
+      }
       await showOutline();
       request();
     } catch (error) {

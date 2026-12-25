@@ -400,6 +400,7 @@ slug_newtype!(ProfileId, "processing profile id");
 slug_newtype!(RenderProfileName, "render profile name");
 slug_newtype!(DemId, "DEM id");
 slug_newtype!(OutlineId, "outline id");
+slug_newtype!(MapId, "map id");
 
 /// The author recorded when Ridal has no authentication to ask.
 ///

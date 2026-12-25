@@ -2,9 +2,9 @@
 
 **Project → Interpolation** makes a map of a derived item, such as the ice
 thickness, between the radargrams and within an outline. The map can be
-downloaded as a GeoTIFF, which opens in QGIS by dragging it there. Ridal does
-not keep the map: opening the page again works it out again from the picks as
-they are then.
+downloaded as a GeoTIFF, which opens in QGIS by dragging it there. The page
+works the map out from the picks as they are now; one that should stay as it is
+can be saved.
 
 Interpolating needs the download scope `results` or above (see
 {doc}`../deploy/accounts`).
@@ -74,6 +74,38 @@ from one cell to the next, than a line may be off by, but not finer than a
 fortieth of the distance between the lines. Larger cells round away something
 that was measured. Smaller ones look smoother and tell no more, since between
 the lines everything is interpolated anyway.
+
+Resolution is not accuracy. A map of the bed in cells of 1 mm is as wrong as one
+in cells of 10 m, and ten thousand times ten thousand times as large. So there
+is a finest cell, which the page states under **Resolution**: a round number a
+step below half the distance between values, or between the lines where those
+are closer together. A dense survey of a small area may thus have cells of a few
+centimetres. A map can also have at most 4 million cells, which is what decides
+for a whole glacier. Interpolating a part of it allows finer ones.
+
+## Saving maps
+
+**Save map…** keeps the map as it is, with its uncertainty and its settings. It
+does not change when the picks do: opening it says whether they, or the outline,
+have changed since, and **Interpolate again** makes a new one with the same
+settings. The address of the page while a saved map is open can be sent to
+others who may see it.
+
+A saved map is seen by whoever saved it and by operators, or by everyone in the
+project if it is shared. A map shows the picks it is made of, so sharing follows
+the rules for derived items: anyone can share a map of their own picks or of a
+released item. A map of everyone's picks before they are released, as operators
+see it, and a map that someone else saved, can only be shared by an
+administrator. An operator needs the download scope `picks` to open a map that
+one other person made and did not share. Saving needs the `picker` role, and saving and opening the
+download scope `results`.
+
+**Saved maps…** lists them with the size of each and of all together, sorted by
+size if wanted, and deletes any number of them at once. Everyone can delete
+their own, and operators all of them. The project settings show under
+**Storage** how much of the project is maps. One person's maps can take 250 MiB
+together, except for operators, and all of them count toward the size limit of
+the project. A map of a glacier of 20 km² takes about 1 MiB in cells of 10 m.
 
 ## What is known at the edge
 
