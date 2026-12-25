@@ -50,7 +50,7 @@ pub fn median_survey_speed(distance: &[f64], time: &[f64]) -> Option<f64> {
             .zip(time.windows(2))
             .filter_map(|(d, t)| {
                 let (dd, dt) = (d[1] - d[0], t[1] - t[0]);
-                (dd.is_finite() && dt.is_finite() && dd > 0. && dt > 0.).then(|| dd / dt)
+                (dd.is_finite() && dt.is_finite() && dd > 0. && dt > 0.).then_some(dd / dt)
             })
             .collect(),
     )

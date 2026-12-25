@@ -85,7 +85,8 @@ Every item is written in one unit:
 | `dimensionless` | No unit: a count, a ratio or a flag. Only allowed for attributes. |
 
 Depths, times and sample numbers are all **positive downwards**. Layer values
-are converted into the item's unit before the expression runs. A derived
+are converted into the item's unit before the expression runs, and into
+metres when it is `dimensionless`, so that a ratio is of two depths. A derived
 layer's result is converted back into the other two units, so that it can
 be drawn and exported in any of them. An attribute is exported in its own
 unit and never converted.
@@ -219,6 +220,7 @@ a limited nesting depth.
 | {expr}`median(bed) - median(cts)` | `meters` | The thickness between two consensus layers. |
 | {expr}`std(bed)` | `meters` | How much the contributors disagree about the bed. |
 | {expr}`count(bed)` | `dimensionless` | How many people picked the bed here. |
+| {expr}`1.0 - median(cts) / median(bed)` | `dimensionless` | The fraction of the ice that is temperate. |
 | {expr}`median(concatenate(bed, bed_no_temperate))` | `meters` | A consensus over two layers that describe the same reflector in different conditions. |
 | {expr}`median(without(bed, "anna"))` | `meters` | A consensus that leaves out one person's picks, for example to show them as a reference beside it. |
 | {expr}`median(only(bed, ["anna", "bo"])) - median(only(bed, ["cy", "di"]))` | `meters` | How far two groups of contributors disagree about the bed. |

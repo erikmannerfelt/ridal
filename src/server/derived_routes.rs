@@ -244,6 +244,46 @@ fn reduce_on(
     })
 }
 
+/// Every item the caller may see, on a grid of fractional traces, by id.
+///
+/// Items in one download may not share an audience, and an item must never be
+/// served from an evaluation over a wider pick set than its own audience
+/// allows, nor a released one from a narrower. So this evaluates once per
+/// audience present, at most twice. An item that fails is left out (#276).
+fn evaluate_visible(
+    state: &AppState,
+    caller: &Caller,
+    radargram: &crate::identity::RadargramId,
+    geometry: &RadargramGeometry,
+    set: &DerivedSet,
+    grid: &[f64],
+) -> Result<std::collections::BTreeMap<String, derive::EvaluatedItem>, ApiError> {
+    let visible = set.visible_to(caller.display_name());
+    let mut results = std::collections::BTreeMap::new();
+    for audience in [Audience::OwnPicks, Audience::Released] {
+        let items: Vec<&str> = visible
+            .iter()
+            .filter(|item| item.audience == audience)
+            .map(|item| item.id.as_str())
+            .collect();
+        if items.is_empty() {
+            continue;
+        }
+        let reduced = reduce_on(state, caller, radargram, geometry, audience, grid)?;
+        log_not_carried(radargram, &reduced.not_carried);
+        let mut evaluation = set
+            .evaluate(&reduced.picks, geometry)
+            .map_err(|e| ApiError::bad_request("derived_failed", e.to_string()))?;
+        log_failures(radargram, &evaluation);
+        for id in items {
+            if let Some(result) = evaluation.results.remove(id) {
+                results.insert(id.to_string(), result);
+            }
+        }
+    }
+    Ok(results)
+}
+
 /// Log the items an export or download leaves out because they failed.
 fn log_failures(radargram: &crate::identity::RadargramId, evaluation: &derived::Evaluation) {
     for (id, error) in &evaluation.failures {
@@ -966,38 +1006,12 @@ pub async fn download_derived(
     let (set, _) = load_set(&state)?;
     let geometry = geometry_for(&state, &radargram)?;
 
-    // Items in one download may not share an audience, and an item must never
-    // be served from an evaluation over a wider pick set than its own audience
-    // allows. So evaluate once per distinct audience present -- at most twice,
-    // and exactly once whenever the caller may see everything anyway.
-    let mut per_audience: std::collections::BTreeMap<
-        Audience,
-        std::collections::BTreeMap<String, crate::interp::derive::EvaluatedItem>,
-    > = std::collections::BTreeMap::new();
-    for audience in [Audience::OwnPicks, Audience::Released] {
-        if !set
-            .visible_to(caller.display_name())
-            .iter()
-            .any(|item| item.audience == audience)
-        {
-            continue;
-        }
-        let reduced = reduce_for(&state, &caller, &radargram, &geometry, audience)?;
-        log_not_carried(&radargram, &reduced.not_carried);
-        let reduced = reduced.picks;
-        let evaluation = set
-            .evaluate(&reduced, &geometry)
-            .map_err(|e| ApiError::bad_request("derived_failed", e.to_string()))?;
-        log_failures(&radargram, &evaluation);
-        per_audience.insert(audience, evaluation.results);
-    }
+    let grid: Vec<f64> = (0..geometry.n_traces()).map(|t| t as f64).collect();
+    let results = evaluate_visible(&state, &caller, &radargram, &geometry, &set, &grid)?;
 
     let mut body = String::from("radargram_id,item,kind,unit,trace,value\n");
     for item in set.visible_to(caller.display_name()) {
-        let Some(result) = per_audience
-            .get(&item.audience)
-            .and_then(|results| results.get(&item.id))
-        else {
+        let Some(result) = results.get(&item.id) else {
             continue;
         };
         for (trace, value) in result.values.iter().enumerate() {
@@ -1088,27 +1102,11 @@ pub(crate) fn export_derived_points(
         level2::Spacing::PerTrace | level2::Spacing::Vertices => None,
     };
     let (set, _) = load_set(state)?;
-    let reduced = reduce_on(
-        state,
-        caller,
-        radargram,
-        geometry,
-        Audience::OwnPicks,
-        &grid,
-    )?;
-    log_not_carried(radargram, &reduced.not_carried);
-    let reduced = reduced.picks;
-    let evaluation = set
-        .evaluate(&reduced, geometry)
-        .map_err(|e| ApiError::bad_request("derived_failed", e.to_string()))?;
-    // A broken item is left out rather than failing the export (#276): the
-    // layers pane is what defines which layers exist, and an item naming one
-    // that has been deleted has nothing to export.
-    log_failures(radargram, &evaluation);
+    let results = evaluate_visible(state, caller, radargram, geometry, &set, &grid)?;
     let viewer = caller.display_name().to_string();
     derived_points::build(
         &set,
-        &evaluation.results,
+        &results,
         geometry,
         &grid,
         spacing_m,
