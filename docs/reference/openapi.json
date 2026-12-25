@@ -17131,6 +17131,9 @@
           "unit",
           "crs",
           "grid",
+          "resolution",
+          "suggested_distance",
+          "far",
           "picture",
           "method",
           "scores",
@@ -17165,6 +17168,20 @@
           },
           "grid": {
             "$ref": "#/components/schemas/Grid"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/Resolution",
+            "description": "The cells that suit the surface, whether they were used or not."
+          },
+          "suggested_distance": {
+            "type": "number",
+            "format": "double",
+            "description": "How far from a line the lines still say much, in metres."
+          },
+          "far": {
+            "type": "number",
+            "format": "double",
+            "description": "How much of the surface is further than that from any line, 0 to 1."
           },
           "picture": {
             "$ref": "#/components/schemas/Picture"
@@ -17374,13 +17391,24 @@
             "type": "boolean",
             "description": "Interpolate across holes rather than leaving them out."
           },
+          "domain": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InterpolationDomain",
+                "description": "The part of the outline to make a surface of. Default: all of it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cell": {
             "type": [
               "number",
               "null"
             ],
             "format": "double",
-            "description": "The size of a cell in metres. Default: one that suits the outline."
+            "description": "The size of a cell in metres. Default: the answer's `resolution.cell`."
           },
           "error": {
             "type": [
@@ -17413,17 +17441,90 @@
             ],
             "format": "double",
             "description": "The greatest. Default: 1 when the values have no unit and are all from\n0 to 1."
-          },
-          "reach": {
-            "type": [
-              "number",
-              "null"
-            ],
-            "format": "double",
-            "description": "Leave out what is further than this from any value, in metres."
           }
         },
         "additionalProperties": false
+      },
+      "InterpolationDomain": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "What is near a line.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "distance": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double",
+                "description": "How near, in metres. Default: the answer's `suggested_distance`."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "near_lines"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A polygon drawn on the map.",
+            "required": [
+              "ring",
+              "kind"
+            ],
+            "properties": {
+              "ring": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "double"
+                  }
+                },
+                "description": "Longitude and latitude of each corner."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "drawn"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The polygons of another outline of the project.",
+            "required": [
+              "outline",
+              "kind"
+            ],
+            "properties": {
+              "outline": {
+                "$ref": "#/components/schemas/OutlineId"
+              },
+              "filter": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "An expression over their attributes. Default: all of them."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "outline"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The part of the outline to make a surface of.\n\nIt says where the surface is wanted and nothing about the values: those\noutside it are used as well, and so is what is known at the outline's edge."
       },
       "InterpretationList": {
         "type": "object",
@@ -21724,6 +21825,44 @@
           "Lanczos",
           "LanczosRectified"
         ]
+      },
+      "Resolution": {
+        "type": "object",
+        "description": "The cells that suit a surface, and why.\n\nThe recommendation is the coarsest of [`STEPS`] in which the surface\nchanges by less, from one cell to the next, than a line may be off by.\nCoarser cells would round away something that was measured, and finer ones\nonly draw what was made up between the lines more smoothly. On Drønbreen,\nscored against surveys of other years, it is also where smaller cells stop\nhelping.",
+        "required": [
+          "cell",
+          "change",
+          "error",
+          "gap",
+          "finest"
+        ],
+        "properties": {
+          "cell": {
+            "type": "number",
+            "format": "double",
+            "description": "The recommended cell, in metres."
+          },
+          "change": {
+            "type": "number",
+            "format": "double",
+            "description": "How much the surface typically changes over one such cell."
+          },
+          "error": {
+            "type": "number",
+            "format": "double",
+            "description": "How far off one line may be, which that is held against."
+          },
+          "gap": {
+            "type": "number",
+            "format": "double",
+            "description": "About how far apart the lines are: the area by their length."
+          },
+          "finest": {
+            "type": "number",
+            "format": "double",
+            "description": "The finest cell of which there may be as many as it takes."
+          }
+        }
       },
       "RestoredInterpretation": {
         "type": "object",

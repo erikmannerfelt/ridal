@@ -40,6 +40,10 @@
   let timer = null;
   /* Whether the map has yet to go to the surface within this outline. */
   let arriving = true;
+  /* The area drawn, as longitude and latitude of each corner, and the one
+   * being drawn. */
+  let ring = null;
+  let drawing = null;
 
   /* ---------- the map ---------- */
 
@@ -60,7 +64,10 @@
   const linesAt = pane("lines", 380, L.canvas);
   const meetingsAt = pane("meetings", 390, L.svg);
   for (const name of ["edges", "lines"]) map.getPane(name).style.pointerEvents = "none";
+  const domainAt = pane("domain", 395, L.svg);
+  map.getPane("domain").style.pointerEvents = "none";
   const outlineLayer = L.layerGroup().addTo(map);
+  const domainLayer = L.layerGroup().addTo(map);
   const edgeLayer = L.layerGroup().addTo(map);
   const lineLayer = L.layerGroup().addTo(map);
   const meetingLayer = L.layerGroup().addTo(map);
@@ -208,6 +215,10 @@
     polygons = null;
     arriving = true;
     const id = $("outline").value;
+    stopDrawing();
+    ring = remembered();
+    listDomains();
+    drawDomain();
     if ($("delete-outline")) $("delete-outline").hidden = !id;
     $("attributes").textContent = "";
     if (!id) return;
@@ -240,7 +251,118 @@
     return { color: OTHER, weight: used ? 0 : 1.5, fillColor: OTHER, fillOpacity: used ? 0.02 : 0.25 };
   }
 
+  /* ---------- the part of it ---------- */
+
+  /* The area drawn is of one outline, and only in this browser: one to share
+   * is an outline of its own. */
+  const domainKey = () => `ridal.interpolation.${window.location.pathname}.${$("outline").value}`;
+  function remembered() {
+    try {
+      const corners = JSON.parse(RIDAL.remembered(domainKey()));
+      return Array.isArray(corners) && corners.length >= 3 ? corners : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function listDomains() {
+    const others = [...$("outline").options].filter((o) => o.value && !o.selected);
+    const before = $("domain-outline").value;
+    $("domain-outline").replaceChildren(...others.map((o) => new Option(o.textContent, o.value)));
+    if (others.some((o) => o.value === before)) $("domain-outline").value = before;
+    const option = $("domain").querySelector('[value="outline"]');
+    option.disabled = !others.length;
+    if (option.disabled && $("domain").value === "outline") $("domain").value = "";
+    sayDomain();
+  }
+
+  function sayDomain() {
+    for (const part of form.querySelectorAll("[data-domain]")) {
+      part.hidden = part.dataset.domain !== $("domain").value;
+    }
+    $("drawing").textContent = drawing
+      ? "Click each corner on the map. Click the first again to finish, or press Escape to stop."
+      : "Drag a corner to move it. Lines outside the area are still used.";
+    $("draw").hidden = Boolean(drawing);
+  }
+
+  function drawDomain() {
+    domainLayer.clearLayers();
+    if ($("domain").value !== "drawn") return;
+    const corners = drawing ?? ring;
+    if (!corners) return;
+    const places = corners.map(([lon, lat]) => [lat, lon]);
+    const style = { ...domainAt, interactive: false, color: "#ffffff", weight: 2.5, dashArray: "8 5", fill: false };
+    const shape = drawing ? L.polyline(places, style) : L.polygon(places, style);
+    domainLayer.addLayer(shape);
+    corners.forEach((corner, i) => {
+      const marker = L.marker([corner[1], corner[0]], {
+        draggable: !drawing,
+        interactive: !drawing,
+        keyboard: false,
+        icon: L.divIcon({ className: "interpolation-corner", iconSize: [12, 12] }),
+      });
+      marker.on("drag", () => {
+        const { lat, lng } = marker.getLatLng();
+        ring[i] = [lng, lat];
+        shape.setLatLngs(ring.map(([lon, y]) => [y, lon]));
+      });
+      marker.on("dragend", () => {
+        RIDAL.remember(domainKey(), JSON.stringify(ring));
+        ask(0);
+      });
+      domainLayer.addLayer(marker);
+    });
+  }
+
+  function startDrawing() {
+    drawing = [];
+    map.doubleClickZoom.disable();
+    map.getContainer().classList.add("is-drawing");
+    RIDAL.showTab("map");
+    sayDomain();
+    drawDomain();
+  }
+
+  /** Stop, keeping what was drawn when it is an area. */
+  function stopDrawing(keep = false) {
+    if (!drawing) return;
+    const corners = drawing;
+    drawing = null;
+    map.doubleClickZoom.enable();
+    map.getContainer().classList.remove("is-drawing");
+    if (keep) {
+      ring = corners;
+      RIDAL.remember(domainKey(), JSON.stringify(ring));
+    } else if (!ring) {
+      $("domain").value = "";
+    }
+    sayDomain();
+    drawDomain();
+    ask(0);
+  }
+
+  map.on("click", ({ latlng }) => {
+    if (!drawing) return;
+    const at = ([lon, lat]) => map.latLngToContainerPoint([lat, lon]);
+    const here = map.latLngToContainerPoint(latlng);
+    if (drawing.length >= 3 && here.distanceTo(at(drawing[0])) < 14) {
+      stopDrawing(true);
+      return;
+    }
+    // The second click of a double-click is the corner that is there.
+    if (drawing.length && here.distanceTo(at(drawing[drawing.length - 1])) < 4) return;
+    drawing.push([latlng.lng, latlng.lat]);
+    drawDomain();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (!drawing) return;
+    if (event.key === "Escape") stopDrawing();
+    if (event.key === "Enter" && drawing.length >= 3) stopDrawing(true);
+  });
+
   function toggle(id) {
+    if (drawing) return;
     const next = inUse();
     if (next.has(id)) next.delete(id);
     else next.add(id);
@@ -326,6 +448,21 @@
     if (boxes.some((b) => !b.checked)) {
       body.radargrams = boxes.filter((b) => b.checked).map((b) => b.value);
     }
+    const domain = $("domain").value;
+    if (domain === "near_lines") {
+      body.domain = { kind: domain };
+      if ($("distance").value !== "") body.domain.distance = Number($("distance").value);
+    } else if (domain === "outline") {
+      body.domain = { kind: domain, outline: $("domain-outline").value };
+    } else if (domain === "drawn" && ring) {
+      body.domain = { kind: domain, ring };
+    }
+    const cell = $("resolution").value;
+    if (cell === "other") {
+      if ($("cell").value !== "") body.cell = Number($("cell").value);
+    } else if (cell) {
+      body.cell = Number(cell);
+    }
     if (picked) body.polygons = picked;
     else if ($("filter").value.trim()) body.filter = $("filter").value.trim();
     const edge = form.elements.edge.value;
@@ -335,7 +472,7 @@
     body.fill_holes = $("fill-holes").checked;
     if ($("method").value) body.method = $("method").value;
     body.shape = $("shape").value;
-    for (const name of ["cell", "error", "range", "least", "greatest", "reach"]) {
+    for (const name of ["error", "range", "least", "greatest"]) {
       if ($(name).value !== "") body[name] = Number($(name).value);
     }
     return body;
@@ -405,18 +542,36 @@
     const unit = UNITS[result?.unit] ?? "";
     for (const place of form.querySelectorAll("[data-unit]")) place.textContent = unit;
     const came = {
-      cell: result?.grid.cell,
+      cell: result?.resolution.cell,
+      distance: result?.suggested_distance,
       error: result && Number(result.error.size.toPrecision(2)),
       range: result?.variogram && Math.round(result.variogram.range),
       least: result?.least,
       greatest: result?.greatest,
     };
     for (const [name, value] of Object.entries(came)) $(name).placeholder = value ?? "";
+    $("resolution").options[0].textContent = result
+      ? `Recommended (${result.resolution.cell} m)`
+      : "Recommended";
+    for (const option of $("resolution").options) {
+      option.disabled = Boolean(result) && Number(option.value) > 0 && Number(option.value) < result.resolution.finest;
+    }
+    $("resolution-why").textContent = result ? whyResolution(result) : "";
     $("edge-auto").textContent = !result
       ? "What suits the values"
       : result.unit === "dimensionless"
         ? "What suits the values (it only ends there)"
         : "What suits the values (0)";
+  }
+
+  function whyResolution({ resolution: best, grid }) {
+    const change = say(best.change * (grid.cell / best.cell));
+    const gap = Number(best.gap.toPrecision(2));
+    const now = `The surface changes by about ${change} from one cell of ${grid.cell} m to the next, and a line may be off by ${say(best.error)}.`;
+    if (grid.cell > best.cell) return `${now} Smaller cells would show more of what was measured.`;
+    const lines = `The lines are about ${gap} m apart`;
+    if (grid.cell < best.cell) return `${now} ${lines}: cells this small look smoother but tell no more.`;
+    return `${now} ${lines}, so smaller cells tell no more.`;
   }
 
   /* ---------- the result ---------- */
@@ -504,7 +659,28 @@
     if (result.empty_parts) {
       notes.push(`${result.empty_parts} polygon${result.empty_parts > 1 ? "s have" : " has"} no value on ${result.empty_parts > 1 ? "them" : "it"} and ${result.empty_parts > 1 ? "are" : "is"} left empty.`);
     }
-    return panel("Surface", facts(pairs), ...notes.map(hint));
+    const far = [];
+    if (!$("domain").value && result.far >= 0.05) {
+      const only = element("button", {
+        type: "button",
+        className: "ui-link",
+        textContent: "Interpolate only near the lines",
+      });
+      only.addEventListener("click", () => {
+        $("domain").value = "near_lines";
+        $("distance").value = "";
+        sayDomain();
+        ask(0);
+      });
+      far.push(
+        element("p", {
+          className: "ui-message ui-message--warning",
+          textContent: `${Math.round(result.far * 100)} % of the surface is more than ${result.suggested_distance} m from any line, where the lines say little about it.`,
+        }),
+        only,
+      );
+    }
+    return panel("Surface", facts(pairs), ...notes.map(hint), ...far);
   }
 
   function accuracy() {
@@ -638,6 +814,16 @@
     if (event.target.id === "outline-file") return;
     if (event.target.id === "edge-value") form.elements.edge.value = "value";
     if (event.target.id === "filter") picked = null;
+    if (event.target.id === "resolution") $("other-cell").hidden = $("resolution").value !== "other";
+    if (event.target.id === "domain") {
+      if ($("domain").value === "drawn" && !ring) {
+        startDrawing();
+        return;
+      }
+      stopDrawing();
+      sayDomain();
+      drawDomain();
+    }
     $("own-expression").hidden = $("item").value !== OWN;
     if (event.target.closest("#radargram-list")) sayRadargrams();
     if (event.target.id === "outline") {
@@ -669,6 +855,7 @@
     if (file) addOutline(file);
     event.target.value = "";
   });
+  $("draw").addEventListener("click", startDrawing);
   $("delete-outline")?.addEventListener("click", async () => {
     const select = $("outline");
     const name = select.selectedOptions[0].textContent;

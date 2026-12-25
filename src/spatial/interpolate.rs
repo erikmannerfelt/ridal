@@ -1,5 +1,7 @@
 //! A surface through values along lines, within polygons.
 
+use std::collections::HashMap;
+
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -39,7 +41,7 @@ pub enum Edge {
 }
 
 /// What to do, in the units of the values and in metres.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct Settings {
     /// `None` chooses the one that best predicts lines it was not shown.
     pub method: Option<Method>,
@@ -51,7 +53,7 @@ pub struct Settings {
     pub divide_tolerance: f64,
     /// Whether holes are filled in rather than left out.
     pub fill_holes: bool,
-    /// The size of a grid cell. `None` for one that suits the outline.
+    /// The size of a grid cell. `None` for [`Resolution::cell`].
     pub cell: Option<f64>,
     /// How far off one line may be. `None` to estimate it from where lines
     /// meet, and 0 to go through every value as it was measured.
@@ -61,9 +63,51 @@ pub struct Settings {
     /// `None` for what the values themselves keep to: see [`limits`].
     pub least: Option<f64>,
     pub greatest: Option<f64>,
-    /// Leave out what is further than this from any measurement.
-    pub reach: Option<f64>,
+    /// The part of the outline to make a surface of. `None` for all of it.
+    pub within: Option<Within>,
 }
+
+/// A part of the outline.
+///
+/// It only says where the surface is wanted. What is outside it is still
+/// used: the edge of the glacier is as known there, and so are the values,
+/// and the surface is the same as that of the whole outline cut to shape.
+#[derive(Debug, Clone)]
+pub enum Within {
+    /// As near as this to a measurement. `None` for
+    /// [`Surface::suggested_distance`].
+    Near(Option<f64>),
+    /// In any of these.
+    Polygons(Vec<Polygon>),
+}
+
+/// The cells that suit a surface, and why.
+///
+/// The recommendation is the coarsest of [`STEPS`] in which the surface
+/// changes by less, from one cell to the next, than a line may be off by.
+/// Coarser cells would round away something that was measured, and finer ones
+/// only draw what was made up between the lines more smoothly. On Drønbreen,
+/// scored against surveys of other years, it is also where smaller cells stop
+/// helping.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "server", derive(utoipa::ToSchema))]
+pub struct Resolution {
+    /// The recommended cell, in metres.
+    pub cell: f64,
+    /// How much the surface typically changes over one such cell.
+    pub change: f64,
+    /// How far off one line may be, which that is held against.
+    pub error: f64,
+    /// About how far apart the lines are: the area by their length.
+    pub gap: f64,
+    /// The finest cell of which there may be as many as it takes.
+    pub finest: f64,
+}
+
+/// The cells that are recommended, in metres.
+pub const STEPS: [f64; 12] = [
+    0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0, 500.0,
+];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -79,7 +123,7 @@ impl Default for Settings {
             range: None,
             least: None,
             greatest: None,
-            reach: None,
+            within: None,
         }
     }
 }
@@ -94,8 +138,10 @@ const MOST_EDGE: usize = 350;
 /// methods come from.
 const MOST_VALUES_CHECK: usize = 350;
 const MOST_EDGE_CHECK: usize = 120;
-/// About how many cells an outline is given when nobody says.
-const WANTED_CELLS: f64 = 60_000.0;
+/// About how many places the outline is looked at in before there is a grid.
+const PROBES: f64 = 6000.0;
+/// The most cells of a grid that is recommended.
+const MOST_RECOMMENDED: f64 = 1_000_000.0;
 /// The most cells of any grid.
 pub const MOST_CELLS: usize = 4_000_000;
 
@@ -113,17 +159,7 @@ pub struct Grid {
 }
 
 impl Grid {
-    fn around(polygons: &[&Polygon], cell: Option<f64>) -> Result<Self, Error> {
-        let mut low = [f64::INFINITY; 2];
-        let mut high = [f64::NEG_INFINITY; 2];
-        for polygon in polygons {
-            for axis in 0..2 {
-                low[axis] = low[axis].min(polygon.bounds[0][axis]);
-                high[axis] = high[axis].max(polygon.bounds[1][axis]);
-            }
-        }
-        let area = (high[0] - low[0]) * (high[1] - low[1]);
-        let cell = cell.unwrap_or_else(|| nice((area / WANTED_CELLS).sqrt()));
+    fn around([low, high]: [Xy; 2], cell: f64) -> Result<Self, Error> {
         // On whole multiples of the cell, so that grids made on different
         // days, of different glaciers, line up.
         let west = (low[0] / cell).floor() * cell;
@@ -184,14 +220,119 @@ impl Grid {
     }
 }
 
-/// 1, 2 or 5 times a power of ten, the nearest above.
-fn nice(size: f64) -> f64 {
-    let power = 10f64.powf(size.log10().floor());
-    [1.0, 2.0, 5.0, 10.0]
-        .into_iter()
+/// The least and greatest corner of all of them.
+fn bounds(all: impl Iterator<Item = [Xy; 2]>) -> [Xy; 2] {
+    let mut bounds = [[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]];
+    for [low, high] in all {
+        for axis in 0..2 {
+            bounds[0][axis] = bounds[0][axis].min(low[axis]);
+            bounds[1][axis] = bounds[1][axis].max(high[axis]);
+        }
+    }
+    bounds
+}
+
+/// Tells quickly whether a place is near any measurement.
+struct Nearby {
+    cells: HashMap<(i64, i64), Vec<Xy>>,
+    distance: f64,
+}
+
+impl Nearby {
+    fn new(observations: &[Observation], distance: f64) -> Self {
+        let mut nearby = Self {
+            cells: HashMap::new(),
+            distance,
+        };
+        // Near enough: this moves the edge by a twentieth of the distance.
+        for o in observations::thin(observations, distance / 10.0) {
+            let key = nearby.key(o.at);
+            nearby.cells.entry(key).or_default().push(o.at);
+        }
+        nearby
+    }
+
+    fn key(&self, at: Xy) -> (i64, i64) {
+        let cell = |v: f64| (v / self.distance).floor() as i64;
+        (cell(at[0]), cell(at[1]))
+    }
+
+    fn has(&self, at: Xy) -> bool {
+        let (x, y) = self.key(at);
+        (x - 1..=x + 1)
+            .flat_map(|x| (y - 1..=y + 1).map(move |y| (x, y)))
+            .filter_map(|key| self.cells.get(&key))
+            .flatten()
+            .any(|p| distance(*p, at) <= self.distance)
+    }
+}
+
+/// [`Within`], ready to be asked.
+enum Domains<'a> {
+    Whole,
+    Near(Nearby),
+    Polygons(&'a [Polygon]),
+}
+
+impl Domains<'_> {
+    fn has(&self, at: Xy) -> bool {
+        match self {
+            Domains::Whole => true,
+            Domains::Near(nearby) => nearby.has(at),
+            Domains::Polygons(polygons) => polygons.iter().any(|p| p.contains(at)),
+        }
+    }
+}
+
+/// How far a measurement tells much about: where the model has two places
+/// half as alike as they can be. The round number below.
+fn telling_distance(shape: Shape, range: f64) -> f64 {
+    let half = (1..=1000)
+        .map(|i| f64::from(i) / 1000.0 * range)
+        .find(|h| shape.correlation(*h, range) <= 0.5)
+        .unwrap_or(range);
+    let power = 10f64.powf(half.log10().floor());
+    [7.5, 5.0, 4.0, 3.0, 2.5, 2.0, 1.5]
         .map(|m| m * power)
-        .find(|v| *v >= size * 0.999)
-        .unwrap_or(10.0 * power)
+        .into_iter()
+        .find(|v| *v <= half)
+        .unwrap_or(power)
+}
+
+/// See [`Resolution`]. `slope` is how steep the surface typically is, and
+/// `spacing` how far apart values along a line are.
+fn recommend(
+    slope: f64,
+    error: f64,
+    area: f64,
+    length: f64,
+    spacing: f64,
+    box_: f64,
+) -> Resolution {
+    let gap = area / length.max(spacing);
+    // Lines that agree to the centimetre still say nothing about what is
+    // between them, and a surface that is flat still has a shape.
+    let least = (gap / 40.0).max(spacing / 2.0);
+    let most = (gap / 2.0).min(area.sqrt() / 20.0).max(least);
+    let wanted = if slope > 0.0 { error / slope } else { most }.clamp(least, most);
+    let cell = STEPS
+        .into_iter()
+        .filter(|step| box_ / (step * step) <= MOST_RECOMMENDED)
+        .take_while(|step| *step <= wanted * 1.001)
+        .last()
+        .or_else(|| {
+            STEPS
+                .into_iter()
+                .find(|step| box_ / (step * step) <= MOST_RECOMMENDED)
+        })
+        .unwrap_or(STEPS[STEPS.len() - 1]);
+    Resolution {
+        cell,
+        change: slope * cell,
+        error,
+        gap,
+        finest: (box_ / MOST_CELLS as f64).sqrt(),
+    }
 }
 
 /// Why there is no surface.
@@ -205,6 +346,8 @@ pub enum Error {
     TooManyCells {
         cells: f64,
     },
+    /// The part asked for is not on the outline.
+    NothingWithin,
     /// The equations have no answer, for the settings given.
     Unsolvable,
 }
@@ -227,6 +370,11 @@ impl std::fmt::Display for Error {
                  Choose larger cells.",
                 cells / 1e6,
                 MOST_CELLS / 1_000_000
+            ),
+            Error::NothingWithin => write!(
+                f,
+                "No part of the outline is within the part to interpolate. Choose another part, \
+                 a longer distance or smaller cells."
             ),
             Error::Unsolvable => write!(
                 f,
@@ -275,12 +423,18 @@ pub struct Surface {
     /// Values inside and outside the outline.
     pub used: usize,
     pub outside: usize,
+    /// The cells that suit it, whether they were used or not.
+    pub resolution: Resolution,
+    /// How far from a line the lines still say much, in metres.
+    pub suggested_distance: f64,
+    /// How much of the surface is further than that from any line, 0 to 1.
+    pub far: f64,
     /// Which of the polygons have no value on them, and so no surface.
     pub empty: Vec<usize>,
     /// Whether the value at the edge was known, and whether not at divides.
     pub known_edge: bool,
     pub open_divides: bool,
-    /// Every edge point, by polygon, about a cell apart.
+    /// Every edge point, by polygon.
     pub edges: Vec<Vec<super::outline::EdgePoint>>,
 }
 
@@ -313,7 +467,11 @@ pub fn interpolate(
     } else {
         chosen.iter().map(|&i| &polygons[i]).collect()
     };
-    let grid = Grid::around(&areas, settings.cell)?;
+    let whole = bounds(areas.iter().map(|a| a.bounds));
+    let size = |[low, high]: [Xy; 2]| (high[0] - low[0]) * (high[1] - low[1]);
+    // As close as the whole edge looks smooth. Not the size of a cell, on
+    // which what the surface is must not depend.
+    let edge_spacing = (size(whole) / 60_000.0).sqrt();
 
     let edges: Vec<Vec<_>> = areas
         .par_iter()
@@ -324,7 +482,7 @@ pub fn interpolate(
                 .enumerate()
                 .filter(|(i, other)| *i != chosen[a] && near(area, other, settings))
                 .collect();
-            area.edge_points(grid.cell, &neighbours, settings.divide_tolerance)
+            area.edge_points(edge_spacing, &neighbours, settings.divide_tolerance)
         })
         .collect();
 
@@ -375,13 +533,14 @@ pub fn interpolate(
     // disagree, nor values that are all the same.
     let largest = used.iter().map(|o| o.value.abs()).fold(0.0, f64::max);
     let least_error = (spread * 1e-3).max(largest * 1e-6).max(1e-9);
+    let estimated = MeasurementError::estimate(&crossovers, spread);
     let error = match settings.error {
         Some(size) => MeasurementError {
             size: size.max(least_error),
             crossovers: 0,
         },
         None => {
-            let mut error = MeasurementError::estimate(&crossovers, spread);
+            let mut error = estimated;
             error.size = error.size.max(least_error);
             error
         }
@@ -404,13 +563,14 @@ pub fn interpolate(
             .map(|values| observations::thin_to(values, spacing, most))
             .collect()
     };
-    let error_length = model::fit(
+    let alike = model::fit(
         &thin_all(&by_part(&used), MOST_VALUES),
         settings.shape,
         error.size * error.size,
         settings.range,
     )
-    .map_or(1000.0, |fitted| fitted.range / 2.0);
+    .map_or(2000.0, |fitted| fitted.range);
+    let error_length = alike / 2.0;
     for (domain, values) in
         domains
             .iter_mut()
@@ -515,57 +675,134 @@ pub fn interpolate(
         .unwrap_or(Method::Kriging);
     let setup = context.setup(method).ok_or(Error::Unsolvable)?;
 
-    // Which part each cell is in.
-    let cells: Vec<Option<usize>> = (0..grid.rows * grid.columns)
-        .into_par_iter()
-        .map(|i| {
-            let at = grid.center(i % grid.columns, i / grid.columns);
-            areas
-                .iter()
-                .position(|area| area.contains(at))
-                .map(|a| part_of[a])
-        })
-        .collect();
-
-    let mut values = vec![f32::NAN; cells.len()];
-    let mut uncertainty = vec![f32::NAN; cells.len()];
     let low = least.unwrap_or(f64::NEG_INFINITY);
     let high = greatest.unwrap_or(f64::INFINITY);
-    for (part, domain) in domains.iter().enumerate() {
-        if domain.values.is_empty() {
-            continue;
+    // One glacier, solved: a system for the values and a smaller one, with
+    // what lines are off by in it, for the uncertainty. How far a line may be
+    // off is kept out of the values: see the module's documentation.
+    struct Solved<'a> {
+        system: System<'a>,
+        weights: Vec<f64>,
+        check: System<'a>,
+        inverse: Matrix,
+    }
+    let solved: Vec<Option<Solved>> = domains
+        .iter()
+        .enumerate()
+        .map(|(part, domain)| {
+            if domain.values.is_empty() {
+                return Ok(None);
+            }
+            let system = |thinned, shared| {
+                System::new(
+                    thinned, domain, method, &setup, settings, error.size, shared,
+                )
+                .ok_or(Error::Unsolvable)
+            };
+            let check = system(&small[part], Some(error_length))?;
+            let system = system(&full[part], None)?;
+            Ok(Some(Solved {
+                inverse: check.lu.inverse_of_symmetric(),
+                check,
+                weights: system.weights(),
+                system,
+            }))
+        })
+        .collect::<Result<_, Error>>()?;
+    let value_at = |solved: &Solved, at: Xy| -> f64 {
+        let row = solved.system.row(at);
+        let sum: f64 = row.iter().zip(&solved.weights).map(|(a, b)| a * b).sum();
+        sum.clamp(low, high)
+    };
+
+    // Where a surface is wanted, and in which box.
+    let suggested_distance = telling_distance(settings.shape, alike);
+    let (within, wanted) = match &settings.within {
+        None => (Domains::Whole, whole),
+        Some(Within::Near(distance)) => {
+            let distance = distance.unwrap_or(suggested_distance);
+            let around = used.iter().map(|o| {
+                let [x, y] = o.at;
+                [[x - distance, y - distance], [x + distance, y + distance]]
+            });
+            (Domains::Near(Nearby::new(&used, distance)), bounds(around))
         }
-        let system = |thinned, shared| {
-            System::new(
-                thinned, domain, method, &setup, settings, error.size, shared,
-            )
-            .ok_or(Error::Unsolvable)
-        };
-        // How far a line may be off is told by the uncertainty, and kept out
-        // of the values: see the module's documentation.
-        let check = system(&small[part], Some(error_length))?;
-        let system = system(&full[part], None)?;
-        let inverse = check.lu.inverse_of_symmetric();
-        let weights = system.weights();
-        let wanted = |at: Xy| {
-            settings.reach.is_none_or(|reach| {
-                full[part]
-                    .values
-                    .iter()
-                    .any(|o| distance(o.at, at) <= reach)
-            })
-        };
+        Some(Within::Polygons(polygons)) => (
+            Domains::Polygons(polygons),
+            bounds(polygons.iter().map(|p| p.bounds)),
+        ),
+    };
+    let wanted: [Xy; 2] = [
+        [0, 1].map(|axis| whole[0][axis].max(wanted[0][axis])),
+        [0, 1].map(|axis| whole[1][axis].min(wanted[1][axis])),
+    ];
+    if !(0..2).all(|axis| wanted[0][axis] < wanted[1][axis]) {
+        return Err(Error::NothingWithin);
+    }
+    // Which part a place is in, if a surface is wanted there.
+    let part_at = |at: Xy| -> Option<usize> {
+        let part = areas
+            .iter()
+            .position(|area| area.contains(at))
+            .map(|a| part_of[a])?;
+        (solved[part].is_some() && within.has(at)).then_some(part)
+    };
+
+    // Looked at here and there first, for how steep it is and how far from
+    // the lines.
+    let probes = Grid::around(wanted, (size(wanted) / PROBES).sqrt())?;
+    let near = Nearby::new(&used, suggested_distance);
+    let probed: Vec<(f64, bool)> = (0..probes.rows * probes.columns)
+        .into_par_iter()
+        .filter_map(|i| {
+            let at = probes.center(i % probes.columns, i / probes.columns);
+            let solved = solved[part_at(at)?].as_ref()?;
+            let step = probes.cell * 0.05;
+            let slope = |x: f64, y: f64| {
+                let one = value_at(solved, [at[0] + x, at[1] + y]);
+                let other = value_at(solved, [at[0] - x, at[1] - y]);
+                (one - other) / (2.0 * step)
+            };
+            Some((slope(step, 0.0).hypot(slope(0.0, step)), !near.has(at)))
+        })
+        .collect();
+    // The root mean square, since a median is 0 of ice that is mostly cold.
+    let squares: f64 = probed.iter().map(|p| p.0 * p.0).sum();
+    let slope = (squares / probed.len().max(1) as f64).sqrt();
+    let far = probed.iter().filter(|p| p.1).count() as f64 / probed.len().max(1) as f64;
+    let length: f64 = used
+        .windows(2)
+        .filter(|w| w[0].line == w[1].line && w[1].along - w[0].along <= 3.0 * spacing)
+        .map(|w| w[1].along - w[0].along)
+        .sum();
+    let resolution = recommend(
+        slope,
+        estimated.size,
+        probed.len() as f64 * probes.cell.powi(2),
+        length,
+        spacing,
+        size(wanted),
+    );
+
+    let grid = Grid::around(wanted, settings.cell.unwrap_or(resolution.cell))?;
+    let cells: Vec<Option<usize>> = (0..grid.rows * grid.columns)
+        .into_par_iter()
+        .map(|i| part_at(grid.center(i % grid.columns, i / grid.columns)))
+        .collect();
+    if cells.iter().all(Option::is_none) {
+        return Err(Error::NothingWithin);
+    }
+    let mut values = vec![f32::NAN; cells.len()];
+    let mut uncertainty = vec![f32::NAN; cells.len()];
+    for (part, solved) in solved.iter().enumerate() {
+        let Some(solved) = solved else { continue };
         values
             .par_iter_mut()
             .enumerate()
             .filter(|(i, _)| cells[*i] == Some(part))
             .for_each(|(i, value)| {
                 let at = grid.center(i % grid.columns, i / grid.columns);
-                if wanted(at) {
-                    let row = system.row(at);
-                    let sum: f64 = row.iter().zip(&weights).map(|(a, b)| a * b).sum();
-                    *value = sum.clamp(low, high) as f32;
-                }
+                *value = value_at(solved, at) as f32;
             });
         // It varies slowly, and costs far more: every few cells, and
         // between those.
@@ -581,10 +818,12 @@ pub fn interpolate(
         let coarse_values: Vec<f32> = (0..coarse.columns * coarse.rows)
             .into_par_iter()
             .map(|i| {
-                let row = check.row(coarse.center(i % coarse.columns, i / coarse.columns));
-                let explained: f64 = inverse
+                let at = coarse.center(i % coarse.columns, i / coarse.columns);
+                let row = solved.check.row(at);
+                let explained: f64 = solved
+                    .inverse
                     .data
-                    .chunks(inverse.n)
+                    .chunks(solved.inverse.n)
                     .zip(&row)
                     .map(|(line, r)| r * line.iter().zip(&row).map(|(a, b)| a * b).sum::<f64>())
                     .sum();
@@ -593,10 +832,9 @@ pub fn interpolate(
             .collect();
         uncertainty
             .par_iter_mut()
-            .zip(&values)
             .enumerate()
-            .filter(|(i, (_, value))| cells[*i] == Some(part) && !value.is_nan())
-            .for_each(|(i, (u, _))| {
+            .filter(|(i, _)| cells[*i] == Some(part))
+            .for_each(|(i, u)| {
                 *u = coarse.sample(
                     &coarse_values,
                     grid.center(i % grid.columns, i / grid.columns),
@@ -619,6 +857,9 @@ pub fn interpolate(
         greatest,
         used: used.len(),
         outside,
+        resolution,
+        suggested_distance,
+        far,
         empty,
         known_edge: settings.edge != Edge::Limit,
         open_divides: settings.open_divides,
@@ -1245,17 +1486,63 @@ mod tests {
     }
 
     #[test]
-    fn reach_leaves_out_what_is_far_from_any_line() {
-        let surface = run(
-            &survey([0.0; 6]),
-            &Settings {
-                reach: Some(100.0),
-                cell: Some(20.0),
-                ..Settings::default()
-            },
+    fn a_part_of_the_outline_is_cut_out_of_the_same_surface() {
+        let settings = Settings {
+            cell: Some(20.0),
+            ..Settings::default()
+        };
+        let whole = run(&survey([0.0; 6]), &settings);
+        let part = |within: Within| {
+            run(
+                &survey([0.0; 6]),
+                &Settings {
+                    within: Some(within),
+                    ..settings.clone()
+                },
+            )
+        };
+        let near = part(Within::Near(Some(100.0)));
+        assert!(at(&near, [1250.0, 200.0]).is_nan());
+        assert!(!at(&near, [1050.0, 200.0]).is_nan());
+
+        // Of the glacier and of ground beside it, which stays out.
+        let square = Polygon::new(vec![rectangle(1100.0, -500.0, 1700.0, 400.0)]).unwrap();
+        let drawn = part(Within::Polygons(vec![square]));
+        assert_eq!((drawn.grid.columns, drawn.grid.rows), (30, 20));
+        assert!(at(&drawn, [1000.0, 200.0]).is_nan());
+        // The same values, those at the edge of the glacier too, and the same
+        // measurements behind them.
+        for p in [[1250.0, 200.0], [1250.0, 10.0], [1110.0, 390.0]] {
+            assert!((at(&drawn, p) - at(&whole, p)).abs() < 1e-3, "{p:?}");
+        }
+        assert_eq!(drawn.used, whole.used);
+
+        let away = Polygon::new(vec![rectangle(5000.0, 0.0, 6000.0, 100.0)]).unwrap();
+        let settings = Settings {
+            within: Some(Within::Polygons(vec![away])),
+            ..settings
+        };
+        let error = interpolate(&survey([0.0; 6]), 10.0, &[glacier()], &[0], &settings);
+        assert_eq!(error.unwrap_err(), Error::NothingWithin);
+    }
+
+    /// Whether a surface reaches further than the lines tell of it.
+    #[test]
+    fn what_is_far_from_every_line_is_counted() {
+        let everywhere = run(&survey([0.0; 6]), &Settings::default());
+        assert!(
+            everywhere.far < 0.05,
+            "{} {}",
+            everywhere.far,
+            everywhere.suggested_distance
         );
-        assert!(at(&surface, [1250.0, 200.0]).is_nan());
-        assert!(!at(&surface, [1050.0, 200.0]).is_nan());
+        // Only the line furthest west, on a glacier of 3 km.
+        let one: Vec<_> = survey([0.0; 6])
+            .into_iter()
+            .filter(|o| o.line == 1)
+            .collect();
+        let one = run(&one, &Settings::default());
+        assert!(one.far > 0.4, "{} {}", one.far, one.suggested_distance);
     }
 
     #[test]
@@ -1288,10 +1575,32 @@ mod tests {
     }
 
     #[test]
-    fn cells_are_round_numbers() {
-        assert_eq!(nice(12.0), 20.0);
-        assert_eq!(nice(20.0), 20.0);
-        assert_eq!(nice(0.7), 1.0);
-        assert_eq!(nice(230.0), 500.0);
+    fn the_recommended_cell_rounds_off_less_than_a_line_is_off_by() {
+        // Lines about 400 m apart over 20 km2, as on a valley glacier.
+        let of = |slope: f64, error: f64| recommend(slope, error, 2e7, 5e4, 5.0, 4e7).cell;
+        assert_eq!(of(0.15, 1.8), 10.0);
+        assert_eq!(of(0.15, 3.2), 20.0);
+        assert_eq!(of(0.15, 10.0), 50.0);
+        // However well lines agree, nothing is known that close to them.
+        assert_eq!(of(0.15, 1e-6), 10.0);
+        // A flat surface still has a shape.
+        assert_eq!(of(0.0, 1.0), 200.0);
+        // Lines 1 m apart over 100 m by 50 m.
+        assert_eq!(recommend(0.2, 0.1, 5e3, 5e3, 0.25, 5e3).cell, 0.5);
+        // Never a grid too large to make.
+        assert!(recommend(1.0, 1e-6, 1e10, 1e10, 0.25, 1e10).cell >= 100.0);
+        let surface = run(&survey([0.0; 6]), &Settings::default());
+        assert_eq!(surface.grid.cell, surface.resolution.cell);
+        assert!(STEPS.contains(&surface.grid.cell));
+        // Choosing another does not change what is recommended.
+        let finer = Settings {
+            cell: Some(7.0),
+            ..Settings::default()
+        };
+        let finer = run(&survey([0.0; 6]), &finer);
+        assert_eq!(
+            (finer.grid.cell, finer.resolution.cell),
+            (7.0, surface.grid.cell)
+        );
     }
 }

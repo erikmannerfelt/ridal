@@ -33,19 +33,53 @@ use crate::interp::derive::Unit;
 use crate::interp::{level2, source};
 use crate::project::outlines::{self, Feature, LonLat};
 use crate::project::roles::DownloadScope;
+use crate::project::Project;
 use crate::spatial::geotiff;
-use crate::spatial::interpolate::{self, Edge, Method, Score, Settings, Surface};
+use crate::spatial::interpolate::{self, Edge, Method, Score, Settings, Surface, Within};
 use crate::spatial::model::{Shape, VariogramBin};
 use crate::spatial::observations::{self, Observation};
 use crate::spatial::outline::Polygon;
 use crate::spatial::Xy;
 
-/// How far apart values are taken along each radargram, in metres.
+/// How far apart values are taken along each radargram at most, in metres.
 const SPACING: f64 = 5.0;
+/// The least, for a survey of a few hundred metres.
+const LEAST_SPACING: f64 = 0.25;
+/// About how many values are taken of a survey too short for [`SPACING`].
+const WANTED_VALUES: f64 = 5000.0;
+/// The most corners of a domain drawn on the map.
+const MOST_CORNERS: usize = 1000;
 /// The most values sent back to be drawn on the map.
 const MOST_DRAWN: usize = 4000;
 /// The longest side of the picture on the map, in pixels.
 const MOST_PIXELS: usize = 1000;
+
+/// The part of the outline to make a surface of.
+///
+/// It says where the surface is wanted and nothing about the values: those
+/// outside it are used as well, and so is what is known at the outline's edge.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InterpolationDomain {
+    /// What is near a line.
+    NearLines {
+        /// How near, in metres. Default: the answer's `suggested_distance`.
+        #[serde(default)]
+        distance: Option<f64>,
+    },
+    /// A polygon drawn on the map.
+    Drawn {
+        /// Longitude and latitude of each corner.
+        ring: Vec<[f64; 2]>,
+    },
+    /// The polygons of another outline of the project.
+    Outline {
+        outline: OutlineId,
+        /// An expression over their attributes. Default: all of them.
+        #[serde(default)]
+        filter: Option<String>,
+    },
+}
 
 /// What to interpolate, within what, and how. Only `outline` and one of `item`
 /// and `expression` have to be there: everything else has a default that suits
@@ -91,7 +125,10 @@ pub struct InterpolationBody {
     /// Interpolate across holes rather than leaving them out.
     #[serde(default)]
     pub fill_holes: bool,
-    /// The size of a cell in metres. Default: one that suits the outline.
+    /// The part of the outline to make a surface of. Default: all of it.
+    #[serde(default)]
+    pub domain: Option<InterpolationDomain>,
+    /// The size of a cell in metres. Default: the answer's `resolution.cell`.
     #[serde(default)]
     pub cell: Option<f64>,
     /// How far off one line may be, in the unit of the values. Default:
@@ -109,17 +146,27 @@ pub struct InterpolationBody {
     /// 0 to 1.
     #[serde(default)]
     pub greatest: Option<f64>,
-    /// Leave out what is further than this from any value, in metres.
-    #[serde(default)]
-    pub reach: Option<f64>,
 }
 
 impl InterpolationBody {
     fn check(&self) -> Result<(), ApiError> {
+        let near = match &self.domain {
+            Some(InterpolationDomain::NearLines { distance }) => *distance,
+            Some(InterpolationDomain::Drawn { ring }) => {
+                if !(3..=MOST_CORNERS).contains(&ring.len()) {
+                    return Err(ApiError::bad_request(
+                        "invalid_domain",
+                        format!("A drawn area has from 3 to {MOST_CORNERS} corners."),
+                    ));
+                }
+                None
+            }
+            _ => None,
+        };
         let positive = [
             ("cell", self.cell),
             ("range", self.range),
-            ("reach", self.reach),
+            ("distance", near),
         ];
         for (name, value) in positive {
             if value.is_some_and(|v| !(v.is_finite() && v > 0.0)) {
@@ -156,7 +203,11 @@ struct Worked {
     /// The radargrams with values, in the order observations number them.
     lines: Vec<RadargramId>,
     observations: Vec<Observation>,
+    /// About how far apart those are along a line.
+    spacing: f64,
     outline: String,
+    /// What part of it, in words.
+    domain: Option<String>,
     /// The features of the outline that were chosen.
     chosen: Vec<usize>,
     /// Of every polygon given to the interpolation, the feature it is of.
@@ -201,6 +252,7 @@ fn work_out(
         ));
     };
     let observations = gathered.observations;
+    let spacing = gathered.spacing;
     let epsg = crate::project::raw::epsg_code(&name)
         .and_then(|code| code[5..].parse::<u16>().ok())
         .ok_or_else(|| {
@@ -239,6 +291,13 @@ fn work_out(
     let polygons: Vec<Polygon> = kept.iter().map(|&i| polygons[i].clone()).collect();
     let feature_of: Vec<usize> = kept.iter().map(|&i| feature_of[i]).collect();
 
+    let (within, domain) = match &body.domain {
+        None => (None, None),
+        Some(domain) => {
+            let (within, words) = within(project, domain, &crs)?;
+            (Some(within), Some(words))
+        }
+    };
     let fraction =
         unit == Unit::Dimensionless && observations.iter().all(|o| (0.0..=1.0).contains(&o.value));
     let settings = Settings {
@@ -255,10 +314,10 @@ fn work_out(
         range: body.range,
         least: body.least,
         greatest: body.greatest.or(fraction.then_some(1.0)),
-        reach: body.reach,
+        within,
         ..Settings::default()
     };
-    let surface = interpolate::interpolate(&observations, SPACING, &polygons, &parts, &settings)
+    let surface = interpolate::interpolate(&observations, spacing, &polygons, &parts, &settings)
         .map_err(|e| ApiError::bad_request("interpolation_failed", e.to_string()))?;
     Ok(Worked {
         along,
@@ -267,7 +326,9 @@ fn work_out(
         epsg,
         lines: gathered.lines,
         observations,
+        spacing,
         outline: outline.name,
+        domain,
         chosen,
         feature_of,
         parts,
@@ -275,8 +336,68 @@ fn work_out(
     })
 }
 
+/// The part of the outline that `domain` is, and what to call it.
+fn within(
+    project: &Project,
+    domain: &InterpolationDomain,
+    crs: &Crs,
+) -> Result<(Within, String), ApiError> {
+    let polygons = |features: &[Feature]| -> Result<Within, ApiError> {
+        let (polygons, _) = projected(features, crs)?;
+        if polygons.is_empty() {
+            return Err(ApiError::bad_request(
+                "invalid_domain",
+                "The part to interpolate is not an area.",
+            ));
+        }
+        Ok(Within::Polygons(polygons))
+    };
+    match domain {
+        InterpolationDomain::NearLines { distance } => Ok((
+            Within::Near(*distance),
+            match distance {
+                Some(distance) => format!("within {distance} m of a line"),
+                None => "near the lines".to_string(),
+            },
+        )),
+        InterpolationDomain::Drawn { ring } => {
+            let drawn = Feature {
+                layer: String::new(),
+                properties: serde_json::Map::new(),
+                parts: vec![vec![ring.clone()]],
+            };
+            Ok((polygons(&[drawn])?, "drawn by hand".to_string()))
+        }
+        InterpolationDomain::Outline {
+            outline: id,
+            filter,
+        } => {
+            let (outline, _) = outlines::read(project.documents(), id)
+                .map_err(read_error)?
+                .ok_or_else(|| no_such_outline(id))?;
+            let mut features = outline.features;
+            if let Some(filter) = filter.as_deref().filter(|f| !f.trim().is_empty()) {
+                let (parts, of) = projected(&features, crs)?;
+                let mut areas = vec![0.0; features.len()];
+                for (part, feature) in parts.iter().zip(of) {
+                    areas[feature] += part.area() / 1e6;
+                }
+                let found = outlines::matching(&features, &areas, filter)
+                    .map_err(|e| ApiError::bad_request("invalid_filter", e))?;
+                let mut i = 0;
+                features.retain(|_| {
+                    i += 1;
+                    found.contains(&(i - 1))
+                });
+            }
+            Ok((polygons(&features)?, format!("within {}", outline.name)))
+        }
+    }
+}
+
 #[derive(Default)]
 struct Gathered {
+    spacing: f64,
     lines: Vec<RadargramId>,
     observations: Vec<Observation>,
     unit: Option<Unit>,
@@ -293,14 +414,25 @@ fn gather(
 ) -> Result<Gathered, ApiError> {
     let catalog = state.catalog();
     let (entries, _) = MergeScope::Catalog.listed_entries(&catalog);
-    let mut gathered = Gathered::default();
+    let mut radargrams = Vec::new();
     for entry in entries {
         if wanted.is_some_and(|wanted| !wanted.contains(&entry.radargram_id)) {
             continue;
         }
         let path = entry_path(state, entry)?;
         let geometry = source::read_geometry(&path).or_internal("radargram_read_failed")?;
-        let grid = level2::grid(&geometry, level2::Spacing::ArcLength(SPACING))
+        radargrams.push((entry, geometry));
+    }
+    let length: f64 = radargrams
+        .iter()
+        .filter_map(|(_, g)| Some(g.distance.last()? - g.distance.first()?))
+        .sum();
+    let mut gathered = Gathered {
+        spacing: (length / WANTED_VALUES).clamp(LEAST_SPACING, SPACING),
+        ..Gathered::default()
+    };
+    for (entry, geometry) in radargrams {
+        let grid = level2::grid(&geometry, level2::Spacing::ArcLength(gathered.spacing))
             .map_err(|e| ApiError::bad_request("level2_failed", e.to_string()))?
             .unwrap_or_default();
         let Some((unit, values)) =
@@ -507,6 +639,12 @@ pub struct Interpolated {
     /// The projected CRS of the grid.
     crs: String,
     grid: interpolate::Grid,
+    /// The cells that suit the surface, whether they were used or not.
+    resolution: interpolate::Resolution,
+    /// How far from a line the lines still say much, in metres.
+    suggested_distance: f64,
+    /// How much of the surface is further than that from any line, 0 to 1.
+    far: f64,
     picture: Picture,
     /// The method used, and how far off each was on lines it was not shown,
     /// best first. Empty when there is too little to leave any out.
@@ -709,6 +847,9 @@ fn metadata(worked: &Worked) -> Vec<(&'static str, String)> {
         ),
         ("RIDAL_CREATED", crate::datetime::now_rfc3339()),
     ];
+    if let Some(domain) = &worked.domain {
+        items.push(("RIDAL_DOMAIN", domain.clone()));
+    }
     if let Some(score) = surface.scores.iter().find(|s| s.method == surface.method) {
         items.push(("RIDAL_CROSS_VALIDATION_RMSE", format!("{:.4}", score.rmse)));
     }
@@ -732,7 +873,7 @@ fn view(worked: &Worked) -> Result<Interpolated, ApiError> {
     let surface = &worked.surface;
     // Everything to be drawn is turned into degrees in one go.
     let mut places: Vec<Xy> = Vec::new();
-    let thinned = observations::thin_to(&worked.observations, SPACING, MOST_DRAWN);
+    let thinned = observations::thin_to(&worked.observations, worked.spacing, MOST_DRAWN);
     places.extend(thinned.iter().map(|o| o.at));
     places.extend(surface.crossovers.iter().map(|c| c.at));
     places.extend(surface.edges.iter().flatten().map(|p| p.at));
@@ -806,8 +947,7 @@ fn view(worked: &Worked) -> Result<Interpolated, ApiError> {
     if n == 0 {
         return Err(ApiError::bad_request(
             "interpolation_failed",
-            "No cell of the grid is inside the polygons and within reach of a value. Choose \
-             smaller cells or a longer reach.",
+            "No cell of the grid is on the outline. Choose smaller cells.",
         ));
     }
     let empty: std::collections::BTreeSet<usize> = surface.empty.iter().copied().collect();
@@ -825,6 +965,9 @@ fn view(worked: &Worked) -> Result<Interpolated, ApiError> {
         unit: worked.unit,
         crs: format!("EPSG:{}", worked.epsg),
         grid: surface.grid,
+        resolution: surface.resolution,
+        suggested_distance: surface.suggested_distance,
+        far: surface.far,
         picture: picture(surface, &worked.crs)?,
         method: surface.method,
         scores: surface.scores.clone(),

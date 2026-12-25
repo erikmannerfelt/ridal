@@ -55,16 +55,30 @@ impl MeasurementError {
     /// Two values each off by `size` differ by `size * sqrt(2)`. With few
     /// crossovers the answer is drawn towards 5 % of the spread of the
     /// values, as if two more crossovers had said that; with none it is that.
+    ///
+    /// What 68.3 % of the differences are below stands in for their standard
+    /// deviation (Höhle and Höhle, 2009): it is the same when they are
+    /// normally distributed, and they are not. Somebody follows the wrong
+    /// reflector somewhere, and on Drønbreen the few places where that shows
+    /// made the root mean square four times what lines usually differ by.
     pub fn estimate(crossovers: &[Crossover], spread: f64) -> Self {
         const PRIOR_WEIGHT: f64 = 2.0;
         let prior = (0.05 * spread).powi(2);
-        let sum: f64 = crossovers
-            .iter()
-            .map(|c| c.difference().powi(2) / 2.0)
-            .sum();
+        let mut differences: Vec<f64> = crossovers.iter().map(|c| c.difference().abs()).collect();
+        differences.sort_by(f64::total_cmp);
+        let usual = match differences.len() {
+            0 => 0.0,
+            n => {
+                let at = 0.683 * (n - 1) as f64;
+                let (low, part) = (at as usize, at.fract());
+                let high = differences[(low + 1).min(n - 1)];
+                differences[low] + (high - differences[low]) * part
+            }
+        };
         let n = crossovers.len() as f64;
+        let measured = usual.powi(2) / 2.0;
         Self {
-            size: ((sum + PRIOR_WEIGHT * prior) / (n + PRIOR_WEIGHT)).sqrt(),
+            size: ((n * measured + PRIOR_WEIGHT * prior) / (n + PRIOR_WEIGHT)).sqrt(),
             crossovers: crossovers.len(),
         }
     }
@@ -258,6 +272,11 @@ mod tests {
         // One pair of lines that happens to agree does not make them exact.
         assert!(MeasurementError::estimate(&[crossing(0.0)], 40.0).size > 1.0);
         assert_eq!(MeasurementError::estimate(&[], 40.0).size, 2.0);
+        // A few where somebody followed the wrong reflector.
+        let mut some_wrong: Vec<_> = (0..90).map(|_| crossing(2.0)).collect();
+        some_wrong.extend((0..10).map(|_| crossing(50.0)));
+        let error = MeasurementError::estimate(&some_wrong, 40.0);
+        assert!((error.size - 1.42).abs() < 0.1, "{error:?}");
     }
 
     #[test]

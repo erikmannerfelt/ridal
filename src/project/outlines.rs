@@ -674,7 +674,7 @@ mod tests {
         assert_eq!(run("attributes[\"Long name\"] == \"x\"").unwrap(), [0]);
         for (filter, says) in [
             ("name = \"Drønbreen\"", "Compare with =="),
-            ("nam == \"Drønbreen\"", "no attribute 'nam'"),
+            ("title == \"Drønbreen\"", "no attribute 'title'"),
             ("n", "true or false"),
             ("loop { }", "cannot be read"),
         ] {

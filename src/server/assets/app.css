@@ -3356,6 +3356,20 @@ pre.steps-highlight {
   margin-top: 8px;
 }
 
+.interpolation-domain {
+  margin-top: 6px;
+}
+
+.interpolation-map.is-drawing {
+  cursor: crosshair;
+}
+
+/* A corner of the area drawn, to drag. */
+.interpolation-corner {
+  border: 2px solid var(--ui-act);
+  background: var(--ui-well);
+}
+
 .interpolation .ui-check {
   flex-wrap: nowrap;
 }

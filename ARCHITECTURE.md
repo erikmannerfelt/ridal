@@ -2418,6 +2418,23 @@ polygon: a neighbour is outside and not inside, which tells it from another
 year's outline of the same glacier in the same file. Polygons that share an edge
 are interpolated together. A part with no values is left empty.
 
+**The line error is a quantile, not a root mean square** (68.3 % of the absolute
+crossover differences). On Drønbreen 2022 the median difference is 1.3 m and a
+few crossings differ by up to 51 m; the root mean square made that 6.3 m, and the
+temperate ice was then 15 m off the 2025 survey where it is now 9 m off.
+
+**A domain cuts, and does nothing else** (`Within`). Outside it the values and
+the edge are used as before, so the surface does not change when a part of it is
+asked for. The alternative, clipping the outline, would have made the cut an edge
+of the glacier where the thickness is 0.
+
+**The recommended cell** (`Resolution`) holds the change from one cell to the
+next against the line error. Nothing else depends on the cell: the edge is
+sampled at a spacing of its own, so that choosing another only resamples. On
+Drønbreen it says 10 m. Scored against the published thickness of 2024, cells of
+5, 10 and 20 m are equally good (6.8 to 6.9 m) and 50 and 100 m are worse (7.3
+and 8.4 m).
+
 **The method is chosen by leaving out whole lines**, and levelling again without
 them. Leaving out single points would score every method as nearly perfect,
 since the next value along the line is a few metres away.

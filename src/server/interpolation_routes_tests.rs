@@ -176,3 +176,66 @@ async fn the_page_says_what_is_missing_and_the_file_is_a_tiff() {
     assert_eq!(file.status, StatusCode::OK, "{}", file.text);
     assert!(file.text.starts_with("II*"));
 }
+
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn a_surface_can_be_of_a_part_of_the_outline() {
+    let (_dir, app) = ready().await;
+    let op = sign_in(&app, "op").await;
+    let whole = interpolate(&app, &op, json!({"item": "bed_median"})).await;
+    let area = |answer: &super::test_support::Response| {
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+        answer.body["area"].as_f64().unwrap()
+    };
+    // The outline is of some 1.6 km by 2.2 km, and the radargram of 40 m.
+    assert!(area(&whole) > 3e6);
+    assert!(whole.body["resolution"]["cell"].as_f64().unwrap() > 0.0);
+    let near = json!({"item": "bed_median", "domain": {"kind": "near_lines", "distance": 200.0}});
+    let near = interpolate(&app, &op, near).await;
+    assert!((1.2e5..1.7e5).contains(&area(&near)), "{}", area(&near));
+
+    // About 230 m by 220 m, and the same as another outline of the project.
+    let ring = json!([
+        [14.995, 77.999],
+        [15.005, 77.999],
+        [15.005, 78.001],
+        [14.995, 78.001]
+    ]);
+    let drawn = json!({"item": "bed_median", "domain": {"kind": "drawn", "ring": ring}});
+    let drawn = interpolate(&app, &op, drawn).await;
+    assert!((4.5e4..6e4).contains(&area(&drawn)), "{}", area(&drawn));
+    let mut closed = ring.as_array().unwrap().clone();
+    closed.push(closed[0].clone());
+    let added = put(
+        &app,
+        "/api/v1/outlines/part?name=Part&filename=part.geojson",
+        &json!({"type": "Polygon", "coordinates": [closed]}),
+        Some(&op),
+    )
+    .await;
+    assert_eq!(added.status, StatusCode::OK, "{}", added.text);
+    let part = json!({"item": "bed_median", "domain": {"kind": "outline", "outline": "part"}});
+    assert_eq!(area(&interpolate(&app, &op, part).await), area(&drawn));
+
+    for (domain, code) in [
+        (
+            json!({"kind": "drawn", "ring": [[15.0, 78.0], [15.1, 78.0]]}),
+            "invalid_domain",
+        ),
+        (
+            json!({"kind": "near_lines", "distance": 0.0}),
+            "invalid_setting",
+        ),
+        (
+            json!({"kind": "outline", "outline": "none"}),
+            "no_such_outline",
+        ),
+        (
+            json!({"kind": "drawn", "ring": [[16.0, 78.0], [16.1, 78.0], [16.0, 78.1]]}),
+            "interpolation_failed",
+        ),
+    ] {
+        let refused = interpolate(&app, &op, json!({"item": "bed_median", "domain": domain})).await;
+        assert_eq!(refused.body["error"]["code"], code, "{}", refused.text);
+    }
+}

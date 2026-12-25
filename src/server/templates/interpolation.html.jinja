@@ -81,6 +81,43 @@
         </div>
       </section>
       <section class="ui-panel">
+        <h2 class="ui-panel__title">Part to interpolate</h2>
+        <div class="ui-panel__body">
+          <select id="domain" class="ui-input" aria-label="Part to interpolate">
+            <option value="">The whole outline</option>
+            <option value="near_lines">Near the lines</option>
+            <option value="drawn">Drawn on the map</option>
+            <option value="outline">Within another outline</option>
+          </select>
+          <div class="interpolation-domain" data-domain="near_lines" hidden>
+            <span class="ui-unit">Within <input type="number" id="distance" class="ui-input ui-input--short" min="0" step="any" aria-label="Distance from a line"> m of a line</span>
+          </div>
+          <div class="interpolation-domain" data-domain="drawn" hidden>
+            <p class="ui-hint" id="drawing" role="status"></p>
+            <button type="button" class="ui-link" id="draw">Draw again</button>
+          </div>
+          <div class="interpolation-domain" data-domain="outline" hidden>
+            <select id="domain-outline" class="ui-input" aria-label="The other outline"></select>
+          </div>
+        </div>
+      </section>
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">Resolution</h2>
+        <div class="ui-panel__body">
+          <select id="resolution" class="ui-input" aria-label="Size of a cell">
+            <option value="">Recommended</option>
+            {% for step in ["0.1", "0.25", "0.5", "1", "2.5", "5", "10", "20", "50", "100", "200", "500"] -%}
+            <option value="{{ step }}">{{ step }} m</option>
+            {% endfor -%}
+            <option value="other">Another size…</option>
+          </select>
+          <div class="interpolation-domain" id="other-cell" hidden>
+            <span class="ui-unit"><input type="number" id="cell" class="ui-input ui-input--short" min="0" step="any" aria-label="Size of a cell"> m</span>
+          </div>
+          <p class="ui-hint" id="resolution-why"></p>
+        </div>
+      </section>
+      <section class="ui-panel">
         <h2 class="ui-panel__title">At the edge of the outline</h2>
         <div class="ui-panel__body">
           <label class="ui-check"><input type="radio" name="edge" value="" checked> <span id="edge-auto">What suits the values</span></label>
@@ -103,8 +140,6 @@
           <details class="ui-more">
             <summary>Settings of the method</summary>
             <div class="ui-pairs">
-              <label for="cell">Cell size</label>
-              <span class="ui-unit"><input type="number" id="cell" class="ui-input ui-input--short" min="0" step="any"> m</span>
               <label for="error" title="How far off one line may be. 0 goes through every value.">Line error</label>
               <span class="ui-unit"><input type="number" id="error" class="ui-input ui-input--short" min="0" step="any"> <span data-unit></span></span>
               <label for="shape">Variogram</label>
@@ -120,8 +155,6 @@
               <span class="ui-unit"><input type="number" id="least" class="ui-input ui-input--short" step="any"> <span data-unit></span></span>
               <label for="greatest">Never above</label>
               <span class="ui-unit"><input type="number" id="greatest" class="ui-input ui-input--short" step="any"> <span data-unit></span></span>
-              <label for="reach" title="Leaves the surface empty further than this from any line">Only within</label>
-              <span class="ui-unit"><input type="number" id="reach" class="ui-input ui-input--short" min="0" step="any"> m of a line</span>
               <label class="ui-check ui-pairs__wide"><input type="checkbox" id="fill-holes"> <span>Interpolate across holes (nunataks)</span></label>
             </div>
             <p class="ui-hint">An empty box is worked out from the values, and shows what it came to.</p>

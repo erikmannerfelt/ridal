@@ -42,6 +42,39 @@ A polygon of several parts is interpolated part by part, and a part that nobody
 has measured is left empty rather than guessed. Holes, such as nunataks, are left out
 of the map, and their edge counts as an edge of the glacier.
 
+## Interpolating a part of it
+
+A survey often covers only a part of a glacier, and what is far from every line
+is little known. **Part to interpolate** says where the surface is wanted:
+
+Near the lines
+: Within a distance of a line. The distance suggested is about where the lines
+  stop saying much, from the variogram.
+
+Drawn on the map
+: An area drawn by clicking its corners, which can then be dragged. It is kept
+  in the browser it was drawn in.
+
+Within another outline
+: The polygons of another outline of the project, for an area that is to be
+  shared or was made in QGIS.
+
+This only cuts the surface to shape. Lines outside the part are still used, and
+the edge of the glacier still counts, so the values are the same as in a surface
+of the whole outline. The page says so when much of a surface is far from any
+line.
+
+## Resolution
+
+The size of a cell is recommended as one of 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20,
+50, 100, 200 or 500 m, and any other can be chosen under **Resolution**.
+
+The recommendation is the coarsest cell in which the surface changes by less,
+from one cell to the next, than a line may be off by, but not finer than a
+fortieth of the distance between the lines. Larger cells round away something
+that was measured. Smaller ones look smoother and tell no more, since between
+the lines everything is interpolated anyway.
+
 ## What is known at the edge
 
 The value is 0
@@ -65,7 +98,9 @@ Two radargrams that cross rarely agree exactly, and an interpolation that goes
 through both leaves a step or a spike there. Ridal takes both to be imperfect:
 the difference is split between the two lines and fades out along each, before
 anything is interpolated. How far off a line usually is, is estimated from all
-the crossings, and can be given as **Line error**. A line error of 0 goes
+the crossings, and can be given as **Line error**. The estimate is of what lines
+usually differ by, so that a few places where someone followed the wrong
+reflector do not decide it. A line error of 0 goes
 through every value as it is.
 
 ## Methods
