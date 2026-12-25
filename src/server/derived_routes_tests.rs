@@ -1640,3 +1640,49 @@ async fn the_catalog_count_is_singular_for_one() {
     let squashed = page.text.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(squashed.contains("1 contributor (1 line)"), "{}", page.text);
 }
+
+/// A released item is the consensus wherever it is read. The points export
+/// evaluated every item over the caller's own picks.
+#[tokio::test]
+#[serial_test::serial(netcdf)]
+async fn points_of_a_released_item_are_the_consensus() {
+    let hash = password_hash();
+    let (_dir, app) = app_with_picks(
+        vec![
+            activated("alice", Role::Picker, DownloadScope::Derived, &hash),
+            activated("bob", Role::Picker, DownloadScope::Derived, &hash),
+            activated("erik", Role::Admin, DownloadScope::All, &hash),
+        ],
+        &[("alice", 2.0), ("bob", 4.0)],
+    );
+    let admin = sign_in(&app, "erik").await;
+    let alice = sign_in(&app, "alice").await;
+    let saved = put(
+        &app,
+        "/api/v1/derived",
+        &derived_set(json!([
+            released_item("consensus", "median(bed)"),
+            item("own", "median(bed)", json!("project")),
+        ])),
+        Some(&admin),
+    )
+    .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+
+    for url in [
+        format!("/api/v1/datasets/{RADARGRAM}/derived/level2?format=csv"),
+        "/api/v1/catalog/level2?format=csv&derived=true".to_string(),
+    ] {
+        let points = get(&app, &url, Some(&alice)).await;
+        assert_eq!(points.status, StatusCode::OK, "{url}: {}", points.text);
+        let mut lines = points.text.lines();
+        let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let first: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let value = |column: &str| -> f64 {
+            let at = header.iter().position(|c| *c == column).unwrap();
+            first[at].parse().unwrap()
+        };
+        assert!((value("consensus_m") - depth(3.0)).abs() < 1e-6, "{url}");
+        assert!((value("own_m") - depth(2.0)).abs() < 1e-6, "{url}");
+    }
+}
