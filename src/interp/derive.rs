@@ -1468,10 +1468,15 @@ fn axis_invert(axis: &[f64], value: f64) -> f64 {
 }
 
 /// Convert a sample index into `unit`.
+///
+/// An expression without a unit is given its layers in metres, the default
+/// everywhere else and what an attribute it divides by a layer is most likely
+/// in. They used to be sample numbers, which made `temperate / thickness` a
+/// length divided by an index.
 pub fn sample_to_unit(sample: f64, unit: Unit, geometry: &RadargramGeometry) -> f64 {
     match unit {
-        Unit::Samples | Unit::Dimensionless => sample,
-        Unit::Meters => axis_at(&geometry.depth, sample),
+        Unit::Samples => sample,
+        Unit::Meters | Unit::Dimensionless => axis_at(&geometry.depth, sample),
         Unit::Nanoseconds => axis_at(&geometry.twtt, sample),
     }
 }
@@ -1480,8 +1485,8 @@ pub fn sample_to_unit(sample: f64, unit: Unit, geometry: &RadargramGeometry) -> 
 /// [`sample_to_unit`]).
 pub fn unit_to_sample(value: f64, unit: Unit, geometry: &RadargramGeometry) -> f64 {
     match unit {
-        Unit::Samples | Unit::Dimensionless => value,
-        Unit::Meters => axis_invert(&geometry.depth, value),
+        Unit::Samples => value,
+        Unit::Meters | Unit::Dimensionless => axis_invert(&geometry.depth, value),
         Unit::Nanoseconds => axis_invert(&geometry.twtt, value),
     }
 }
