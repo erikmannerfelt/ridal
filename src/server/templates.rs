@@ -79,6 +79,11 @@ pub fn environment() -> Environment<'static> {
     )
     .expect("processing template must parse");
     env.add_template(
+        "interpolation.html.jinja",
+        include_str!("templates/interpolation.html.jinja"),
+    )
+    .expect("interpolation template must parse");
+    env.add_template(
         "ingest.html.jinja",
         include_str!("templates/ingest.html.jinja"),
     )
@@ -131,6 +136,7 @@ mod tests {
             "viewer.html.jinja",
             "layers.html.jinja",
             "processing.html.jinja",
+            "interpolation.html.jinja",
             "ingest.html.jinja",
             "settings.html.jinja",
             "login.html.jinja",
@@ -209,6 +215,10 @@ mod tests {
             (
                 "processing.html.jinja",
                 include_str!("templates/processing.html.jinja"),
+            ),
+            (
+                "interpolation.html.jinja",
+                include_str!("templates/interpolation.html.jinja"),
             ),
             (
                 "ingest.html.jinja",

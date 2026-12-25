@@ -317,6 +317,22 @@ archived one once the radargram is back.
 :::{http-endpoints} Derived items
 :::
 
+## Interpolation
+
+A derived item as a surface within an **outline**. An outline is a file of
+polygons kept by the project; it is sent as the body of a `PUT`, as a
+GeoPackage, GeoJSON or a zipped Shapefile, and kept in WGS84. Only polygons
+within 5 km of a radargram are kept, so a whole glacier inventory can be sent.
+
+Nothing that is interpolated is stored. Both endpoints take the same settings
+and work the surface out anew: `POST /api/v1/interpolation` answers with what
+the page shows, and `POST /api/v1/interpolation/geotiff` with the file. A
+setting that is left out is worked out from the values, and the answer says
+what it came to.
+
+:::{http-endpoints} Interpolation
+:::
+
 ## Level 2 points
 
 Exports of picked or derived layers as points with coordinates and depths.

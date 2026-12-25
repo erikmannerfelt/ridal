@@ -18,6 +18,8 @@ my_survey/
       layers.json                 the project's layers
     derived/
       derived.json                derived items
+    outlines/
+      <outline>.json              polygons to interpolate within
     preferences/
       <user>.json                 one person's display preferences
     notes/

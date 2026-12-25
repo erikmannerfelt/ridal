@@ -40,6 +40,8 @@ mod sidecar;
 mod site;
 mod source;
 #[cfg(feature = "server")]
+mod spatial;
+#[cfg(feature = "server")]
 mod survey;
 mod tools;
 mod user_metadata;

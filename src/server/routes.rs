@@ -1858,6 +1858,34 @@ pub async fn processing_page(
     Ok(Html(html))
 }
 
+/// Interpolating a derived item between the radargrams, within an outline.
+/// What there is to choose from comes from the API, as on the processing
+/// page.
+pub async fn interpolation_page(
+    State(state): State<Arc<AppState>>,
+    caller: Caller,
+    Query(query): Query<ProfileQuery>,
+) -> Result<impl IntoResponse, PageError> {
+    let active_profile = resolve_profile(&state, &caller, query.profile);
+    lookup_profile(&state, &caller, &active_profile).map_err(PageError)?;
+    let env = templates::environment();
+    let tmpl = env
+        .get_template("interpolation.html.jinja")
+        .expect("interpolation template is always registered");
+    let html = tmpl
+        .render(minijinja::context! {
+            project => state.project.is_some(),
+            // Adding and deleting outlines.
+            writable => caller.may(crate::project::roles::Role::Operator),
+            can_interpolate =>
+                caller.may_download(crate::project::roles::DownloadScope::Results),
+            active_profile => active_profile,
+            ..map_page_context(&state, &caller),
+        })
+        .map_err(|e| PageError(ApiError::internal("template_error", e.to_string())))?;
+    Ok(Html(html))
+}
+
 /// Adding raw data in bulk (#382 phase 7): many recordings planned into
 /// radargrams, named, and created. Everything on it comes from the API, as
 /// on the processing page.

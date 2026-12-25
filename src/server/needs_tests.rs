@@ -60,6 +60,7 @@ const PARAMETERS: &[(&str, &str)] = &[
     ("item", "bed_median"),
     ("name", "viewer-none"),
     ("thread", "radargram:line-01"),
+    ("outline", "glacier"),
 ];
 
 /// What a [`Case`] can build its requests from.
@@ -531,6 +532,53 @@ fn derived_item() -> Vec<Step> {
     steps
 }
 
+/// A square of 2 km around [`RADARGRAM`].
+fn outline_body(_: &Fixture, _: &[Value]) -> Payload {
+    Payload::File(
+        json!({"type": "Polygon", "coordinates": [[
+            [14.97, 71.99], [15.03, 71.99], [15.03, 72.01], [14.97, 72.01], [14.97, 71.99],
+        ]]})
+        .to_string()
+        .into_bytes(),
+    )
+}
+
+/// `glacier`, an outline around [`RADARGRAM`].
+fn outline() -> Vec<Step> {
+    vec![send_as_admin(
+        "PUT",
+        "/api/v1/projects/{key}/outlines/{outline}?name=Glacier&filename=a.geojson",
+        outline_body,
+    )]
+}
+
+/// [`outline`], and picks and a derived item to interpolate within it. The
+/// item is released, so that a viewer, who has no picks, has values as well.
+fn interpolable() -> Vec<Step> {
+    let mut steps = layers();
+    steps.push(send_as_admin(
+        "PUT",
+        "/api/v1/projects/{key}/derived",
+        |_, _| {
+            derived_set(json!([{
+                "id": "bed_median", "name": "Bed", "expression": "median(bed)",
+                "unit": "meters", "scope": "project", "audience": "released",
+            }]))
+        },
+    ));
+    steps.extend(interpreted());
+    steps.extend(outline());
+    steps
+}
+
+/// The picks are of 25 m, so the cells are small and the range is given.
+fn interpolation() -> Value {
+    json!({
+        "item": "bed_median", "outline": "glacier", "edge": {"kind": "limit"},
+        "method": "kriging", "cell": 50.0, "range": 500.0,
+    })
+}
+
 fn archived_project() -> Vec<Step> {
     vec![send_as_admin(
         "POST",
@@ -856,6 +904,19 @@ const CASES: &[Case] = &[
         .setup(layers)
         .body(|_, _| Payload::Json(json!({"expression": "median(bed)"}))),
     Case::new("download_derived").setup(derived_item),
+    // Interpolation.
+    Case::new("list_outlines").setup(outline),
+    Case::new("get_outline").setup(outline),
+    Case::new("put_outline")
+        .query("name=Glacier&filename=a.geojson")
+        .body(outline_body),
+    Case::new("delete_outline").setup(outline),
+    Case::new("interpolate_item")
+        .setup(interpolable)
+        .body(|_, _| Payload::Json(interpolation())),
+    Case::new("interpolate_geotiff")
+        .setup(interpolable)
+        .body(|_, _| Payload::Json(json!({"settings": interpolation()}))),
     // Level 2 points.
     Case::new("interpretation_level2").setup(interpreted),
     Case::new("derived_level2").setup(derived_item),
@@ -1054,7 +1115,7 @@ fn write_radargram(path: &StdPath, radargram_id: &str, processed: &str) {
             "easting",
             (0..N_TRACES).map(|i| 500_000.0 + i as f64).collect(),
         ),
-        ("northing", vec![8_000_000.0; N_TRACES]),
+        ("northing", vec![7_988_932.5; N_TRACES]),
         ("time", (0..N_TRACES).map(|i| i as f64 * 0.1).collect()),
         (
             "elevation",

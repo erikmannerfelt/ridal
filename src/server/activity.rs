@@ -28,6 +28,8 @@ pub enum RenderKind {
     Trace,
     /// A merged level 2 download of a group or the catalog.
     Level2,
+    /// An interpolated surface.
+    Interpolation,
 }
 
 impl RenderKind {
@@ -38,6 +40,7 @@ impl RenderKind {
             Self::Figure => "figure",
             Self::Trace => "trace",
             Self::Level2 => "level2",
+            Self::Interpolation => "interpolation",
         }
     }
 }
@@ -48,7 +51,8 @@ pub struct RunningRender {
     pub kind: RenderKind,
     pub project: ProjectKey,
     /// What it renders: a radargram's id, `draft N` for processing job
-    /// `N`'s draft, or `group G` or `catalog` for a merged level 2 export.
+    /// `N`'s draft, `group G` or `catalog` for a merged level 2 export, or
+    /// `outline O` for an interpolation within it.
     pub target: String,
     /// Since it took its render permit, in seconds.
     pub seconds: f64,

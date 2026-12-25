@@ -1,0 +1,159 @@
+{% extends "base.html.jinja" %}
+{% macro icon(path) %}<svg class="ui-icon" viewBox="0 0 18 18" aria-hidden="true"><path d="{{ path }}"/></svg>{% endmacro %}
+{% block title %}Interpolation - Ridal{% endblock %}
+{% block crumb %} / Interpolation{% endblock %}
+{% block help %}
+        <a href="{{ docs_base|safe }}reference/expressions.html" target="_blank" rel="noopener">Expressions of derived items</a>
+{% endblock %}
+{% block page %}
+{% if not project or not can_interpolate %}
+  <div class="ui-main">
+    <main class="ui-well ui-well--form">
+      <h1 class="ui-title">Interpolation</h1>
+      <p class="ui-message ui-message--warning">
+        {% if not project %}
+        This catalog is not a Ridal project, so it has nothing to interpolate.
+        Run <code>ridal project init</code> in the directory being served and
+        restart.
+        {% else %}
+        Interpolating needs the download scope <code>results</code> or above.
+        An administrator of the project can give it to you.
+        {% endif %}
+      </p>
+    </main>
+  </div>
+{% else %}
+  <div class="ui-toolbar">
+    <span class="ui-choice" role="group" aria-label="What the map shows" id="shown">
+      <button type="button" value="values" aria-pressed="true">Values</button>
+      <button type="button" value="uncertainty" aria-pressed="false">Uncertainty</button>
+    </span>
+    <label class="ui-check"><input type="checkbox" id="show-lines" checked autocomplete="off"> Measured values</label>
+    <label class="ui-check"><input type="checkbox" id="show-meetings" checked autocomplete="off"> Where lines meet</label>
+    <label class="ui-range interpolation-opacity" title="How much of the map shows through">Opacity
+      <input type="range" id="opacity" min="0" max="100" value="85" autocomplete="off"></label>
+    <span class="ui-push"></span>
+    <button type="button" class="ui-button" id="download-uncertainty" disabled>Download uncertainty</button>
+    <button type="button" class="ui-button ui-button--main" id="download" disabled>{{ icon("M9 3v9M5 8l4 4 4-4M3 15h12") }}<span>Download GeoTIFF</span></button>
+  </div>
+  {#- `autocomplete="off"`: a browser that puts back the last choices on a
+      reload would show ones that nothing on the page follows (#438). -#}
+  <div class="ui-main ui-main--both interpolation">
+    <form class="ui-dock" id="settings" autocomplete="off" aria-label="Settings" data-tab="settings">
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">Values</h2>
+        <div class="ui-panel__body">
+          <label class="ui-field"><span class="ui-label">Interpolate</span>
+            <select id="item" class="ui-input"></select></label>
+          <div class="ui-field" id="own-expression" hidden>
+            <label class="ui-label" for="expression">Expression</label>
+            <textarea id="expression" class="ui-input ui-input--code" rows="3" spellcheck="false" placeholder="median(bed)"></textarea>
+            <select id="unit" class="ui-input" aria-label="Unit">
+              <option value="meters">in metres</option>
+              <option value="dimensionless">without a unit</option>
+              <option value="nanoseconds">in nanoseconds</option>
+            </select>
+          </div>
+          <details class="ui-more" id="radargrams">
+            <summary>Radargrams: all</summary>
+            <div id="radargram-list"></div>
+          </details>
+        </div>
+      </section>
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">Outline</h2>
+        <div class="ui-panel__body">
+          <select id="outline" class="ui-input" aria-label="Outline"></select>
+          <p class="ui-hint" id="chosen-polygons"></p>
+          {% if writable %}
+          <div class="ui-actions">
+            <button type="button" class="ui-link" id="add-outline">Add from a file…</button>
+            <button type="button" class="ui-link ui-link--danger" id="delete-outline" hidden>Delete</button>
+          </div>
+          <input type="file" id="outline-file" hidden accept=".gpkg,.geojson,.json,.zip">
+          {% endif %}
+          <details class="ui-more">
+            <summary>Choose polygons by attribute</summary>
+            <input id="filter" class="ui-input ui-input--code" spellcheck="false" aria-label="Filter"
+                   placeholder='name == "Drønbreen"'>
+            <p class="ui-hint" id="attributes"></p>
+          </details>
+        </div>
+      </section>
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">At the edge of the outline</h2>
+        <div class="ui-panel__body">
+          <label class="ui-check"><input type="radio" name="edge" value="" checked> <span id="edge-auto">What suits the values</span></label>
+          <label class="ui-check"><input type="radio" name="edge" value="value">
+            <span class="ui-unit">The value is <input type="number" id="edge-value" class="ui-input ui-input--short" value="0" step="any" aria-label="Value at the edge"></span></label>
+          <label class="ui-check"><input type="radio" name="edge" value="limit"> <span>The surface only ends there</span></label>
+          <label class="ui-check"><input type="checkbox" id="open-divides" checked> <span>Not where another polygon continues</span></label>
+          <p class="ui-hint">Ice divides are left open. On the map, a solid edge has a known value and a dashed one does not.</p>
+        </div>
+      </section>
+      <section class="ui-panel">
+        <h2 class="ui-panel__title">Method</h2>
+        <div class="ui-panel__body">
+          <select id="method" class="ui-input" aria-label="Method">
+            <option value="">The best predictor</option>
+            <option value="kriging">Kriging</option>
+            <option value="kriging_edge_trend">Kriging, thicker away from the edge</option>
+            <option value="spline">Smooth spline</option>
+          </select>
+          <details class="ui-more">
+            <summary>Settings of the method</summary>
+            <div class="ui-pairs">
+              <label for="cell">Cell size</label>
+              <span class="ui-unit"><input type="number" id="cell" class="ui-input ui-input--short" min="0" step="any"> m</span>
+              <label for="error" title="How far off one line may be. 0 goes through every value.">Line error</label>
+              <span class="ui-unit"><input type="number" id="error" class="ui-input ui-input--short" min="0" step="any"> <span data-unit></span></span>
+              <label for="shape">Variogram</label>
+              <select id="shape" class="ui-input">
+                <option value="matern">Matérn (smooth)</option>
+                <option value="gaussian">Gaussian (smoothest)</option>
+                <option value="spherical">Spherical</option>
+                <option value="exponential">Exponential (rough)</option>
+              </select>
+              <label for="range" title="How far apart two places have nothing to do with each other">Range</label>
+              <span class="ui-unit"><input type="number" id="range" class="ui-input ui-input--short" min="0" step="any"> m</span>
+              <label for="least">Never below</label>
+              <span class="ui-unit"><input type="number" id="least" class="ui-input ui-input--short" step="any"> <span data-unit></span></span>
+              <label for="greatest">Never above</label>
+              <span class="ui-unit"><input type="number" id="greatest" class="ui-input ui-input--short" step="any"> <span data-unit></span></span>
+              <label for="reach" title="Leaves the surface empty further than this from any line">Only within</label>
+              <span class="ui-unit"><input type="number" id="reach" class="ui-input ui-input--short" min="0" step="any"> m of a line</span>
+              <label class="ui-check ui-pairs__wide"><input type="checkbox" id="fill-holes"> <span>Interpolate across holes (nunataks)</span></label>
+            </div>
+            <p class="ui-hint">An empty box is worked out from the values, and shows what it came to.</p>
+          </details>
+        </div>
+      </section>
+    </form>
+    <nav class="ui-tabs ui-narrow" role="tablist" aria-label="Panels" data-tabs>
+      <button type="button" role="tab" value="map">Map</button>
+      <button type="button" role="tab" value="settings">Settings</button>
+      <button type="button" role="tab" value="result">Result</button>
+    </nav>
+    <main class="ui-well interpolation-middle" data-tab="map">
+      <h1 class="visually-hidden">Interpolation</h1>
+      <div id="interpolation-map" class="interpolation-map"></div>
+      <div id="problem" class="ui-message ui-message--warning interpolation-problem" role="alert" hidden></div>
+    </main>
+    <aside class="ui-dock" aria-label="The result" data-tab="result" id="result" data-writable="{% if writable %}true{% else %}false{% endif %}"></aside>
+  </div>
+{% endif %}
+{% endblock %}
+{% block bar %}
+{% if project and can_interpolate %}
+  <footer class="ui-status">
+    <span>Here <b id="here-value"></b></span>
+    <span>Uncertainty <b id="here-uncertainty"></b></span>
+    <span id="here-place"></span>
+    <span class="ui-push"></span>
+    <span id="working" role="status"></span>
+  </footer>
+{% endif %}
+{% endblock %}
+{% block extrascript %}
+{% if project and can_interpolate %}<script src="/static/interpolation.js"></script>{% endif %}
+{% endblock %}

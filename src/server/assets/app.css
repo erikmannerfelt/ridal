@@ -3322,3 +3322,116 @@ pre.steps-highlight {
   list-style: none;
   font-size: var(--text-sm);
 }
+
+/* ---------- interpolation ---------- */
+
+.interpolation-middle {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+}
+
+.interpolation-map {
+  /* Leaflet numbers its layers up to 1000; none of them is over the page. */
+  isolation: isolate;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Over the map, which stays as it was when a setting cannot be used. */
+.interpolation-problem {
+  position: absolute;
+  right: 12px;
+  bottom: 24px;
+  left: 12px;
+  max-width: 44rem;
+  margin: 0 auto;
+}
+
+.interpolation-opacity {
+  grid-template-columns: auto 110px;
+}
+
+.interpolation .ui-more {
+  margin-top: 8px;
+}
+
+.interpolation .ui-check {
+  flex-wrap: nowrap;
+}
+
+.interpolation .ui-number {
+  white-space: nowrap;
+}
+
+/* The left side is narrow, and these are a label, a number and its unit. */
+.interpolation .ui-pairs {
+  grid-template-columns: 78px minmax(0, 1fr);
+}
+
+.interpolation .ui-unit {
+  flex-wrap: wrap;
+}
+
+.interpolation .ui-input--short {
+  flex: none;
+  width: 72px;
+}
+
+/* Beside a radio button, whose own size it would otherwise take. */
+.interpolation .ui-check .ui-input {
+  width: 72px;
+  height: var(--ui-tap);
+}
+
+.interpolation .ui-more > :not(summary) {
+  margin-top: 6px;
+}
+
+#radargram-list {
+  max-height: 220px;
+  overflow: auto;
+}
+
+.interpolation-legend canvas {
+  display: block;
+  width: 100%;
+  height: 14px;
+}
+
+.interpolation-legend div {
+  display: flex;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.interpolation-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.interpolation-chart text {
+  fill: var(--ui-muted);
+  font-size: 10px;
+}
+
+.interpolation-chart line {
+  stroke: var(--ui-line);
+}
+
+.interpolation-chart circle {
+  fill: var(--ui-muted);
+}
+
+.interpolation-chart path {
+  fill: none;
+  stroke: var(--ui-act);
+  stroke-width: 2;
+}
+
+@media (max-width: 760px) {
+  .interpolation-middle {
+    min-height: 60svh;
+  }
+}

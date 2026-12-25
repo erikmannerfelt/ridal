@@ -90,6 +90,8 @@ pub mod layers;
 pub mod members;
 pub mod migrate;
 pub mod notes;
+#[cfg(feature = "server")]
+pub mod outlines;
 pub mod overlays;
 pub mod overrides;
 pub mod pick_summary;

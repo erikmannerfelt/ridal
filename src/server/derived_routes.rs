@@ -244,6 +244,125 @@ fn reduce_on(
     })
 }
 
+/// What to evaluate along radargrams for an interpolation: a stored item, or
+/// an expression that is not stored.
+pub(super) struct Along {
+    /// Only what the item is made of, so that nothing else is evaluated at
+    /// every position.
+    set: DerivedSet,
+    id: String,
+    audience: Audience,
+    pub name: String,
+    pub expression: String,
+}
+
+/// The item the caller may see with this id.
+pub(super) fn along_item(state: &AppState, caller: &Caller, id: &str) -> Result<Along, ApiError> {
+    let (set, _) = load_set(state)?;
+    let item = set
+        .visible_to(caller.display_name())
+        .into_iter()
+        .find(|item| item.id == id)
+        .cloned()
+        .ok_or_else(|| {
+            ApiError::not_found("no_such_item", format!("There is no derived item '{id}'."))
+        })?;
+    Ok(Along {
+        audience: item.audience,
+        name: item.name.clone(),
+        expression: item.expression.clone(),
+        set: only_for(set, id),
+        id: id.to_string(),
+    })
+}
+
+/// An expression that is not stored. As in a preview it is never released,
+/// whatever anyone asks for: see [`PreviewBody`].
+pub(super) fn along_expression(
+    state: &AppState,
+    expression: &str,
+    unit: derive::Unit,
+) -> Result<Along, ApiError> {
+    const ID: &str = "preview";
+    let (mut set, _) = load_set(state)?;
+    set.items.retain(|item| item.id != ID);
+    set.items.push(DerivedItem {
+        id: ID.to_string(),
+        name: expression.to_string(),
+        expression: expression.to_string(),
+        unit,
+        color: None,
+        show: false,
+        listed: true,
+        fill_to: None,
+        scope: Scope::Project,
+        audience: Audience::OwnPicks,
+        extra: Default::default(),
+    });
+    Ok(Along {
+        audience: Audience::OwnPicks,
+        name: expression.to_string(),
+        expression: expression.to_string(),
+        set: only_for(set, ID),
+        id: ID.to_string(),
+    })
+}
+
+/// `set` with nothing in it that `id` is not made of.
+fn only_for(mut set: DerivedSet, id: &str) -> DerivedSet {
+    let mut wanted = vec![id.to_string()];
+    let mut next = 0;
+    while next < wanted.len() {
+        for other in set.dependencies(&wanted[next].clone()) {
+            if !wanted.contains(&other) {
+                wanted.push(other);
+            }
+        }
+        next += 1;
+    }
+    set.items.retain(|item| wanted.contains(&item.id));
+    set
+}
+
+/// The values of `along` at each of `grid`'s fractional traces, over the
+/// picks the caller may see. A layer is in metres whatever it is written in.
+/// `None` when nobody has picked anything here that the caller may see.
+pub(super) fn values_along(
+    state: &AppState,
+    caller: &Caller,
+    along: &Along,
+    radargram: &crate::identity::RadargramId,
+    geometry: &RadargramGeometry,
+    grid: &[f64],
+) -> Result<Option<(derive::Unit, Vec<f64>)>, ApiError> {
+    let reduced = reduce_on(state, caller, radargram, geometry, along.audience, grid)?;
+    log_not_carried(radargram, &reduced.not_carried);
+    if reduced.picks.users.is_empty() {
+        return Ok(None);
+    }
+    let mut evaluation = along
+        .set
+        .evaluate(&reduced.picks, geometry)
+        .map_err(|e| ApiError::bad_request("invalid_expression", e.to_string()))?;
+    if let Some(error) = evaluation.failures.get(&along.id) {
+        return Err(ApiError::bad_request(
+            "invalid_expression",
+            error.to_string(),
+        ));
+    }
+    Ok(evaluation.results.remove(&along.id).map(|result| {
+        if result.kind != derive::Kind::Layer {
+            return (result.unit, result.values);
+        }
+        let metres = result
+            .values
+            .iter()
+            .map(|v| derive::convert_position(*v, result.unit, derive::Unit::Meters, geometry))
+            .collect();
+        (derive::Unit::Meters, metres)
+    }))
+}
+
 /// Log the items an export or download leaves out because they failed.
 fn log_failures(radargram: &crate::identity::RadargramId, evaluation: &derived::Evaluation) {
     for (id, error) in &evaluation.failures {

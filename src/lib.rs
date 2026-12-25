@@ -42,6 +42,8 @@ mod site;
 /// Windowed NetCDF reads for the renderer above. Moved out of `server`
 /// with it: a chunk of a radargram is not a server concept.
 mod source;
+#[cfg(feature = "server")]
+mod spatial;
 /// Typical trace spacing and survey speed, for the viewer's metadata
 /// panel (#412); only the server shows them.
 #[cfg(feature = "server")]

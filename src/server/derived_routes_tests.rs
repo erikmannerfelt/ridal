@@ -59,8 +59,8 @@ fn write_geometry_nc(path: &StdPath, radargram_id: &str) {
 
     for (name, values) in [
         ("distance", (0..40).map(|i| i as f64).collect::<Vec<_>>()),
-        ("easting", (0..40).map(|i| 400_000.0 + i as f64).collect()),
-        ("northing", (0..40).map(|_| 8_700_000.0).collect()),
+        ("easting", (0..40).map(|i| 500_000.0 + i as f64).collect()),
+        ("northing", (0..40).map(|_| 8_658_369.6).collect()),
         (
             "longitude",
             (0..40).map(|i| 15.0 + i as f64 * 1e-5).collect(),

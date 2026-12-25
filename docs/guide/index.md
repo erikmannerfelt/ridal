@@ -11,6 +11,7 @@ python-client
 processing
 gui
 interpretation
+interpolation
 rendering
 coordinates
 file-formats

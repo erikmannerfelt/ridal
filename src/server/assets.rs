@@ -139,6 +139,7 @@ embedded_asset!(process_js, "process.js", "text/javascript");
 embedded_asset!(radargram_edit_js, "radargram_edit.js", "text/javascript");
 embedded_asset!(processing_js, "processing.js", "text/javascript");
 embedded_asset!(ingest_js, "ingest.js", "text/javascript");
+embedded_asset!(interpolation_js, "interpolation.js", "text/javascript");
 embedded_asset!(settings_js, "settings.js", "text/javascript");
 embedded_asset!(site_js, "site.js", "text/javascript");
 embedded_asset!(login_js, "login.js", "text/javascript");
@@ -382,6 +383,7 @@ mod tests {
                 include_str!("assets/profile_editor.js"),
             ),
             ("layers.js", include_str!("assets/layers.js")),
+            ("interpolation.js", include_str!("assets/interpolation.js")),
             ("processing.js", include_str!("assets/processing.js")),
             ("settings.js", include_str!("assets/settings.js")),
             ("login.js", include_str!("assets/login.js")),

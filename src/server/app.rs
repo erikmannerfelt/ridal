@@ -1215,6 +1215,10 @@ pub fn static_router() -> Router {
         .route("/static/processing.js", get(super::assets::processing_js))
         .route("/static/ingest.js", get(super::assets::ingest_js))
         .route(
+            "/static/interpolation.js",
+            get(super::assets::interpolation_js),
+        )
+        .route(
             "/static/images/marker-icon.png",
             get(super::assets::marker_icon),
         )
@@ -1430,6 +1434,15 @@ pub(super) fn project_api() -> OpenApiRouter<std::sync::Arc<AppState>> {
         .routes(routes!(super::derived_routes::derived_level2))
         .routes(routes!(super::interp_routes::group_level2))
         .routes(routes!(super::interp_routes::catalog_level2))
+        // Interpolation.
+        .routes(routes!(super::outline_routes::list_outlines))
+        .routes(routes!(
+            super::outline_routes::get_outline,
+            super::outline_routes::put_outline,
+            super::outline_routes::delete_outline
+        ))
+        .routes(routes!(super::interpolation_routes::interpolate_item))
+        .routes(routes!(super::interpolation_routes::interpolate_geotiff))
 }
 
 /// Build the complete Axum application over `state`.
@@ -1440,6 +1453,7 @@ pub fn build_router(state: std::sync::Arc<AppState>) -> Router {
         .route("/api/v1/health", get(super::routes::health))
         .route("/layers", get(super::routes::layers_page))
         .route("/processing", get(super::routes::processing_page))
+        .route("/interpolation", get(super::routes::interpolation_page))
         .route("/ingest", get(super::routes::ingest_page))
         .route("/settings", get(super::routes::settings_page))
         .merge(Router::from(project_api()))

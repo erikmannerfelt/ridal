@@ -6420,6 +6420,174 @@
         }
       }
     },
+    "/api/v1/projects/{key}/interpolation": {
+      "parameters": [
+        {
+          "name": "key",
+          "in": "path",
+          "description": "The project's key. `ridal gui` serves its one project as `default`.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "Interpolate a derived item between the radargrams, within an outline. For\ndrawing on a map: the file is `POST /api/v1/interpolation/geotiff`.",
+        "operationId": "interpolate_item",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterpolationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The surface.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Interpolated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`invalid_expression`, `invalid_filter`, `invalid_setting`, `no_polygons` or `interpolation_failed`, with what to do about it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: sign in, or the project requires a login to read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's download scope is too low (`download_not_permitted`), or an API token's grant is below it (`token_limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`no_such_outline`, `no_such_item` or `nothing_to_interpolate`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "anyone",
+          "download": "results"
+        }
+      }
+    },
+    "/api/v1/projects/{key}/interpolation/geotiff": {
+      "parameters": [
+        {
+          "name": "key",
+          "in": "path",
+          "description": "The project's key. `ridal gui` serves its one project as `default`.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "The interpolated surface as a GeoTIFF: one band of 32-bit numbers in the\nCRS of the radargrams, with what it was made from in its metadata.",
+        "operationId": "interpolate_geotiff",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeotiffBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The file, as an attachment.",
+            "content": {
+              "image/tiff": {}
+            }
+          },
+          "400": {
+            "description": "As for `POST /api/v1/interpolation`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: sign in, or the project requires a login to read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's download scope is too low (`download_not_permitted`), or an API token's grant is below it (`token_limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "As for `POST /api/v1/interpolation`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "anyone",
+          "download": "results"
+        }
+      }
+    },
     "/api/v1/projects/{key}/interpretations": {
       "parameters": [
         {
@@ -8812,6 +8980,283 @@
         },
         "x-ridal-needs": {
           "who": "picker"
+        }
+      }
+    },
+    "/api/v1/projects/{key}/outlines": {
+      "parameters": [
+        {
+          "name": "key",
+          "in": "path",
+          "description": "The project's key. `ridal gui` serves its one project as `default`.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "Every outline, without its polygons.",
+        "operationId": "list_outlines",
+        "responses": {
+          "200": {
+            "description": "The outlines.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutlineList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: the project requires a login to read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "anyone"
+        }
+      }
+    },
+    "/api/v1/projects/{key}/outlines/{outline}": {
+      "parameters": [
+        {
+          "name": "key",
+          "in": "path",
+          "description": "The project's key. `ridal gui` serves its one project as `default`.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "outline",
+          "in": "path",
+          "description": "An outline, by id.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "One outline as GeoJSON in WGS84, with an `ETag`. Each feature's `id` is its\nnumber, which an interpolation chooses it by, and `ridal_layer` is the layer\nof the file it was in.",
+        "operationId": "get_outline",
+        "responses": {
+          "200": {
+            "description": "A GeoJSON FeatureCollection.",
+            "content": {
+              "application/geo+json": {}
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: the project requires a login to read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such outline.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "anyone"
+        }
+      },
+      "put": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "Add an outline, or replace one, from the file in the body: a GeoPackage, a\nGeoJSON file, or a Shapefile in a zip. Every polygon within 5 km of a\nradargram is kept, from every layer. Takes `If-Match`, and `If-None-Match: *`\nto only create.",
+        "operationId": "put_outline",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "description": "What to call the outline.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filename",
+            "in": "query",
+            "description": "What the file is called.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {}
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Added or replaced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutlineView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`outline_unreadable` or `name_required`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`authentication_required`: sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role is too low (`insufficient_role`), or the server is read-only (`read_only`), or the project is archived (`archived`), or an API token's grant is below it (`token_limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_project`: the server is serving files that are not a project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: the `If-Match` is not the current version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "`outline_too_large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "operator"
+        }
+      },
+      "delete": {
+        "tags": [
+          "Interpolation"
+        ],
+        "summary": "Delete an outline. Takes `If-Match`.",
+        "operationId": "delete_outline",
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "`authentication_required`: sign in first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role is too low (`insufficient_role`), or the server is read-only (`read_only`), or the project is archived (`archived`), or an API token's grant is below it (`token_limit`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such outline.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`not_a_project`: the server is serving files that are not a project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "`version_conflict`: the `If-Match` is not the current version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-ridal-needs": {
+          "who": "operator"
         }
       }
     },
@@ -14844,6 +15289,30 @@
         ],
         "description": "A draft as the API gives it."
       },
+      "DrawnLine": {
+        "type": "object",
+        "description": "One radargram's values, thinned to be drawn.",
+        "required": [
+          "radargram_id",
+          "values"
+        ],
+        "properties": {
+          "radargram_id": {
+            "$ref": "#/components/schemas/RadargramId"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "description": "Latitude, longitude and the value as measured."
+          }
+        }
+      },
       "Dropped": {
         "type": "object",
         "description": "A feature that could not be placed on the new revision.",
@@ -14869,6 +15338,71 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "Edge": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Nothing: it is only where the surface ends.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "limit"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The value is known there: 0 for the thickness of a glacier.",
+            "required": [
+              "value",
+              "kind"
+            ],
+            "properties": {
+              "value": {
+                "type": "number",
+                "format": "double"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "value"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "What the edge of the outline says about the value there."
+      },
+      "EdgeLine": {
+        "type": "object",
+        "description": "A line of the edge on the map.",
+        "required": [
+          "known",
+          "places"
+        ],
+        "properties": {
+          "known": {
+            "type": "boolean",
+            "description": "Whether the value is known there."
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "description": "Latitude and longitude of each place along it."
           }
         }
       },
@@ -16011,6 +16545,23 @@
         ],
         "description": "A GeoJSON geometry (SPEC §4.3). A geometry of a type not listed here is kept verbatim rather than rejected."
       },
+      "GeotiffBody": {
+        "type": "object",
+        "description": "The body of `POST /api/v1/interpolation/geotiff`.",
+        "required": [
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/InterpolationBody",
+            "description": "As in `POST /api/v1/interpolation`."
+          },
+          "uncertainty": {
+            "type": "boolean",
+            "description": "Write the uncertainty of the values and not the values."
+          }
+        }
+      },
       "GprinterpAxes": {
         "type": "object",
         "description": "`GET /api/v1/datasets/{radargram_id}/axes/gprinterp`.",
@@ -16059,6 +16610,41 @@
           "download": {
             "$ref": "#/components/schemas/DownloadScope",
             "description": "The widest download scope the token has here, under the same rule."
+          }
+        }
+      },
+      "Grid": {
+        "type": "object",
+        "description": "A grid of square cells, north up. Rows go south from the top.",
+        "required": [
+          "west",
+          "north",
+          "cell",
+          "columns",
+          "rows"
+        ],
+        "properties": {
+          "west": {
+            "type": "number",
+            "format": "double",
+            "description": "The west edge of the first column."
+          },
+          "north": {
+            "type": "number",
+            "format": "double",
+            "description": "The north edge of the first row."
+          },
+          "cell": {
+            "type": "number",
+            "format": "double"
+          },
+          "columns": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       },
@@ -16536,6 +17122,308 @@
             }
           }
         }
+      },
+      "Interpolated": {
+        "type": "object",
+        "description": "`POST /api/v1/interpolation`.",
+        "required": [
+          "name",
+          "unit",
+          "crs",
+          "grid",
+          "picture",
+          "method",
+          "scores",
+          "left_out_lines",
+          "variogram",
+          "error",
+          "meetings",
+          "least",
+          "greatest",
+          "lowest",
+          "highest",
+          "mean",
+          "area",
+          "polygons",
+          "empty_parts",
+          "used",
+          "outside",
+          "edges",
+          "lines"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What was interpolated."
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Unit"
+          },
+          "crs": {
+            "type": "string",
+            "description": "The projected CRS of the grid."
+          },
+          "grid": {
+            "$ref": "#/components/schemas/Grid"
+          },
+          "picture": {
+            "$ref": "#/components/schemas/Picture"
+          },
+          "method": {
+            "$ref": "#/components/schemas/Method",
+            "description": "The method used, and how far off each was on lines it was not shown,\nbest first. Empty when there is too little to leave any out."
+          },
+          "scores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Score"
+            }
+          },
+          "left_out_lines": {
+            "type": "boolean",
+            "description": "Whether `scores` left out whole radargrams, or parts of them for want of\nmore than two."
+          },
+          "variogram": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VariogramView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "$ref": "#/components/schemas/MeasurementError",
+            "description": "How far off one line may be, and the meetings that was estimated from."
+          },
+          "meetings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Meeting"
+            }
+          },
+          "least": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "What the values were kept within."
+          },
+          "greatest": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "lowest": {
+            "type": "number",
+            "format": "double",
+            "description": "The smallest and largest value of the surface."
+          },
+          "highest": {
+            "type": "number",
+            "format": "double"
+          },
+          "mean": {
+            "type": "number",
+            "format": "double",
+            "description": "The mean of the surface."
+          },
+          "area": {
+            "type": "number",
+            "format": "double",
+            "description": "The area of the surface in square metres."
+          },
+          "polygons": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "The numbers of the polygons that were used."
+          },
+          "empty_parts": {
+            "type": "integer",
+            "description": "Polygons, or parts of them, that nobody has a value on. They are left\nempty.",
+            "minimum": 0
+          },
+          "used": {
+            "type": "integer",
+            "description": "Values used, and those outside the polygons, which were not.",
+            "minimum": 0
+          },
+          "outside": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EdgeLine"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DrawnLine"
+            }
+          }
+        }
+      },
+      "InterpolationBody": {
+        "type": "object",
+        "description": "What to interpolate, within what, and how. Only `outline` and one of `item`\nand `expression` have to be there: everything else has a default that suits\nthe values.",
+        "required": [
+          "outline"
+        ],
+        "properties": {
+          "item": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A derived item, by id."
+          },
+          "expression": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An expression in the language of derived items, in place of `item`."
+          },
+          "unit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Unit",
+                "description": "The unit `expression` is written in. Default: metres."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "radargrams": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RadargramId"
+            },
+            "description": "The radargrams to use. Default: every listed one."
+          },
+          "outline": {
+            "$ref": "#/components/schemas/OutlineId",
+            "description": "The outline to interpolate within, by id."
+          },
+          "polygons": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "Which of its polygons, by number. Default: those with values on them."
+          },
+          "filter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An expression over the polygons' attributes, in place of `polygons`:\n`name == \"Drønbreen\"`, or `area_km2 > 5`."
+          },
+          "method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Method",
+                "description": "Default: the one that best predicts lines it was not shown."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shape": {
+            "$ref": "#/components/schemas/Shape",
+            "description": "The shape of the variogram. Default: `matern`."
+          },
+          "edge": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Edge",
+                "description": "What is known at the edge of the outline. Default: that the value is 0,\nor nothing for a value without a unit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_divides": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether nothing is known where another polygon of the outline is on the\nother side of the edge, as at an ice divide. Default: true."
+          },
+          "fill_holes": {
+            "type": "boolean",
+            "description": "Interpolate across holes rather than leaving them out."
+          },
+          "cell": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The size of a cell in metres. Default: one that suits the outline."
+          },
+          "error": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "How far off one line may be, in the unit of the values. Default:\nestimated from where lines meet. 0 goes through every value."
+          },
+          "range": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The distance in metres at which two places have nothing to do with\neach other. Default: fitted to the values."
+          },
+          "least": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The least value to give. Default: 0 when no value is below it."
+          },
+          "greatest": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "The greatest. Default: 1 when the values have no unit and are all from\n0 to 1."
+          },
+          "reach": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Leave out what is further than this from any value, in metres."
+          }
+        },
+        "additionalProperties": false
       },
       "InterpretationList": {
         "type": "object",
@@ -17350,6 +18238,58 @@
           }
         }
       },
+      "MeasurementError": {
+        "type": "object",
+        "description": "How far measurements are off, and how that is known.",
+        "required": [
+          "size",
+          "crossovers"
+        ],
+        "properties": {
+          "size": {
+            "type": "number",
+            "format": "double",
+            "description": "Standard deviation of one line's value at one place."
+          },
+          "crossovers": {
+            "type": "integer",
+            "description": "The crossovers it was estimated from. 0 when it is assumed, or given.",
+            "minimum": 0
+          }
+        }
+      },
+      "Meeting": {
+        "type": "object",
+        "description": "Where two passes met, and what each measured.",
+        "required": [
+          "place",
+          "radargram_ids",
+          "values"
+        ],
+        "properties": {
+          "place": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Latitude and longitude."
+          },
+          "radargram_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RadargramId"
+            }
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          }
+        }
+      },
       "MemberBody": {
         "type": "object",
         "description": "The body of `POST /api/v1/projects/{key}/members` and\n`…/members/invite`.",
@@ -17563,6 +18503,15 @@
             "format": "float"
           }
         }
+      },
+      "Method": {
+        "type": "string",
+        "description": "How values between the lines are worked out.",
+        "enum": [
+          "kriging",
+          "kriging_edge_trend",
+          "spline"
+        ]
       },
       "MovedInterpretation": {
         "type": "object",
@@ -17928,6 +18877,64 @@
         ],
         "description": "How one item of a batch ended, or where it is."
       },
+      "OutlineId": {
+        "type": "string"
+      },
+      "OutlineList": {
+        "type": "object",
+        "required": [
+          "outlines"
+        ],
+        "properties": {
+          "outlines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutlineView"
+            }
+          }
+        }
+      },
+      "OutlineView": {
+        "type": "object",
+        "description": "An uploaded outline, without its polygons.",
+        "required": [
+          "id",
+          "name",
+          "file",
+          "by",
+          "at",
+          "polygons",
+          "in_file"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/OutlineId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string",
+            "description": "What the uploaded file was called."
+          },
+          "by": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "polygons": {
+            "type": "integer",
+            "description": "How many polygons it has, a multipart one counted once.",
+            "minimum": 0
+          },
+          "in_file": {
+            "type": "integer",
+            "description": "How many the file had. The others were far from every radargram.",
+            "minimum": 0
+          }
+        }
+      },
       "OverriddenFields": {
         "type": "object",
         "description": "Which fields the project overrides.",
@@ -18135,6 +19142,46 @@
             "type": "integer",
             "description": "How many of their features were left out.",
             "minimum": 0
+          }
+        }
+      },
+      "Picture": {
+        "type": "object",
+        "description": "The surface as a picture for a web map: each pixel's value rather than its\ncolour.",
+        "required": [
+          "bounds",
+          "width",
+          "height",
+          "values",
+          "uncertainty"
+        ],
+        "properties": {
+          "bounds": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "description": "The south-west and north-east corner, each latitude and longitude. The\nrows between are evenly spaced in Web Mercator."
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "values": {
+            "type": "string",
+            "description": "32-bit little-endian floating point numbers by row from the north, in\nbase64. NaN where there is no surface."
+          },
+          "uncertainty": {
+            "type": "string",
+            "description": "The same of the uncertainty."
           }
         }
       },
@@ -20465,7 +21512,8 @@
           "overview",
           "figure",
           "trace",
-          "level2"
+          "level2",
+          "interpolation"
         ]
       },
       "RenderProfile": {
@@ -20935,7 +21983,7 @@
           },
           "target": {
             "type": "string",
-            "description": "What it renders: a radargram's id, `draft N` for processing job\n`N`'s draft, or `group G` or `catalog` for a merged level 2 export."
+            "description": "What it renders: a radargram's id, `draft N` for processing job\n`N`'s draft, `group G` or `catalog` for a merged level 2 export, or\n`outline O` for an interpolation within it."
           },
           "seconds": {
             "type": "number",
@@ -21202,6 +22250,30 @@
         ],
         "description": "Who may see and edit a derived item."
       },
+      "Score": {
+        "type": "object",
+        "description": "How far off a method is on lines it was not shown.",
+        "required": [
+          "method",
+          "rmse",
+          "bias"
+        ],
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/Method"
+          },
+          "rmse": {
+            "type": "number",
+            "format": "double",
+            "description": "Root mean square of what it was off by."
+          },
+          "bias": {
+            "type": "number",
+            "format": "double",
+            "description": "Mean of it: above 0 when it says too much."
+          }
+        }
+      },
       "SeenBody": {
         "type": "object",
         "description": "The body of `PUT /api/v1/notes/threads/{thread}/seen`.",
@@ -21383,10 +22455,12 @@
       },
       "Shape": {
         "type": "string",
-        "description": "What a place is.",
+        "description": "The shape of the variogram, from the roughest surface to the smoothest.",
         "enum": [
-          "point",
-          "extent"
+          "exponential",
+          "spherical",
+          "matern",
+          "gaussian"
         ]
       },
       "ShapeChange": {
@@ -22585,6 +23659,67 @@
           "expires_at": {
             "type": "string",
             "description": "When the upload is deleted if nothing more is sent to it, RFC 3339."
+          }
+        }
+      },
+      "VariogramBin": {
+        "type": "object",
+        "description": "How much values differ at about one distance: half the mean square.",
+        "required": [
+          "distance",
+          "semivariance",
+          "pairs"
+        ],
+        "properties": {
+          "distance": {
+            "type": "number",
+            "format": "double"
+          },
+          "semivariance": {
+            "type": "number",
+            "format": "double"
+          },
+          "pairs": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "VariogramView": {
+        "type": "object",
+        "description": "How values differ with distance, and the model of it.",
+        "required": [
+          "bins",
+          "sill",
+          "range",
+          "curve"
+        ],
+        "properties": {
+          "bins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VariogramBin"
+            }
+          },
+          "sill": {
+            "type": "number",
+            "format": "double"
+          },
+          "range": {
+            "type": "number",
+            "format": "double",
+            "description": "In metres."
+          },
+          "curve": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "format": "double"
+              }
+            },
+            "description": "The model, as pairs of a distance and a semivariance."
           }
         }
       }

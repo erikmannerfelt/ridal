@@ -2392,6 +2392,43 @@ A worked example — the layers, exclusivity group and seven expressions used
 to reproduce the Mannerfelt et al. (2026) consensus — is in
 `assets/examples/dronbreen-20250327-DAT_0066_A1_1/`.
 
+## Interpolation
+
+`src/spatial/` turns values along lines into a surface within polygons. It
+knows nothing of radargrams, picks or people; `server/interpolation_routes.rs`
+gathers those and is the only caller. Nothing it makes is stored.
+
+**Crossovers are levelled before kriging, not inside it.** Errors of radar lines
+are correlated along the line, and the textbook answer is to put that
+correlation in the kriging system. That was tried first: where two lines cross,
+the surface came out below both, and up to 25 m too thin even when the lines
+agreed, because the system explains part of the thickness itself as line error.
+`level.rs` therefore estimates each line's error from the crossings alone, which
+split the difference and let it fade out along the line, and the levelled lines
+are kriged with a small independent error. The correlated error is used only for
+the uncertainty.
+
+**The kriging is global**, with every observation in one system per glacier.
+A moving neighbourhood leaves steps where the neighbours change. The lines are
+thinned to keep the system small.
+
+**Edges.** A known value at the edge is a row of observations along the outline.
+Whether an edge is a divide is tested by stepping 10 m out of and into the
+polygon: a neighbour is outside and not inside, which tells it from another
+year's outline of the same glacier in the same file. Polygons that share an edge
+are interpolated together. A part with no values is left empty.
+
+**The method is chosen by leaving out whole lines**, and levelling again without
+them. Leaving out single points would score every method as nearly perfect,
+since the next value along the line is a few metres away.
+
+**Whose picks.** A stored item is evaluated for the caller under the item's own
+audience, as everywhere else. A free expression is always of the caller's own
+picks, or it would be a way round that. The scope is `results`.
+
+**Outlines** (`project/outlines.rs`) are kept in `ridal_data/outlines/` as WGS84
+polygons with their attributes, and not as the file that was sent.
+
 ## The layer panel, fills and the expression editor (#209)
 
 The viewer's controls for all of this live in `assets/panel.js`, which fills

@@ -78,6 +78,9 @@ pub mod ingest_routes;
 pub mod interp_routes;
 #[cfg(test)]
 mod interp_routes_tests;
+pub mod interpolation_routes;
+#[cfg(test)]
+mod interpolation_routes_tests;
 pub mod launch;
 pub mod lifecycle_routes;
 pub mod login_throttle;
@@ -89,6 +92,7 @@ pub mod notes_routes;
 #[cfg(test)]
 mod notes_routes_tests;
 pub mod openapi;
+pub mod outline_routes;
 pub mod overrides_routes;
 pub mod overview_cache;
 pub mod pick_routes;

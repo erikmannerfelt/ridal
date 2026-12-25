@@ -1,0 +1,1297 @@
+//! A surface through values along lines, within polygons.
+
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use super::dense::{Lu, Matrix};
+use super::level::level;
+use super::model::{
+    self, independent_error, shared_error, Covariance, MeasurementError, Shape, Variogram,
+};
+use super::observations::{self, Crossover, Observation};
+use super::outline::Polygon;
+use super::{distance, Xy};
+
+/// How values between the lines are worked out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "server", derive(utoipa::ToSchema))]
+pub enum Method {
+    /// Ordinary kriging: a constant mean, and a fitted variogram.
+    Kriging,
+    /// Kriging around a trend that grows with the square root of the
+    /// distance from the edge, as the thickness of a glacier does.
+    KrigingEdgeTrend,
+    /// A smoothed thin-plate spline: the least bent surface that passes the
+    /// measurements within their error.
+    Spline,
+}
+
+/// What the edge of the outline says about the value there.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind")]
+#[cfg_attr(feature = "server", derive(utoipa::ToSchema))]
+pub enum Edge {
+    /// Nothing: it is only where the surface ends.
+    Limit,
+    /// The value is known there: 0 for the thickness of a glacier.
+    Value { value: f64 },
+}
+
+/// What to do, in the units of the values and in metres.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settings {
+    /// `None` chooses the one that best predicts lines it was not shown.
+    pub method: Option<Method>,
+    pub shape: Shape,
+    pub edge: Edge,
+    /// Whether an edge with another polygon behind it has no known value.
+    pub open_divides: bool,
+    /// How far apart two polygons may be and still share an edge.
+    pub divide_tolerance: f64,
+    /// Whether holes are filled in rather than left out.
+    pub fill_holes: bool,
+    /// The size of a grid cell. `None` for one that suits the outline.
+    pub cell: Option<f64>,
+    /// How far off one line may be. `None` to estimate it from where lines
+    /// meet, and 0 to go through every value as it was measured.
+    pub error: Option<f64>,
+    /// `None` to fit it to the values.
+    pub range: Option<f64>,
+    /// `None` for what the values themselves keep to: see [`limits`].
+    pub least: Option<f64>,
+    pub greatest: Option<f64>,
+    /// Leave out what is further than this from any measurement.
+    pub reach: Option<f64>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            method: None,
+            shape: Shape::default(),
+            edge: Edge::Value { value: 0.0 },
+            open_divides: true,
+            divide_tolerance: 10.0,
+            fill_holes: false,
+            cell: None,
+            error: None,
+            range: None,
+            least: None,
+            greatest: None,
+            reach: None,
+        }
+    }
+}
+
+/// The most measurements one glacier's system is solved for. The time goes
+/// up with the cube of it, and thinning to it leaves lines of 30 km with a
+/// value every 25 m.
+const MOST_VALUES: usize = 1200;
+/// The most edge points beside them.
+const MOST_EDGE: usize = 350;
+/// The same for the smaller system that uncertainty and the comparison of
+/// methods come from.
+const MOST_VALUES_CHECK: usize = 350;
+const MOST_EDGE_CHECK: usize = 120;
+/// About how many cells an outline is given when nobody says.
+const WANTED_CELLS: f64 = 60_000.0;
+/// The most cells of any grid.
+pub const MOST_CELLS: usize = 4_000_000;
+
+/// A grid of square cells, north up. Rows go south from the top.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "server", derive(utoipa::ToSchema))]
+pub struct Grid {
+    /// The west edge of the first column.
+    pub west: f64,
+    /// The north edge of the first row.
+    pub north: f64,
+    pub cell: f64,
+    pub columns: usize,
+    pub rows: usize,
+}
+
+impl Grid {
+    fn around(polygons: &[&Polygon], cell: Option<f64>) -> Result<Self, Error> {
+        let mut low = [f64::INFINITY; 2];
+        let mut high = [f64::NEG_INFINITY; 2];
+        for polygon in polygons {
+            for axis in 0..2 {
+                low[axis] = low[axis].min(polygon.bounds[0][axis]);
+                high[axis] = high[axis].max(polygon.bounds[1][axis]);
+            }
+        }
+        let area = (high[0] - low[0]) * (high[1] - low[1]);
+        let cell = cell.unwrap_or_else(|| nice((area / WANTED_CELLS).sqrt()));
+        // On whole multiples of the cell, so that grids made on different
+        // days, of different glaciers, line up.
+        let west = (low[0] / cell).floor() * cell;
+        let north = (high[1] / cell).ceil() * cell;
+        let columns = ((high[0] - west) / cell).ceil().max(1.0);
+        let rows = ((north - low[1]) / cell).ceil().max(1.0);
+        if columns * rows > MOST_CELLS as f64 {
+            return Err(Error::TooManyCells {
+                cells: columns * rows,
+            });
+        }
+        Ok(Self {
+            west,
+            north,
+            cell,
+            columns: columns as usize,
+            rows: rows as usize,
+        })
+    }
+
+    /// The middle of a cell.
+    pub fn center(&self, column: usize, row: usize) -> Xy {
+        [
+            self.west + (column as f64 + 0.5) * self.cell,
+            self.north - (row as f64 + 0.5) * self.cell,
+        ]
+    }
+
+    /// The value at a place, between the middles of the cells around it, or
+    /// of the one it is in where not all of those have one.
+    pub fn sample(&self, values: &[f32], at: Xy) -> f32 {
+        let x = (at[0] - self.west) / self.cell;
+        let y = (self.north - at[1]) / self.cell;
+        if x < 0.0 || y < 0.0 || x >= self.columns as f64 || y >= self.rows as f64 {
+            return f32::NAN;
+        }
+        let nearest = values[y as usize * self.columns + x as usize];
+        if nearest.is_nan() {
+            return nearest;
+        }
+        let (x, y) = (x - 0.5, y - 0.5);
+        if x < 0.0 || y < 0.0 {
+            return nearest;
+        }
+        let (c, r) = (x as usize, y as usize);
+        if c + 1 >= self.columns || r + 1 >= self.rows {
+            return nearest;
+        }
+        let (s, t) = (x.fract() as f32, y.fract() as f32);
+        let i = r * self.columns + c;
+        let value = (values[i] * (1.0 - s) + values[i + 1] * s) * (1.0 - t)
+            + (values[i + self.columns] * (1.0 - s) + values[i + self.columns + 1] * s) * t;
+        if value.is_nan() {
+            nearest
+        } else {
+            value
+        }
+    }
+}
+
+/// 1, 2 or 5 times a power of ten, the nearest above.
+fn nice(size: f64) -> f64 {
+    let power = 10f64.powf(size.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|m| m * power)
+        .find(|v| *v >= size * 0.999)
+        .unwrap_or(10.0 * power)
+}
+
+/// Why there is no surface.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    NoPolygons,
+    /// No measurement is inside the outline.
+    NothingInside {
+        outside: usize,
+    },
+    TooManyCells {
+        cells: f64,
+    },
+    /// The equations have no answer, for the settings given.
+    Unsolvable,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::NoPolygons => write!(f, "There is no outline to interpolate within."),
+            Error::NothingInside { outside: 0 } => {
+                write!(f, "There are no values to interpolate.")
+            }
+            Error::NothingInside { outside } => write!(
+                f,
+                "None of the {outside} values is inside the outline. Choose the polygon that \
+                 the lines are on."
+            ),
+            Error::TooManyCells { cells } => write!(
+                f,
+                "That would be a grid of {:.0} million cells, and {} million is the most. \
+                 Choose larger cells.",
+                cells / 1e6,
+                MOST_CELLS / 1_000_000
+            ),
+            Error::Unsolvable => write!(
+                f,
+                "The surface cannot be solved for with these settings. Try another method, a \
+                 shorter range or a larger measurement error."
+            ),
+        }
+    }
+}
+
+/// How far off a method is on lines it was not shown.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[cfg_attr(feature = "server", derive(utoipa::ToSchema))]
+pub struct Score {
+    pub method: Method,
+    /// Root mean square of what it was off by.
+    pub rmse: f64,
+    /// Mean of it: above 0 when it says too much.
+    pub bias: f64,
+}
+
+/// The result.
+#[derive(Debug, Clone)]
+pub struct Surface {
+    pub grid: Grid,
+    /// By row from the north. NaN outside.
+    pub values: Vec<f32>,
+    /// One standard deviation of what the surface may be off by, as the
+    /// model sees it.
+    pub uncertainty: Vec<f32>,
+    pub method: Method,
+    pub shape: Shape,
+    /// Every method that could be tried, best first. Empty when there is too
+    /// little to leave any out.
+    pub scores: Vec<Score>,
+    /// Whether whole lines were left out for `scores`, or parts of lines
+    /// because there are fewer than three.
+    pub left_out_lines: bool,
+    pub variogram: Option<Variogram>,
+    pub error: MeasurementError,
+    pub crossovers: Vec<Crossover>,
+    /// What was kept to, after [`Settings::least`] and
+    /// [`Settings::greatest`] or what the values said.
+    pub least: Option<f64>,
+    pub greatest: Option<f64>,
+    /// Values inside and outside the outline.
+    pub used: usize,
+    pub outside: usize,
+    /// Which of the polygons have no value on them, and so no surface.
+    pub empty: Vec<usize>,
+    /// Whether the value at the edge was known, and whether not at divides.
+    pub known_edge: bool,
+    pub open_divides: bool,
+    /// Every edge point, by polygon, about a cell apart.
+    pub edges: Vec<Vec<super::outline::EdgePoint>>,
+}
+
+/// One glacier: polygons that share edges, and what was measured on them.
+struct Domain {
+    /// Levelled.
+    values: Vec<Observation>,
+    /// Where the value at the edge is known.
+    known_edge: Vec<Xy>,
+}
+
+/// Interpolate `observations`, in order along each line and about `spacing`
+/// apart, within the `chosen` ones of `polygons`.
+///
+/// The others are only looked at to tell which edges are shared.
+pub fn interpolate(
+    observations: &[Observation],
+    spacing: f64,
+    polygons: &[Polygon],
+    chosen: &[usize],
+    settings: &Settings,
+) -> Result<Surface, Error> {
+    if chosen.is_empty() {
+        return Err(Error::NoPolygons);
+    }
+    let filled: Vec<Polygon>;
+    let areas: Vec<&Polygon> = if settings.fill_holes {
+        filled = chosen.iter().map(|&i| polygons[i].filled()).collect();
+        filled.iter().collect()
+    } else {
+        chosen.iter().map(|&i| &polygons[i]).collect()
+    };
+    let grid = Grid::around(&areas, settings.cell)?;
+
+    let edges: Vec<Vec<_>> = areas
+        .par_iter()
+        .enumerate()
+        .map(|(a, area)| {
+            let neighbours: Vec<(usize, &Polygon)> = polygons
+                .iter()
+                .enumerate()
+                .filter(|(i, other)| *i != chosen[a] && near(area, other, settings))
+                .collect();
+            area.edge_points(grid.cell, &neighbours, settings.divide_tolerance)
+        })
+        .collect();
+
+    // Which value is on which polygon. The first, should two overlap.
+    let on: Vec<Option<usize>> = observations
+        .par_iter()
+        .map(|o| areas.iter().position(|area| area.contains(o.at)))
+        .collect();
+    let used: Vec<Observation> = observations
+        .iter()
+        .zip(&on)
+        .filter(|(_, on)| on.is_some())
+        .map(|(o, _)| *o)
+        .collect();
+    let outside = observations.len() - used.len();
+    if used.is_empty() {
+        return Err(Error::NothingInside { outside });
+    }
+
+    let part_of = join(&edges, chosen);
+    let parts = part_of.iter().max().map_or(0, |m| m + 1);
+    let mut domains: Vec<Domain> = (0..parts)
+        .map(|_| Domain {
+            values: Vec::new(),
+            known_edge: Vec::new(),
+        })
+        .collect();
+    if let Edge::Value { .. } = settings.edge {
+        for (a, points) in edges.iter().enumerate() {
+            domains[part_of[a]].known_edge.extend(
+                points
+                    .iter()
+                    .filter(|p| !(settings.open_divides && p.neighbour.is_some()))
+                    .map(|p| p.at),
+            );
+        }
+    }
+    let crossovers = observations::crossovers(&used, spacing);
+    let levelled = |crossovers: &[Crossover], size: f64, length: f64| {
+        if settings.error == Some(0.0) {
+            used.clone()
+        } else {
+            level(&used, crossovers, size, length)
+        }
+    };
+    let spread = spread(&used);
+    // An error of exactly nothing cannot be solved for where two lines
+    // disagree, nor values that are all the same.
+    let largest = used.iter().map(|o| o.value.abs()).fold(0.0, f64::max);
+    let least_error = (spread * 1e-3).max(largest * 1e-6).max(1e-9);
+    let error = match settings.error {
+        Some(size) => MeasurementError {
+            size: size.max(least_error),
+            crossovers: 0,
+        },
+        None => {
+            let mut error = MeasurementError::estimate(&crossovers, spread);
+            error.size = error.size.max(least_error);
+            error
+        }
+    };
+    let (least, greatest) = limits(settings, &used);
+
+    // How far along a line its error reaches: about as far as the surface
+    // is alike, so that levelling leaves no bend of its own in it.
+    let used_parts: Vec<usize> = on.iter().flatten().map(|&a| part_of[a]).collect();
+    let by_part = |values: &[Observation]| -> Vec<Vec<Observation>> {
+        let mut split = vec![Vec::new(); parts];
+        for (o, part) in values.iter().zip(&used_parts) {
+            split[*part].push(*o);
+        }
+        split
+    };
+    let thin_all = |split: &[Vec<Observation>], most: usize| -> Vec<Vec<Observation>> {
+        split
+            .iter()
+            .map(|values| observations::thin_to(values, spacing, most))
+            .collect()
+    };
+    let error_length = model::fit(
+        &thin_all(&by_part(&used), MOST_VALUES),
+        settings.shape,
+        error.size * error.size,
+        settings.range,
+    )
+    .map_or(1000.0, |fitted| fitted.range / 2.0);
+    for (domain, values) in
+        domains
+            .iter_mut()
+            .zip(by_part(&levelled(&crossovers, error.size, error_length)))
+    {
+        domain.values = values;
+    }
+    let empty: Vec<usize> = (0..areas.len())
+        .filter(|&a| domains[part_of[a]].values.is_empty())
+        .map(|a| chosen[a])
+        .collect();
+
+    let thinned = |values: usize, edge: usize| -> Vec<Domain> {
+        domains
+            .iter()
+            .map(|d| Domain {
+                values: observations::thin_to(&d.values, spacing, values),
+                known_edge: every_nth(&d.known_edge, edge),
+            })
+            .collect()
+    };
+    let full = thinned(MOST_VALUES, MOST_EDGE);
+    let small = thinned(MOST_VALUES_CHECK, MOST_EDGE_CHECK);
+
+    // What is left when each line is left out, levelled without it: what
+    // it says must not reach the others by way of where it crosses them.
+    let lines: std::collections::BTreeSet<usize> = used.iter().map(|o| o.line).collect();
+    let left_out_lines = lines.len() >= 3;
+    let folds: Vec<Vec<Fold>> = if left_out_lines {
+        let lines: Vec<usize> = lines.into_iter().collect();
+        let raw = thin_all(&by_part(&used), MOST_VALUES_CHECK);
+        let by_line: Vec<Vec<Vec<Observation>>> = lines
+            .par_iter()
+            .map(|line| {
+                let others: Vec<Crossover> = crossovers
+                    .iter()
+                    .filter(|c| !c.lines.contains(line))
+                    .copied()
+                    .collect();
+                let values = levelled(&others, error.size, error_length);
+                thin_all(&by_part(&values), MOST_VALUES_CHECK)
+            })
+            .collect();
+        (0..parts)
+            .map(|part| {
+                lines
+                    .iter()
+                    .zip(&by_line)
+                    .map(|(line, levelled)| Fold {
+                        out: (0..raw[part].len())
+                            .filter(|&i| raw[part][i].line == *line)
+                            .collect(),
+                        values: levelled[part].iter().map(|o| o.value).collect(),
+                    })
+                    .collect()
+            })
+            .collect()
+    } else {
+        small
+            .iter()
+            .map(|d| {
+                let count = d.values.len();
+                let size = count.div_ceil(6).max(1);
+                (0..count)
+                    .collect::<Vec<_>>()
+                    .chunks(size)
+                    .map(|out| Fold {
+                        out: out.to_vec(),
+                        values: d.values.iter().map(|o| o.value).collect(),
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+
+    // What each method would use, and how well it then does.
+    let context = Context {
+        settings,
+        error: error.size,
+        spacing,
+        domains: &domains,
+        small: &small,
+        folds: &folds,
+    };
+    let candidates: Vec<Method> = [Method::Kriging, Method::KrigingEdgeTrend, Method::Spline]
+        .into_iter()
+        .filter(|m| {
+            *m != Method::KrigingEdgeTrend || domains.iter().any(|d| !d.known_edge.is_empty())
+        })
+        .collect();
+    let mut scores = Vec::new();
+    for method in &candidates {
+        let Some(setup) = context.setup(*method) else {
+            continue;
+        };
+        scores.extend(context.score(*method, &setup));
+    }
+    scores.sort_by(|a, b| a.rmse.total_cmp(&b.rmse));
+    let method = settings
+        .method
+        .or(scores.first().map(|s| s.method))
+        .unwrap_or(Method::Kriging);
+    let setup = context.setup(method).ok_or(Error::Unsolvable)?;
+
+    // Which part each cell is in.
+    let cells: Vec<Option<usize>> = (0..grid.rows * grid.columns)
+        .into_par_iter()
+        .map(|i| {
+            let at = grid.center(i % grid.columns, i / grid.columns);
+            areas
+                .iter()
+                .position(|area| area.contains(at))
+                .map(|a| part_of[a])
+        })
+        .collect();
+
+    let mut values = vec![f32::NAN; cells.len()];
+    let mut uncertainty = vec![f32::NAN; cells.len()];
+    let low = least.unwrap_or(f64::NEG_INFINITY);
+    let high = greatest.unwrap_or(f64::INFINITY);
+    for (part, domain) in domains.iter().enumerate() {
+        if domain.values.is_empty() {
+            continue;
+        }
+        let system = |thinned, shared| {
+            System::new(
+                thinned, domain, method, &setup, settings, error.size, shared,
+            )
+            .ok_or(Error::Unsolvable)
+        };
+        // How far a line may be off is told by the uncertainty, and kept out
+        // of the values: see the module's documentation.
+        let check = system(&small[part], Some(error_length))?;
+        let system = system(&full[part], None)?;
+        let inverse = check.lu.inverse_of_symmetric();
+        let weights = system.weights();
+        let wanted = |at: Xy| {
+            settings.reach.is_none_or(|reach| {
+                full[part]
+                    .values
+                    .iter()
+                    .any(|o| distance(o.at, at) <= reach)
+            })
+        };
+        values
+            .par_iter_mut()
+            .enumerate()
+            .filter(|(i, _)| cells[*i] == Some(part))
+            .for_each(|(i, value)| {
+                let at = grid.center(i % grid.columns, i / grid.columns);
+                if wanted(at) {
+                    let row = system.row(at);
+                    let sum: f64 = row.iter().zip(&weights).map(|(a, b)| a * b).sum();
+                    *value = sum.clamp(low, high) as f32;
+                }
+            });
+        // It varies slowly, and costs far more: every few cells, and
+        // between those.
+        let every = ((cells.len() as f64 / 6000.0).sqrt().ceil() as usize).max(1);
+        let coarse = Grid {
+            cell: grid.cell * every as f64,
+            columns: grid.columns.div_ceil(every) + 1,
+            rows: grid.rows.div_ceil(every) + 1,
+            // The middles of its first cells are on those of `grid`.
+            west: grid.west + 0.5 * grid.cell - 0.5 * grid.cell * every as f64,
+            north: grid.north - 0.5 * grid.cell + 0.5 * grid.cell * every as f64,
+        };
+        let coarse_values: Vec<f32> = (0..coarse.columns * coarse.rows)
+            .into_par_iter()
+            .map(|i| {
+                let row = check.row(coarse.center(i % coarse.columns, i / coarse.columns));
+                let explained: f64 = inverse
+                    .data
+                    .chunks(inverse.n)
+                    .zip(&row)
+                    .map(|(line, r)| r * line.iter().zip(&row).map(|(a, b)| a * b).sum::<f64>())
+                    .sum();
+                (setup.covariance.at(0.0) - explained).max(0.0).sqrt() as f32
+            })
+            .collect();
+        uncertainty
+            .par_iter_mut()
+            .zip(&values)
+            .enumerate()
+            .filter(|(i, (_, value))| cells[*i] == Some(part) && !value.is_nan())
+            .for_each(|(i, (u, _))| {
+                *u = coarse.sample(
+                    &coarse_values,
+                    grid.center(i % grid.columns, i / grid.columns),
+                );
+            });
+    }
+
+    Ok(Surface {
+        grid,
+        values,
+        uncertainty,
+        method,
+        shape: settings.shape,
+        scores,
+        left_out_lines,
+        variogram: setup.variogram,
+        error,
+        crossovers,
+        least,
+        greatest,
+        used: used.len(),
+        outside,
+        empty,
+        known_edge: settings.edge != Edge::Limit,
+        open_divides: settings.open_divides,
+        edges,
+    })
+}
+
+/// Whether two polygons are close enough to share an edge.
+fn near(a: &Polygon, b: &Polygon, settings: &Settings) -> bool {
+    let gap = settings.divide_tolerance;
+    (0..2).all(|axis| {
+        a.bounds[0][axis] <= b.bounds[1][axis] + gap && b.bounds[0][axis] <= a.bounds[1][axis] + gap
+    })
+}
+
+/// Which polygons belong together: those sharing an edge, and those sharing
+/// one with them. Numbered from 0.
+fn join(edges: &[Vec<super::outline::EdgePoint>], chosen: &[usize]) -> Vec<usize> {
+    let mut part: Vec<usize> = (0..edges.len()).collect();
+    for (a, points) in edges.iter().enumerate() {
+        for neighbour in points.iter().filter_map(|p| p.neighbour) {
+            if let Some(b) = chosen.iter().position(|&c| c == neighbour) {
+                let (from, to) = (part[a].max(part[b]), part[a].min(part[b]));
+                for p in &mut part {
+                    if *p == from {
+                        *p = to;
+                    }
+                }
+            }
+        }
+    }
+    let mut names: Vec<usize> = part.clone();
+    names.sort_unstable();
+    names.dedup();
+    part.iter()
+        .map(|p| names.binary_search(p).expect("it is one of them"))
+        .collect()
+}
+
+fn every_nth(points: &[Xy], most: usize) -> Vec<Xy> {
+    let step = points.len().div_ceil(most).max(1);
+    points.iter().step_by(step).copied().collect()
+}
+
+fn spread(values: &[Observation]) -> f64 {
+    let n = values.len() as f64;
+    let mean = values.iter().map(|o| o.value).sum::<f64>() / n;
+    (values.iter().map(|o| (o.value - mean).powi(2)).sum::<f64>() / n).sqrt()
+}
+
+/// What the surface is kept within.
+///
+/// Values that are never below 0 are of something that cannot be, such as a
+/// thickness, and ones that also never exceed 1 while some do reach past a
+/// half are taken to be a fraction only when asked: a thickness in metres
+/// can be that small, so the caller says.
+fn limits(settings: &Settings, used: &[Observation]) -> (Option<f64>, Option<f64>) {
+    let least = settings
+        .least
+        .or_else(|| used.iter().all(|o| o.value >= 0.0).then_some(0.0));
+    (least, settings.greatest)
+}
+
+/// Values left out to see how well the others predict them.
+struct Fold {
+    /// Which ones.
+    out: Vec<usize>,
+    /// All of them, as they are when these have had no say.
+    values: Vec<f64>,
+}
+
+/// What a method works with.
+struct Setup {
+    covariance: Covariance,
+    variogram: Option<Variogram>,
+}
+
+struct Context<'a> {
+    settings: &'a Settings,
+    error: f64,
+    spacing: f64,
+    domains: &'a [Domain],
+    small: &'a [Domain],
+    /// By domain.
+    folds: &'a [Vec<Fold>],
+}
+
+impl Context<'_> {
+    fn setup(&self, method: Method) -> Option<Setup> {
+        // From the lines alone. The edge is where a glacier is least like
+        // the rest of itself.
+        let mut groups: Vec<Vec<Observation>> = self
+            .domains
+            .iter()
+            .filter(|d| !d.values.is_empty())
+            .map(|d| observations::thin_to(&d.values, self.spacing, MOST_VALUES))
+            .collect();
+        if method == Method::KrigingEdgeTrend {
+            for (group, domain) in groups
+                .iter_mut()
+                .zip(self.domains.iter().filter(|d| !d.values.is_empty()))
+            {
+                without_trend(group, domain, self.settings);
+            }
+        }
+        match method {
+            Method::Kriging | Method::KrigingEdgeTrend => {
+                let nugget = independent_error(self.error);
+                let settings = self.settings;
+                let fitted = model::fit(&groups, settings.shape, nugget, settings.range)?;
+                Some(Setup {
+                    covariance: Covariance::Stationary {
+                        shape: settings.shape,
+                        sill: fitted.sill,
+                        range: fitted.range,
+                    },
+                    variogram: Some(fitted),
+                })
+            }
+            Method::Spline => {
+                // How stiff it is has no variogram to come from, so it is
+                // the one that best predicts what it was not shown.
+                let extent = self.extent();
+                let spread = groups.iter().map(|g| spread(g)).fold(0.0, f64::max);
+                (0..7)
+                    .map(|i| Setup {
+                        covariance: Covariance::ThinPlate {
+                            scale: spread.max(1e-6).powi(2) * 10f64.powi(i - 1),
+                            unit: extent,
+                        },
+                        variogram: None,
+                    })
+                    .filter_map(|setup| {
+                        let rmse = self.score(method, &setup)?.rmse;
+                        Some((setup, rmse))
+                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(setup, _)| setup)
+            }
+        }
+    }
+
+    fn extent(&self) -> f64 {
+        self.domains
+            .iter()
+            .map(|d| {
+                observations::extent(
+                    d.values
+                        .iter()
+                        .map(|o| o.at)
+                        .chain(d.known_edge.iter().copied()),
+                )
+            })
+            .fold(1.0, f64::max)
+    }
+
+    /// Leave each line out in turn, and see how far off the rest are along
+    /// it. With too few lines, leave out parts of them.
+    ///
+    /// Neighbouring values on a line are nearly the same, so leaving out
+    /// single values says that everything is good at everything.
+    fn score(&self, method: Method, setup: &Setup) -> Option<Score> {
+        let (mut n, mut sum, mut squares) = (0.0, 0.0, 0.0);
+        for ((small, whole), folds) in self.small.iter().zip(self.domains).zip(self.folds) {
+            if small.values.is_empty() {
+                continue;
+            }
+            let system = System::new(small, whole, method, setup, self.settings, self.error, None)?;
+            let inverse = system.lu.inverse_of_symmetric();
+            let count = small.values.len();
+            for fold in folds {
+                // Something has to be left to predict it from.
+                if fold.out.is_empty() || (fold.out.len() == count && small.known_edge.is_empty()) {
+                    continue;
+                }
+                // How far each is from what the others say, from the inverse
+                // of the whole system and no other solution.
+                let block = Matrix::from_rows(fold.out.len(), |i, row| {
+                    for (v, &j) in row.iter_mut().zip(&fold.out) {
+                        *v = inverse.at(fold.out[i], j);
+                    }
+                });
+                let right = system.right_side(fold.values.iter().copied());
+                let weighted: Vec<f64> = fold
+                    .out
+                    .iter()
+                    .map(|&i| (0..inverse.n).map(|j| inverse.at(i, j) * right[j]).sum())
+                    .collect();
+                let Some(lu) = Lu::new(block) else { continue };
+                for residual in lu.solve(&weighted) {
+                    // Measured less predicted.
+                    sum -= residual;
+                    squares += residual * residual;
+                    n += 1.0;
+                }
+            }
+        }
+        (n > 0.0 && f64::is_finite(squares)).then(|| Score {
+            method,
+            rmse: (squares / n).sqrt(),
+            bias: sum / n,
+        })
+    }
+}
+
+/// The square root of the distance to the nearest place where the edge is
+/// known, which a glacier's thickness roughly follows.
+fn edge_trend(at: Xy, edge: &[Xy], scale: f64) -> f64 {
+    let nearest = edge
+        .iter()
+        .map(|p| (p[0] - at[0]).powi(2) + (p[1] - at[1]).powi(2))
+        .fold(f64::INFINITY, f64::min);
+    if nearest.is_finite() {
+        (nearest.sqrt() / scale).sqrt()
+    } else {
+        0.0
+    }
+}
+
+/// Take out the least-squares trend, so that the variogram is of the rest.
+fn without_trend(group: &mut [Observation], domain: &Domain, settings: &Settings) {
+    let Edge::Value { value } = settings.edge else {
+        return;
+    };
+    let trend: Vec<f64> = group
+        .par_iter()
+        .map(|o| edge_trend(o.at, &domain.known_edge, 1.0))
+        .collect();
+    // Through the known value at the edge, where the trend is 0.
+    let up: f64 = trend
+        .iter()
+        .zip(&*group)
+        .map(|(t, o)| t * (o.value - value))
+        .sum();
+    let down: f64 = trend.iter().map(|t| t * t).sum();
+    if down > 0.0 {
+        for (o, t) in group.iter_mut().zip(&trend) {
+            o.value -= value + up / down * t;
+        }
+    }
+}
+
+/// The equations of one glacier, solved.
+struct System<'a> {
+    values: &'a [Observation],
+    known_edge: &'a [Xy],
+    /// Every edge point rather than the ones in the system, for the trend.
+    whole_edge: &'a [Xy],
+    edge_value: f64,
+    covariance: Covariance,
+    trend: Trend,
+    trend_size: f64,
+    lu: Lu,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Trend {
+    Constant,
+    Edge { scale: f64 },
+    Plane { middle: Xy, scale: f64 },
+}
+
+impl Trend {
+    fn terms(self) -> usize {
+        match self {
+            Trend::Constant => 1,
+            Trend::Edge { .. } => 2,
+            Trend::Plane { .. } => 3,
+        }
+    }
+
+    /// Its terms at a place, each times `size`.
+    fn at(self, at: Xy, edge: &[Xy], size: f64, out: &mut [f64]) {
+        out[0] = 1.0;
+        match self {
+            Trend::Constant => {}
+            Trend::Edge { scale } => out[1] = edge_trend(at, edge, scale),
+            Trend::Plane { middle, scale } => {
+                out[1] = (at[0] - middle[0]) / scale;
+                out[2] = (at[1] - middle[1]) / scale;
+            }
+        }
+        for term in out {
+            *term *= size;
+        }
+    }
+}
+
+impl<'a> System<'a> {
+    /// `shared` is how far along a line its error reaches, to count that as
+    /// well as the part of it that is each value's own.
+    fn new(
+        thinned: &'a Domain,
+        whole: &'a Domain,
+        method: Method,
+        setup: &Setup,
+        settings: &Settings,
+        error: f64,
+        shared: Option<f64>,
+    ) -> Option<Self> {
+        let edge_value = match settings.edge {
+            Edge::Value { value } => value,
+            Edge::Limit => 0.0,
+        };
+        let places: Vec<Xy> = thinned
+            .values
+            .iter()
+            .map(|o| o.at)
+            .chain(thinned.known_edge.iter().copied())
+            .collect();
+        let extent = observations::extent(places.iter().copied()).max(1.0);
+        let trend = match method {
+            Method::Kriging => Trend::Constant,
+            // Without an edge, or with nothing but it, there is no trend to
+            // tell from the constant.
+            Method::KrigingEdgeTrend if whole.known_edge.is_empty() => Trend::Constant,
+            Method::KrigingEdgeTrend => Trend::Edge { scale: extent },
+            Method::Spline => Trend::Plane {
+                middle: places[0],
+                scale: extent,
+            },
+        };
+        // The trend's equations are given the size of the covariances, so
+        // that neither drowns in the other's rounding.
+        let trend_size = match setup.covariance {
+            Covariance::Stationary { sill, .. } => sill,
+            Covariance::ThinPlate { scale, .. } => scale,
+        };
+        let trends: Vec<Vec<f64>> = places
+            .par_iter()
+            .map(|&at| {
+                let mut row = vec![0.0; trend.terms()];
+                trend.at(at, &whole.known_edge, trend_size, &mut row);
+                row
+            })
+            .collect();
+        let n = places.len();
+        let independent = independent_error(error);
+        let covariance = setup.covariance;
+        let count = thinned.values.len();
+        let matrix = Matrix::from_rows(n + trend.terms(), |i, row| {
+            if i >= n {
+                for (j, t) in trends.iter().enumerate() {
+                    row[j] = t[i - n];
+                }
+                return;
+            }
+            for (j, v) in row[..n].iter_mut().enumerate() {
+                *v = covariance.at(distance(places[i], places[j]));
+                if let (Some(length), true) = (shared, i < count && j < count) {
+                    let (a, b) = (&thinned.values[i], &thinned.values[j]);
+                    if a.line == b.line {
+                        *v += shared_error(a.along - b.along, error, length);
+                    }
+                }
+            }
+            row[i] += independent;
+            row[n..].copy_from_slice(&trends[i]);
+        });
+        Some(Self {
+            values: &thinned.values,
+            known_edge: &thinned.known_edge,
+            whole_edge: &whole.known_edge,
+            edge_value,
+            covariance,
+            trend,
+            trend_size,
+            lu: Lu::new(matrix)?,
+        })
+    }
+
+    /// `values`, what is known at the edge, and nothing for the trend.
+    fn right_side(&self, values: impl Iterator<Item = f64>) -> Vec<f64> {
+        let mut right: Vec<f64> = values.collect();
+        right.resize(right.len() + self.known_edge.len(), self.edge_value);
+        right.resize(right.len() + self.trend.terms(), 0.0);
+        right
+    }
+
+    /// What each measurement counts for: times [`row`](Self::row), the value.
+    fn weights(&self) -> Vec<f64> {
+        self.lu
+            .solve(&self.right_side(self.values.iter().map(|o| o.value)))
+    }
+
+    /// How a place relates to each measurement: the surface's covariance
+    /// alone, so that errors are smoothed away and not drawn.
+    fn row(&self, at: Xy) -> Vec<f64> {
+        let n = self.values.len() + self.known_edge.len();
+        let mut row = Vec::with_capacity(n + self.trend.terms());
+        row.extend(
+            self.values
+                .iter()
+                .map(|o| o.at)
+                .chain(self.known_edge.iter().copied())
+                .map(|p| self.covariance.at(distance(p, at))),
+        );
+        row.resize(n + self.trend.terms(), 0.0);
+        self.trend
+            .at(at, self.whole_edge, self.trend_size, &mut row[n..]);
+        row
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::observations::tests::line;
+    use super::super::outline::tests::rectangle;
+    use super::*;
+
+    const LENGTH: f64 = 3000.0;
+    const WIDTH: f64 = 1000.0;
+
+    fn glacier() -> Polygon {
+        Polygon::new(vec![rectangle(0.0, 0.0, LENGTH, WIDTH)]).unwrap()
+    }
+
+    /// 100 m thick in the middle, and nothing at the edge.
+    fn truth(p: Xy) -> f64 {
+        let across = |v: f64, size: f64| (4.0 * v * (size - v) / size / size).max(0.0);
+        100.0 * (across(p[0], LENGTH) * across(p[1], WIDTH)).sqrt()
+    }
+
+    /// One line along the glacier and five across, each off by its own
+    /// amount.
+    fn survey(off: [f64; 6]) -> Vec<Observation> {
+        let mut lines = line(0, [200.0, 500.0], [2800.0, 500.0], 10.0, |p| {
+            truth(p) + off[0]
+        });
+        for i in 1..6 {
+            let x = f64::from(i) * 500.0;
+            let off = off[i as usize];
+            lines.extend(line(i as usize, [x, 100.0], [x, 900.0], 10.0, |p| {
+                truth(p) + off
+            }));
+        }
+        lines
+    }
+
+    fn at(surface: &Surface, p: Xy) -> f64 {
+        f64::from(surface.grid.sample(&surface.values, p))
+    }
+
+    fn run(observations: &[Observation], settings: &Settings) -> Surface {
+        interpolate(observations, 10.0, &[glacier()], &[0], settings).unwrap()
+    }
+
+    #[test]
+    fn every_method_finds_a_glacier_between_its_lines() {
+        for method in [Method::Kriging, Method::KrigingEdgeTrend, Method::Spline] {
+            let surface = run(
+                &survey([0.0; 6]),
+                &Settings {
+                    method: Some(method),
+                    cell: Some(50.0),
+                    ..Settings::default()
+                },
+            );
+            assert_eq!((surface.grid.columns, surface.grid.rows), (60, 20));
+            for p in [[750.0, 500.0], [1250.0, 300.0], [1750.0, 700.0]] {
+                let (got, wanted) = (at(&surface, p), truth(p));
+                assert!(
+                    (got - wanted).abs() < 12.0,
+                    "{method:?} {p:?}: {got} {wanted}"
+                );
+            }
+            // Towards nothing at the edge, and never below it.
+            assert!(at(&surface, [1250.0, 10.0]) < 40.0, "{method:?}");
+            assert!(surface.values.iter().all(|v| v.is_nan() || *v >= 0.0));
+            assert_eq!(surface.scores.len(), 3);
+            assert!(surface.left_out_lines);
+        }
+    }
+
+    /// The point of the error model: lines that disagree where they cross
+    /// are both a little wrong, and the surface is smooth past them.
+    #[test]
+    fn a_line_that_disagrees_leaves_no_step_where_it_crosses() {
+        let mut off = [0.0; 6];
+        off[3] = 12.0;
+        let observations = survey(off);
+        let settings = Settings {
+            method: Some(Method::Kriging),
+            cell: Some(10.0),
+            ..Settings::default()
+        };
+        let surface = run(&observations, &settings);
+        assert_eq!(surface.crossovers.len(), 5);
+        let crossing = [1500.0, 500.0];
+        let between = at(&surface, crossing) - truth(crossing);
+        assert!((1.0..11.0).contains(&between), "off by {between}");
+
+        // The steepest that the surface is along the long line near the
+        // crossing, where the glacier itself is nearly flat.
+        let steepest = |surface: &Surface| {
+            (0..40)
+                .map(|i| 1300.0 + f64::from(i) * 10.0)
+                .map(|x| (at(surface, [x + 10.0, 500.0]) - at(surface, [x, 500.0])).abs())
+                .fold(0.0, f64::max)
+        };
+        let trusting = run(
+            &observations,
+            &Settings {
+                error: Some(0.0),
+                ..settings
+            },
+        );
+        assert!(
+            steepest(&surface) < steepest(&trusting) / 3.0,
+            "{} {}",
+            steepest(&surface),
+            steepest(&trusting)
+        );
+    }
+
+    #[test]
+    fn a_divide_is_not_an_edge_of_no_thickness() {
+        // The glacier goes on past x = 3000 as another one.
+        let deep = |p: Xy| {
+            100.0
+                * (4.0 * p[1] * (WIDTH - p[1]) / WIDTH / WIDTH)
+                    .max(0.0)
+                    .sqrt()
+        };
+        let mut lines = line(0, [200.0, 500.0], [2800.0, 500.0], 10.0, deep);
+        for i in 1..6 {
+            let x = f64::from(i) * 500.0;
+            lines.extend(line(i as usize, [x, 100.0], [x, 900.0], 10.0, deep));
+        }
+        let next = Polygon::new(vec![rectangle(LENGTH, 0.0, 5000.0, WIDTH)]).unwrap();
+        let polygons = [glacier(), next];
+        let mut settings = Settings {
+            method: Some(Method::Kriging),
+            cell: Some(20.0),
+            ..Settings::default()
+        };
+        let open = interpolate(&lines, 10.0, &polygons, &[0], &settings).unwrap();
+        settings.open_divides = false;
+        let closed = interpolate(&lines, 10.0, &polygons, &[0], &settings).unwrap();
+        let by_the_divide = [2985.0, 500.0];
+        assert!(
+            at(&open, by_the_divide) > 60.0,
+            "{}",
+            at(&open, by_the_divide)
+        );
+        assert!(at(&closed, by_the_divide) < 30.0);
+    }
+
+    #[test]
+    fn a_polygon_nobody_measured_has_no_surface_rather_than_none_of_the_ice() {
+        let apart = Polygon::new(vec![rectangle(0.0, 3000.0, 500.0, 3500.0)]).unwrap();
+        let surface = interpolate(
+            &survey([0.0; 6]),
+            10.0,
+            &[glacier(), apart],
+            &[0, 1],
+            &Settings {
+                cell: Some(50.0),
+                ..Settings::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(surface.empty, [1]);
+        assert!(at(&surface, [250.0, 3250.0]).is_nan());
+        assert!(at(&surface, [1500.0, 500.0]) > 80.0);
+    }
+
+    #[test]
+    fn a_hole_is_an_edge_unless_filled() {
+        let with_hole = Polygon::new(vec![
+            rectangle(0.0, 0.0, LENGTH, WIDTH),
+            rectangle(1200.0, 600.0, 1300.0, 700.0),
+        ])
+        .unwrap();
+        let mut settings = Settings {
+            cell: Some(20.0),
+            ..Settings::default()
+        };
+        let lines = survey([0.0; 6]);
+        let polygons = [with_hole];
+        let kept = interpolate(&lines, 10.0, &polygons, &[0], &settings).unwrap();
+        assert!(at(&kept, [1250.0, 650.0]).is_nan());
+        assert!(at(&kept, [1250.0, 715.0]) < 45.0);
+        settings.fill_holes = true;
+        let filled = interpolate(&lines, 10.0, &polygons, &[0], &settings).unwrap();
+        assert!(at(&filled, [1250.0, 650.0]) > 70.0);
+    }
+
+    #[test]
+    fn an_edge_that_is_only_a_limit_leaves_the_values_alone() {
+        let mut lines = line(0, [200.0, 500.0], [2800.0, 500.0], 10.0, |_| 0.4);
+        lines.extend(line(1, [1500.0, 100.0], [1500.0, 900.0], 10.0, |_| 0.4));
+        let surface = run(
+            &lines,
+            &Settings {
+                edge: Edge::Limit,
+                cell: Some(50.0),
+                ..Settings::default()
+            },
+        );
+        for p in [[30.0, 30.0], [1500.0, 500.0], [2970.0, 970.0]] {
+            assert!((at(&surface, p) - 0.4).abs() < 0.01, "{}", at(&surface, p));
+        }
+        // There is no edge to have a trend from.
+        assert!(surface
+            .scores
+            .iter()
+            .all(|s| s.method != Method::KrigingEdgeTrend));
+        assert!(!surface.left_out_lines);
+    }
+
+    #[test]
+    fn uncertainty_grows_away_from_the_lines() {
+        let surface = run(
+            &survey([0.0; 6]),
+            &Settings {
+                method: Some(Method::Kriging),
+                cell: Some(20.0),
+                ..Settings::default()
+            },
+        );
+        let u = |p| surface.grid.sample(&surface.uncertainty, p);
+        assert!(u([1250.0, 250.0]) > 1.5 * u([1500.0, 500.0]));
+    }
+
+    #[test]
+    fn reach_leaves_out_what_is_far_from_any_line() {
+        let surface = run(
+            &survey([0.0; 6]),
+            &Settings {
+                reach: Some(100.0),
+                cell: Some(20.0),
+                ..Settings::default()
+            },
+        );
+        assert!(at(&surface, [1250.0, 200.0]).is_nan());
+        assert!(!at(&surface, [1050.0, 200.0]).is_nan());
+    }
+
+    #[test]
+    fn what_cannot_be_done_is_said() {
+        let settings = Settings::default();
+        let lines = survey([0.0; 6]);
+        let error = |lines: &[Observation], chosen: &[usize], settings: &Settings| {
+            interpolate(lines, 10.0, &[glacier()], chosen, settings).unwrap_err()
+        };
+        assert_eq!(error(&lines, &[], &settings), Error::NoPolygons);
+        let far: Vec<Observation> = lines
+            .iter()
+            .map(|o| Observation {
+                at: [o.at[0], o.at[1] + 9000.0],
+                ..*o
+            })
+            .collect();
+        assert_eq!(
+            error(&far, &[0], &settings),
+            Error::NothingInside { outside: far.len() }
+        );
+        let fine = Settings {
+            cell: Some(0.1),
+            ..settings
+        };
+        assert!(matches!(
+            error(&lines, &[0], &fine),
+            Error::TooManyCells { .. }
+        ));
+    }
+
+    #[test]
+    fn cells_are_round_numbers() {
+        assert_eq!(nice(12.0), 20.0);
+        assert_eq!(nice(20.0), 20.0);
+        assert_eq!(nice(0.7), 1.0);
+        assert_eq!(nice(230.0), 500.0);
+    }
+}
